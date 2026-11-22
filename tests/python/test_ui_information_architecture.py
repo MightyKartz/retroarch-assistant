@@ -289,7 +289,8 @@ def test_topbar_chrome_uses_settings_button():
     assert 'id="language-display-btn"' not in html
     assert 'id="theme-toggle-btn"' not in html
     assert 'class="sidebar-settings"' not in html
-    assert 'class="tools-menu"' in html
+    assert 'tools-menu' not in html
+    assert 'id="command-palette-dialog"' in html
 
 
 def test_home_overview_uses_minimal_concept():

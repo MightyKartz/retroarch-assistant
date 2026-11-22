@@ -561,9 +561,7 @@ async function main() {
     assert.equal(await evaluate(() => document.querySelector('#completion-entry-note').textContent), 'Match Chinese names and artwork automatically; preview before applying.');
     assert.deepEqual(await evaluate(()=>Array.from(document.querySelectorAll('#storage-scope button'),button=>button.textContent)),['All storage','Internal','SD card']);
     assert.equal(await evaluate(()=>document.querySelector('.library-browser-header h2').textContent),'Systems');
-    await click('.tools-menu > summary');
-    assert.doesNotMatch(await evaluate(()=>document.querySelector('.tools-menu').innerText),/\p{Script=Han}/u);
-    await evaluate(()=>document.querySelector('.tools-menu').open=false);
+    assert.doesNotMatch(await evaluate(()=>document.querySelector('.primary-nav').innerText),/\p{Script=Han}/u);
     await click('#manual-scan-button');
     await waitFor(()=>document.querySelector('#auto-scan-dialog').open,'scan entry from add-games workspace');
     assert.equal(await evaluate(()=>document.activeElement.id),'auto-scan-title');
@@ -2148,8 +2146,8 @@ async function main() {
     fs.writeFileSync(rawTrack,Buffer.alloc(2352*100));
     fs.writeFileSync(rawCue,'FILE "Game (Disc 1).bin" BINARY\n TRACK 01 MODE1/2352\n INDEX 01 00:00:00\n');
     const rawBefore=fs.readFileSync(rawTrack),cueBefore=fs.readFileSync(rawCue);
-    if (!await evaluate(() => document.querySelector('.tools-menu').open)) await click('.tools-menu > summary');
-    await click('#storage-entry');
+    await evaluate(()=>navigatePrimary('overview'));
+    await click('#overview-chd-entry');
     await evaluate(directory=>{const input=document.querySelector('#storage-workspace');input.value=directory;input.dispatchEvent(new Event('input',{bubbles:true}));},discRoot);
     await click('#storage-analyze');
     await waitFor(()=>!storageTask.busy&&!document.querySelector('#storage-analysis').hidden,'CHD analysis displayed');
@@ -2169,8 +2167,8 @@ async function main() {
     }
     assert.deepEqual(fs.readFileSync(discPath),discApplied,'CHD copy conversion does not change playlist');
     assert.deepEqual(fs.readFileSync(rawTrack),rawBefore);assert.deepEqual(fs.readFileSync(rawCue),cueBefore);
-    await click('#storage-close');await evaluate(()=>toggleTheme());if (!await evaluate(() => document.querySelector('.tools-menu').open)) await click('.tools-menu > summary');
-    await click('#storage-entry');await click('#storage-analyze');
+    await click('#storage-close');await evaluate(()=>toggleTheme());await evaluate(()=>navigatePrimary('overview'));
+    await click('#overview-chd-entry');await click('#storage-analyze');
     await waitFor(()=>!storageTask.busy&&!document.querySelector('#storage-analysis').hidden,'dark CHD analysis');
     await screenshot('09-chd-analysis-dark');
     if(!canConvert) await click('#storage-close');
@@ -2218,8 +2216,8 @@ async function main() {
     await click('#scan-device-btn');await waitFor(()=>!document.querySelector('#desktop-dialog').open&&document.querySelector('.playlist-system-tab[aria-label="Nintendo - Game Boy Advance"]'),'cartridge library loaded');
     await click('.playlist-system-tab[aria-label="Nintendo - Game Boy Advance"]');
     if(await evaluate(()=>document.body.dataset.theme==='dark'))await evaluate(()=>toggleTheme());
-    if (!await evaluate(() => document.querySelector('.tools-menu').open)) await click('.tools-menu > summary');
-    await click('#rom-storage-entry');
+    await evaluate(()=>navigatePrimary('overview'));
+    await click('#overview-rom-entry');
     await click('#rom-storage-fields > label:first-of-type button');
     await waitFor(()=>document.querySelector('#rom-storage-source').value.length>0,'native picker returned source');
     await evaluate(directory=>{const input=document.querySelector('#rom-storage-workspace');input.value=directory;input.dispatchEvent(new Event('input',{bubbles:true}));},cartRoot);
@@ -2237,8 +2235,8 @@ async function main() {
     assert.equal(new Set(romHistory[0].results.map(row=>row.output)).size,3);
     assert.equal(romHistory[0].results.every(row=>row.verification==='byte_for_byte'&&fs.existsSync(row.output)),true);
     await screenshot('11-rom-zip-result');await click('#rom-storage-close');
-    await evaluate(()=>toggleTheme());if (!await evaluate(() => document.querySelector('.tools-menu').open)) await click('.tools-menu > summary');
-    await click('#rom-storage-entry');
+    await evaluate(()=>toggleTheme());await evaluate(()=>navigatePrimary('overview'));
+    await click('#overview-rom-entry');
     await click('#rom-storage-fields > label:first-of-type button');
     await waitFor(()=>document.querySelector('#rom-storage-source').value.length>0,'source reopened');
     await click('#rom-storage-analyze');await waitFor(()=>!romStorage.busy&&!document.querySelector('#rom-storage-analysis').hidden,'dark directory analysis');
@@ -2266,8 +2264,8 @@ async function main() {
     await click('#scan-device-btn');await waitFor(()=>!document.querySelector('#desktop-dialog').open&&document.querySelector('.playlist-system-tab[aria-label="Sega - Saturn"]'),'layout library loaded');
     await click('.playlist-system-tab[aria-label="Sega - Saturn"]');
     if(Number(width)>1100&&await evaluate(()=>document.body.dataset.theme==='dark'))await evaluate(()=>toggleTheme());
-    if (!await evaluate(() => document.querySelector('.tools-menu').open)) await click('.tools-menu > summary');
-    await click('#rom-storage-entry');await evaluate(root=>document.querySelector('#rom-storage-source').value=root,layoutRoms);
+    await evaluate(()=>navigatePrimary('overview'));
+    await click('#overview-rom-entry');await evaluate(root=>document.querySelector('#rom-storage-source').value=root,layoutRoms);
     await click('#rom-storage-fields > label:first-of-type button');
     await waitFor(()=>document.querySelector('#rom-storage-target').value.length>0,'layout picker selected');
     await evaluate(root=>{const input=document.querySelector('#rom-storage-workspace');input.value=root;input.dispatchEvent(new Event('input',{bubbles:true}));},layoutRoot);

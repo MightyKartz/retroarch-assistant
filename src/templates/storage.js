@@ -1,8 +1,19 @@
 /* Local-copy storage workflow: source/library/input changes invalidate the server analysis. */
+const OPTICAL_SYSTEMS=new Set(['Sega - Saturn','Sony - PlayStation']);
+const STORAGE_SYSTEMS=new Set([...OPTICAL_SYSTEMS,'Nintendo - Nintendo Entertainment System','Nintendo - Super Nintendo Entertainment System','Nintendo - Game Boy','Nintendo - Game Boy Color','Nintendo - Game Boy Advance','Sega - Mega Drive - Genesis']);
+const STORAGE_ALIASES={NES:'Nintendo - Nintendo Entertainment System',SNES:'Nintendo - Super Nintendo Entertainment System',GB:'Nintendo - Game Boy',GBC:'Nintendo - Game Boy Color',GBA:'Nintendo - Game Boy Advance',MD:'Sega - Mega Drive - Genesis',SS:'Sega - Saturn',PS1:'Sony - PlayStation'};
+function storagePlaylist(opticalOnly){
+    const wanted=opticalOnly?OPTICAL_SYSTEMS:STORAGE_SYSTEMS;
+    const sysOf=system=>STORAGE_ALIASES[system]||system||'';
+    const path=document.getElementById('playlist_path').value,system=document.getElementById('system_name').value;
+    if(path&&wanted.has(sysOf(system)))return {playlist_path:path,system};
+    const hit=(currentDeviceScan?.playlists||[]).find(p=>p.valid!==false&&wanted.has(sysOf(p.system)));
+    return hit?{playlist_path:hit.path,system:hit.system||''}:{playlist_path:path,system};
+}
 const storageTask={busy:false,job:null,analysis:null,key:null,revision:0,report:null,selected:new Set()};
 const storageField=name=>document.getElementById('storage-'+name);
 const storageBytes=value=>value==null?'未知':value<1024?value+' B':value<1024*1024?(value/1024).toFixed(2)+' KiB':(value/1024/1024).toFixed(2)+' MiB';
-function storagePayload(){return {playlist_path:document.getElementById('playlist_path').value,system:document.getElementById('system_name').value,
+function storagePayload(){return {...storagePlaylist(true),
     workspace:storageField('workspace').value.trim(),tool:storageField('tool').value.trim()};}
 function storageKey(){return JSON.stringify(storagePayload());}
 function invalidateStoragePlan(){storageTask.revision++;storageTask.analysis=null;storageTask.key=null;storageTask.report=null;storageTask.selected.clear();storageField('analysis').hidden=true;storageField('convert').disabled=true;}

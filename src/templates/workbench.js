@@ -270,7 +270,7 @@ function renderWorkbenchOverview(visible) {
     const total = actual ? groups.reduce((n,g)=>n+g.count,0) : currentDeviceScan.totals?.items || 0;
     const missing = actual ? groups.reduce((n,g)=>n+g.missing,0) : 0;
     const nonChineseNames = actual ? groups.reduce((n,g)=>n+g.nonChineseNames,0) : 0;
-    const completePct = actual && total ? Math.max(0, Math.round((total - missing) / total * 100)) : null;
+    const completePct = actual && total ? Math.max(0, Math.floor((total - missing) / total * 100)) : null;
 
     const deck = wbElement('div', 'overview-deck');
     const telemetry = wbElement('section', 'overview-telemetry');
@@ -301,11 +301,12 @@ function renderWorkbenchOverview(visible) {
     const tools = wbElement('section', 'overview-tools');
     tools.setAttribute('aria-label', workbenchText('存储与多盘工具', 'Storage & disc tools'));
     tools.append(wbElement('h3', 'overview-tools-title', workbenchText('存储与多盘', 'Storage & discs')));
-    for (const [iconName, zhTitle, enTitle, zhDesc, enDesc, action] of [
-            ['disc', '光盘 CHD 转换', 'Convert discs to CHD', '压缩光盘镜像，多盘结构保留', 'Shrink disc images, multi-disc structure kept', openStorageOptimization],
-            ['archive', '目录整理与 ROM 压缩', 'Organise & compress ROMs', '按主机归类目录并压缩游戏文件', 'Group ROM folders per system and compress', openRomStorage]]) {
+    for (const [rowId, iconName, zhTitle, enTitle, zhDesc, enDesc, action] of [
+            ['overview-chd-entry', 'disc', '光盘 CHD 转换', 'Convert discs to CHD', '压缩光盘镜像，多盘结构保留', 'Shrink disc images, multi-disc structure kept', openStorageOptimization],
+            ['overview-rom-entry', 'archive', '目录整理与 ROM 压缩', 'Organise & compress ROMs', '按主机归类目录并压缩游戏文件', 'Group ROM folders per system and compress', openRomStorage]]) {
         const row = wbElement('button', 'tool-row');
         row.type = 'button';
+        row.id = rowId;
         row.disabled = Boolean(workbench.operation);
         row.onclick = () => action();
         row.setAttribute('aria-label', workbenchText(zhTitle, enTitle));
@@ -374,7 +375,7 @@ function renderWorkbenchChrome(state) {
     scanButton.title = scanLabel;
     scanButton.setAttribute('aria-label', scanLabel);
     for (const [selector,zh,en] of [
-        ['.tools-menu summary','工具','Tools'],['#device-switch-button','切换设备','Switch device']]) {
+        ['#device-switch-button','切换设备','Switch device']]) {
         const button=document.querySelector(selector);
         if(button?.lastChild?.nodeType===3)button.lastChild.textContent=workbenchText(zh,en);
     }
