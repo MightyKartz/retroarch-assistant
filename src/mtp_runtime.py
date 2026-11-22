@@ -407,12 +407,15 @@ def free_bytes(value):
         raise ValueError('MTP 存储已变化')
 
 
-def download_file(value,target,cancelled=lambda: None):
+def download_file(value,target,cancelled=lambda: None,on_bytes=None):
     """libmtp writes directly to a private computer file, never a Python ROM buffer."""
-    cancelled();errors=[]
+    cancelled();errors=[];sent=[0]
     @Progress
-    def progress(sent,total,data):
-        try: cancelled();return 0
+    def progress(done,total,data):
+        try:
+            cancelled()
+            if on_bytes and done>sent[0]: on_bytes(done-sent[0]);sent[0]=done
+            return 0
         except Exception as error: errors.append(error);return 1
     with session(value) as (handle, storage, parts):
         entry=resolve(handle,storage,parts)
@@ -424,26 +427,29 @@ def download_file(value,target,cancelled=lambda: None):
         if Path(target).stat().st_size!=entry['size']: raise ValueError('MTP 拉取大小不一致：'+value)
 
 
-def upload_file(value,source,expected,stage,cancelled=lambda: None):
+def upload_file(value,source,expected,stage,cancelled=lambda: None,on_bytes=None):
     """New files only: verified staging -> rename -> full readback. Unknown files stay untouched."""
     import chd_io
     cancelled()
     with session(value) as (handle, storage, parts):
-        current=chd_io.digest(value,cancelled)
+        current=chd_io.digest(value,cancelled,on_bytes)
         if current is not None:
             if current!=expected: raise ValueError('MTP 目标已有不同内容：'+value)
             return
         old_stage=resolve(handle,storage,parse(stage)[2])
         if old_stage:
-            if chd_io.digest(stage,cancelled)!=expected: raise ValueError('MTP 暂存文件需要人工核对：'+stage)
+            if chd_io.digest(stage,cancelled,on_bytes)!=expected: raise ValueError('MTP 暂存文件需要人工核对：'+stage)
             ident=old_stage['id']
         else:
             parent=resolve(handle,storage,parts[:-1])
             if parent is None or not parent['folder']: raise ValueError('MTP 目标目录不存在')
-            errors=[]
+            errors=[];sent=[0]
             @Progress
-            def progress(sent,total,data):
-                try: cancelled();return 0
+            def progress(done,total,data):
+                try:
+                    cancelled()
+                    if on_bytes and done>sent[0]: on_bytes(done-sent[0]);sent[0]=done
+                    return 0
                 except Exception as error: errors.append(error);return 1
             metadata=library().LIBMTP_new_file_t()
             metadata.contents.name=C.cast(_libc.strdup(parse(stage)[2][-1].encode()),C.c_char_p)
@@ -455,14 +461,14 @@ def upload_file(value,source,expected,stage,cancelled=lambda: None):
                 if result: raise RuntimeError('MTP 上传失败；暂存保留：'+stage)
                 ident=metadata.contents.id
             finally: library().LIBMTP_destroy_file_t(metadata)
-            if chd_io.digest(stage,cancelled)!=expected: raise ValueError('MTP 暂存回读不一致')
+            if chd_io.digest(stage,cancelled,on_bytes)!=expected: raise ValueError('MTP 暂存回读不一致')
         cancelled()
         if resolve(handle,storage,parts) is not None: raise ValueError('MTP 目标在上传期间出现')
         metadata=library().LIBMTP_new_file_t();metadata.contents.id=ident
         try:
             if library().LIBMTP_Set_File_Name(handle,metadata,parts[-1].encode()): raise RuntimeError('MTP 暂存重命名失败')
         finally: library().LIBMTP_destroy_file_t(metadata)
-        if chd_io.digest(value,cancelled)!=expected: raise ValueError('MTP 目标回读校验失败')
+        if chd_io.digest(value,cancelled,on_bytes)!=expected: raise ValueError('MTP 目标回读校验失败')
 
 
 def remove_file(value,expected,cancelled=lambda: None,expected_id=None):

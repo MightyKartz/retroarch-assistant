@@ -207,8 +207,8 @@ def test_dual_storage_mtp_move_updates_android_paths(library,monkeypatch):
     def read_small(path):
         if path.endswith(('.gba','.zip')):pytest.fail('ROMs must be streamed')
         return files.get(path)
-    def download(path,target,cancelled=lambda:None):cancelled();Path(target).write_bytes(files[path])
-    def upload(path,source,expected,stage,cancelled=lambda:None):
+    def download(path,target,cancelled=lambda:None,on_bytes=None):cancelled();Path(target).write_bytes(files[path])
+    def upload(path,source,expected,stage,cancelled=lambda:None,on_bytes=None):
         cancelled()
         if path in files:assert mtp.digest(files[path])==expected;return
         files[path]=Path(source).read_bytes();assert mtp.digest(files[path])==expected;calls.append(('upload',path))

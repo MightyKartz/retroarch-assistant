@@ -65,8 +65,17 @@ def folders(path):
             if entry is None or not entry['folder']:
                 raise ValueError('游戏目录不存在或不是目录')
             return mtp.children(handle, storage, entry['id'])
-    return [{'name': p.name, 'folder': p.is_dir(), 'size': 0 if p.is_dir() else p.stat().st_size}
-            for p in Path(path).iterdir() if not p.is_symlink()]
+    entries = []
+    for p in Path(path).iterdir():
+        if p.is_symlink():
+            continue
+        try:
+            is_dir = p.is_dir()
+            entries.append({'name': p.name, 'folder': is_dir, 'size': 0 if is_dir else p.stat().st_size})
+        except FileNotFoundError:
+            # An entry removed mid-scan is skipped, not reported as an error.
+            pass
+    return entries
 
 
 def browse(path):

@@ -4,7 +4,7 @@ from pathlib import Path
 import re
 
 
-def fingerprint(path, cancelled=lambda: None, offset=0, length=None):
+def fingerprint(path, cancelled=lambda: None, offset=0, length=None, on_bytes=None):
     digest=hashlib.sha256()
     with Path(path).open('rb') as stream:
         stream.seek(offset)
@@ -15,6 +15,7 @@ def fingerprint(path, cancelled=lambda: None, offset=0, length=None):
                 if length: raise ValueError('音轨长度在读取期间变化')
                 break
             digest.update(chunk)
+            if on_bytes: on_bytes(len(chunk))
             if length is not None: length-=len(chunk)
     return digest.hexdigest()
 

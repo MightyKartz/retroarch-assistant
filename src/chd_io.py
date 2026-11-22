@@ -11,20 +11,21 @@ def key(path):
     return mtp.uri(*mtp.parse(path)[:2],'/'.join(mtp.parse(path)[2])) if mtp.is_mtp(path) else Path(path).resolve().as_posix()
 
 
-def copy_to(source,target,cancelled=lambda: None):
+def copy_to(source,target,cancelled=lambda: None,on_bytes=None):
     target=Path(target)
     if mtp.is_mtp(source):
-        mtp.download_file(source,target,cancelled)
+        mtp.download_file(source,target,cancelled,on_bytes)
     else:
         with Path(source).open('rb') as reader,target.open('xb') as writer:
             while True:
                 cancelled();chunk=reader.read(1024*1024)
                 if not chunk: break
                 writer.write(chunk)
-    return chd_cue.fingerprint(target,cancelled)
+                if on_bytes: on_bytes(len(chunk))
+    return chd_cue.fingerprint(target,cancelled,on_bytes=on_bytes)
 
 
-def digest(path,cancelled=lambda: None):
+def digest(path,cancelled=lambda: None,on_bytes=None):
     if mtp.is_mtp(path):
         entry=mtp.stat_file(path)
         if not entry: return None
@@ -32,10 +33,10 @@ def digest(path,cancelled=lambda: None):
             raise ValueError('电脑临时卷空间不足，无法回读校验')
         with tempfile.TemporaryDirectory(prefix='plcn-image-check-') as temporary:
             target=Path(temporary)/'image'
-            return copy_to(path,target,cancelled)
+            return copy_to(path,target,cancelled,on_bytes)
     target=Path(path)
     if target.is_symlink(): raise ValueError('源或目标已变为符号链接，请先核对：'+str(path))
-    return chd_cue.fingerprint(target,cancelled) if target.exists() else None
+    return chd_cue.fingerprint(target,cancelled,on_bytes=on_bytes) if target.exists() else None
 
 
 def volume(path):

@@ -143,9 +143,9 @@ def remote(tmp_path,monkeypatch):
     def read_small(path):
         if path.endswith(('.bin','.chd')):pytest.fail('Full remote image used buffered read')
         return files.get(path)
-    def download(path,target,cancelled=lambda:None):
+    def download(path,target,cancelled=lambda:None,on_bytes=None):
         cancelled();calls.append(('download',path));Path(target).write_bytes(files[path])
-    def upload(path,source,expected,stage,cancelled=lambda:None):
+    def upload(path,source,expected,stage,cancelled=lambda:None,on_bytes=None):
         cancelled()
         if path in files:
             assert mtp.digest(files[path])==expected;return
@@ -637,9 +637,9 @@ def test_continuation_marks_undownloadable_replacement_unverified(remote,monkeyp
         if entry and value==str(track): entry=dict(entry,id=entry['id']+9000)
         return entry
     real_download=mtp.download_file
-    def download(path,target_path,cancelled=lambda:None):
+    def download(path,target_path,cancelled=lambda:None,on_bytes=None):
         if path==str(track): raise RuntimeError('read error')
-        return real_download(path,target_path,cancelled)
+        return real_download(path,target_path,cancelled,on_bytes)
     monkeypatch.setattr(mtp,'stat_file',stat)
     monkeypatch.setattr(mtp,'download_file',download)
     monkeypatch.setattr(mtp,'remove_file',fixture_remove)

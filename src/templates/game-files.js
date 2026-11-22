@@ -130,6 +130,9 @@ function openGameFiles(opener, target = null) {
     const rail = wbElement('div', 'game-files-rail');
     const view = {shell, workspace, opener};
     gameFilesView = view;
+    view.snapshot = () => ({changing, directoryLoading, batchRunning,
+        queued: batchQueue.length, navVersion, navInFlight, selecting,
+        selected: selection.size, writeVersion, path: current?.path || ''});
     const root = document.getElementById('retroarch_root').value;
     const system = document.getElementById('system_name').value;
     const header = wbElement('header', 'game-files-header');
@@ -159,6 +162,9 @@ function openGameFiles(opener, target = null) {
     const location = wbElement('nav', 'game-files-location', tr('选择要浏览的存储或电脑目录', 'Choose a storage or computer folder'));
     location.setAttribute('aria-label', tr('当前路径', 'Current path'));
     const selectionCount = wbElement('span', 'game-files-selection');
+    const selectToggle = gmButton('选择', 'Select', () => setSelecting(!selecting));
+    selectToggle.id = 'game-files-select';
+    selectToggle.setAttribute('aria-pressed', 'false');
     const add = gmButton('添加游戏', 'Add games', addItems, false);
     add.id = 'game-files-add';
     wbIconButton(add, 'plus', tr('添加游戏', 'Add games'));
@@ -171,15 +177,12 @@ function openGameFiles(opener, target = null) {
     wbIconButton(copy, 'copy', copy.textContent);
     wbIconButton(paste, 'clipboard', paste.textContent);
     rename.disabled = remove.disabled = copy.disabled = paste.disabled = add.disabled = true;
-    toolbar.append(up, location, selectionCount, rename, remove, copy, paste, add);
+    rename.hidden = remove.hidden = copy.hidden = paste.hidden = true;
+    toolbar.append(up, location, selectionCount, selectToggle, rename, remove, copy, paste, add);
     const table = wbElement('div', 'game-files-table');
     const rows = wbElement('ul', 'game-files-rows');
     const empty = wbElement('p', 'game-files-empty', tr('从左侧选择要存放游戏的目录', 'Pick a folder on the left to store games'));
-    const sort = wbElement('button', 'game-files-sort');
-    sort.type = 'button';
-    sort.onclick = () => { sortDirection = sortDirection === 'asc' ? 'desc' : 'asc'; renderSortHead(); renderRows(); };
     const column = wbElement('div', 'game-files-column');
-    column.append(sort);
     table.append(column, empty, rows);
     const status = wbElement('p', 'game-files-status');
     status.setAttribute('role', 'status');
@@ -216,6 +219,8 @@ function openGameFiles(opener, target = null) {
     let expiredNotice = 0;      // in-flight nav request id that owns a pending drop-expired notice
     let statusSummary = null;   // write summary the status line currently presents
     let sortDirection = 'asc';
+    let sortKey = 'name';
+    let selecting = false;
     let highlights = new Set();
     let dropZone = null;
     /* Matched drops are queued and processed one at a time: each batch keeps
@@ -252,6 +257,10 @@ function openGameFiles(opener, target = null) {
     }
 
     function updateActionState() {
+        selectToggle.disabled = changing;
+        rename.hidden = !selecting || selection.size !== 1;
+        remove.hidden = copy.hidden = !selecting || !selection.size;
+        paste.hidden = !gameFilesClipboard?.items?.length;
         rename.disabled = selection.size !== 1 || changing;
         remove.disabled = copy.disabled = !selection.size || changing;
         paste.disabled = !gameFilesClipboard?.items?.length || gameFilesClipboard.root !== root || !current?.path || changing;
@@ -264,16 +273,54 @@ function openGameFiles(opener, target = null) {
         empty.hidden = Boolean(current);
     }
 
+    function setSelecting(on) {
+        selecting = on;
+        selectToggle.textContent = tr(on ? '完成' : '选择', on ? 'Done' : 'Select');
+        selectToggle.setAttribute('aria-pressed', on ? 'true' : 'false');
+        table.classList.toggle('selecting', on);
+        if (!on) {
+            selection = new Set();
+            anchor = null;
+        }
+        renderSortHead();
+        renderRows();
+        updateActionState();
+    }
+
     function renderSortHead() {
         const asc = sortDirection === 'asc';
-        sort.replaceChildren(tr('名称', 'Name'), wbIcon(asc ? 'arrow-up' : 'arrow-down'));
-        sort.setAttribute('aria-label', tr(asc ? '名称：当前升序，激活切换为降序' : '名称：当前降序，激活切换为升序',
-            asc ? 'Name: ascending, activate to sort descending' : 'Name: descending, activate to sort ascending'));
+        column.replaceChildren();
+        if (selecting) column.append(wbElement('span', 'game-files-head-spacer'));
+        for (const [key, zh, en] of [['name', '名称', 'Name'], ['kind', '类别', 'Kind'], ['size', '大小', 'Size']]) {
+            const button = wbElement('button', 'game-files-sort');
+            button.type = 'button';
+            button.dataset.sort = key;
+            button.append(tr(zh, en));
+            if (sortKey === key) {
+                button.append(wbIcon(asc ? 'arrow-up' : 'arrow-down'));
+                button.setAttribute('aria-current', 'true');
+                button.setAttribute('aria-label', tr(`${zh}：当前${asc ? '升' : '降'}序，激活切换为${asc ? '降' : '升'}序`,
+                    `${en}: ${asc ? 'ascending' : 'descending'}, activate to sort ${asc ? 'descending' : 'ascending'}`));
+            } else {
+                button.setAttribute('aria-label', tr(`按${zh}排序`, `Sort by ${en.toLowerCase()}`));
+            }
+            button.onclick = () => {
+                if (sortKey === key) sortDirection = sortDirection === 'asc' ? 'desc' : 'asc';
+                else {
+                    sortKey = key;
+                    sortDirection = 'asc';
+                }
+                renderSortHead();
+                renderRows();
+            };
+            column.append(button);
+        }
+        column.append(wbElement('span', 'game-files-head-spacer'));
     }
     renderSortHead();
 
     function displayItems() {
-        return gameFilesSorted(current?.items || [], sortDirection);
+        return gameFilesSorted(current?.items || [], sortKey, sortDirection);
     }
 
     function selectionItems() {
@@ -299,16 +346,11 @@ function openGameFiles(opener, target = null) {
     }
 
     function pickItem(item, event) {
+        if (!selecting) return;
         if (event.shiftKey && anchor) { selectRange(item.path); return; }
         if (event.metaKey || event.ctrlKey) toggleItem(item.path);
         else selection = new Set([item.path]);
         anchor = item.path;
-        syncSelectionUI();
-    }
-
-    function clearSelection() {
-        selection = new Set();
-        anchor = null;
         syncSelectionUI();
     }
 
@@ -327,7 +369,7 @@ function openGameFiles(opener, target = null) {
     }
 
     pane.addEventListener('keydown', event => {
-        if (event.key === 'Escape' && selection.size && !event.target.closest('details')) clearSelection();
+        if (event.key === 'Escape' && selecting && !event.target.closest('details')) setSelecting(false);
     });
 
     function renderRows(scrollToPath = null) {
@@ -345,13 +387,13 @@ function openGameFiles(opener, target = null) {
                 else pickItem(item, event);
             });
             if (item.directory) button.prepend(wbIcon('folder'));
-            else button.setAttribute('aria-pressed', 'false');
-            const meta = wbElement('span', 'game-files-meta');
-            if (item.directory) meta.textContent = tr('文件夹', 'Folder');
-            else {
-                const ext = (/\.([A-Za-z0-9]{1,5})$/.exec(item.name)?.[1] || '').toUpperCase();
-                meta.textContent = [ext, item.size != null ? gameSize(item.size) : ''].filter(Boolean).join(' · ');
-            }
+            else if (selecting) button.setAttribute('aria-pressed', 'false');
+            const kind = wbElement('span', 'game-files-kind',
+                item.directory ? tr('文件夹', 'Folder')
+                    : (/\.([A-Za-z0-9]{1,5})$/.exec(item.name)?.[1] || '—').toUpperCase());
+            const size = wbElement('span', 'game-files-size',
+                !item.directory && item.size != null ? gameSize(item.size) : '—');
+            const cells = selecting ? [box, button, kind, size] : [button, kind, size];
             if (item.directory) {
                 const menu = wbElement('details', 'action-menu game-files-row-menu');
                 const summary = wbElement('summary', 'action-menu-trigger');
@@ -367,10 +409,9 @@ function openGameFiles(opener, target = null) {
                 entry('复制', 'Copy', copyFile);
                 entry('删除…', 'Delete…', deleteFile);
                 menu.append(summary, drop);
-                row.append(box, button, meta, menu);
-            } else {
-                row.append(box, button, meta);
+                cells.push(menu);
             }
+            row.append(...cells);
             return row;
         }));
         syncSelectionUI();
@@ -641,12 +682,14 @@ function openGameFiles(opener, target = null) {
         dialog.addEventListener('close', () => dialog.remove(), {once:true});
         showModal(dialog);
         try {
+            const bytes = payload.action !== 'delete';
             const {result} = await runGameJob('/api/game-files/file-ops', payload, job => {
                 jobId = job.id || gameManagement.job;
                 const total = job.total || 0, done = job.progress || 0;
                 track.classList.toggle('indeterminate', !total);
                 fill.style.width = total ? Math.round(done / total * 100) + '%' : '';
-                detail.textContent = jobDetail(job) + (total ? ` ${done}/${total}` : '');
+                detail.textContent = jobDetail(job) + (total
+                    ? ` ${bytes ? gameSize(done) + ' / ' + gameSize(total) : done + '/' + total}` : '');
             });
             return result;
         } finally {
@@ -897,6 +940,9 @@ function openGameFiles(opener, target = null) {
             if (selectedPath && present.has(selectedPath)) {
                 selection = new Set([selectedPath]);
                 anchor = selectedPath;
+                // Reveal-in-Finder lands selected — and a visible selection
+                // only exists in select mode.
+                if (!selecting) setSelecting(true);
             }
             const isRemote = result.path.startsWith('mtp://');
             if (!isRemote) lastLocal = result.path;
@@ -1074,9 +1120,9 @@ function openGameFiles(opener, target = null) {
         const shown = names.slice(0, 6);
         const list = shown.join('、') + (names.length > shown.length
             ? tr(` 和另外 ${names.length - shown.length} 项`, ` and ${names.length - shown.length} more`) : '');
-        const note = wbElement('p', '', tr(`有 ${names.length} 个同名项：${list}。跳过则保留现有内容；替换会用新内容直接覆盖同名项。`
+        const note = wbElement('p', '', tr(`有 ${names.length} 个同名项：${list}。取消则保留现有内容；替换会用新内容直接覆盖同名项。`
             + (trimmed ? `（另有 ${trimmed} 个同名来源被略过，仅使用最先一项）` : ''),
-            `${names.length} item(s) share names with the destination: ${list}. Skipping keeps the existing content; replacing overwrites the same-named items with the new content.`
+            `${names.length} item(s) share names with the destination: ${list}. Cancelling keeps the existing content; replacing overwrites the same-named items with the new content.`
             + (trimmed ? ` (${trimmed} more same-named source(s) were dropped — only the first of each name is used.)` : '')));
         const actions = wbElement('div', 'desktop-confirm-actions');
         let finish = () => {};
@@ -1097,16 +1143,18 @@ function openGameFiles(opener, target = null) {
             finish(submitAdd(sources, directory, result === 'replace', batch));
             dialog.close();
         };
-        const skip = gmButton('跳过同名项', 'Skip same-named items', decide('skip'));
-        skip.classList.add('game-file-skip');
-        actions.append(gmButton('取消', 'Cancel', () => dialog.close()), skip,
-            wbElement('button', 'btn game-file-replace', tr('替换', 'Replace')));
+        const cancel = gmButton('取消', 'Cancel', decide('skip'));
+        cancel.classList.add('game-file-skip');
+        actions.append(cancel, wbElement('button', 'btn game-file-replace', tr('替换', 'Replace')));
         const replace = actions.lastElementChild;
         replace.type = 'button';
         replace.onclick = decide('replace');
         dialog.append(heading, note, actions);
         document.body.append(dialog);
         const settled = new Promise(resolve => { finish = resolve; });
+        /* Dismissal means "keep the existing items" — there is no abort, the
+           batch proceeds with conflicts skipped either way. */
+        dialog.addEventListener('cancel', event => { event.preventDefault(); decide('skip')(); });
         dialog.addEventListener('close', () => { dialog.remove(); finish(); }, {once:true});
         showModal(dialog);
         return settled;
@@ -1173,13 +1221,21 @@ async function refreshDeletedPlaylists(paths) {
     await refreshLibraryPlaylists(paths);
 }
 
-/* Folders always precede files; both groups follow the chosen direction. */
-function gameFilesSorted(items, direction) {
+/* Folders always precede files; within each group the chosen key applies and
+   names break ties ascending. */
+function gameFilesSorted(items, key = 'name', direction = 'asc') {
     const dir = direction === 'desc' ? -1 : 1;
-    const key = name => name.toLowerCase();
+    const lower = name => name.toLowerCase();
+    const byName = (a, b) => lower(a.name) < lower(b.name) ? -1 : lower(a.name) > lower(b.name) ? 1
+        : a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
+    const keyOf = {
+        name: item => lower(item.name),
+        kind: item => item.directory ? '' : (/\.([A-Za-z0-9]{1,5})$/.exec(item.name)?.[1] || '').toUpperCase(),
+        size: item => item.size ?? -1
+    }[key] || (item => lower(item.name));
     return [...items].sort((a, b) => ((b.directory ? 1 : 0) - (a.directory ? 1 : 0))
-        || dir * (key(a.name) < key(b.name) ? -1 : key(a.name) > key(b.name) ? 1
-            : a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+        || dir * (keyOf(a) < keyOf(b) ? -1 : keyOf(a) > keyOf(b) ? 1 : 0)
+        || byName(a, b));
 }
 
 /* Playlist-sync registrations from a batch delete result: a fully removed

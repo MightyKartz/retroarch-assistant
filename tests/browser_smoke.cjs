@@ -599,13 +599,19 @@ async function main() {
     assert.deepEqual(await evaluate(()=>[...document.querySelectorAll('.game-files-rows .btn')].map(row=>row.textContent)),['Subfolder','Imported demo.sfc','Alpha.txt']);
     await click('.game-files-sort');
     await waitFor(()=>document.querySelector('.game-files-sort').getAttribute('aria-label').includes('ascending'),'sort restored');
-    // GF-02: checkboxes append to the selection, the count shows, Escape clears.
+    // GF-02: select mode reveals checkboxes; Escape exits and clears.
+    assert.equal(await evaluate(()=>document.querySelectorAll('.game-files-check').length),0,'checkboxes hidden until select mode');
+    assert.equal(await evaluate(()=>document.querySelector('.game-files-toolbar button[aria-label="Copy"]').hidden),true,'copy hidden before selecting');
+    assert.equal(await evaluate(()=>document.querySelectorAll('.game-files-sort').length),3,'name/kind/size sort headers');
+    await click('#game-files-select');
     await evaluate(()=>{const boxes=[...document.querySelectorAll('.game-files-check')];boxes[1].click();boxes[2].click();});
     assert.equal(await evaluate(()=>document.querySelector('.game-files-selection').textContent),'2 selected');
     assert.equal(await evaluate(()=>document.querySelector('.game-files-toolbar button[aria-label="Rename"]').disabled),true);
     await evaluate(()=>document.querySelector('.game-files-pane').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})));
     assert.equal(await evaluate(()=>document.querySelector('.game-files-selection').textContent),'');
+    assert.equal(await evaluate(()=>document.querySelectorAll('.game-files-check').length),0,'Escape closed select mode');
     // GF-03: one confirmation deletes the whole selection.
+    await click('#game-files-select');
     await evaluate(()=>{const boxes=[...document.querySelectorAll('.game-files-check')];boxes[1].click();boxes[2].click();});
     await click('.game-files-toolbar button[aria-label="Delete file"]');
     await waitFor(()=>document.querySelector('.game-file-delete-dialog')?.textContent.includes('Alpha.txt'),'batch delete lists every item');
@@ -637,9 +643,18 @@ async function main() {
     // The second drop's own callback consumes its zone and previews its source.
     await evaluate(()=>gameFilesExternalDrop([__dropDir+'/Subfolder'],__stamps.b));
     await waitFor(()=>Boolean(document.querySelector('.game-file-overwrite-dialog')),'fresh callback opens exactly one preview');
-    await evaluate(()=>document.querySelector('.game-file-overwrite-dialog .btn-muted')?.click());
-    await waitFor(()=>!document.querySelector('.game-file-overwrite-dialog'),'import dialog closed');
+    // 取消 = skip: dismissal proceeds with conflicts skipped, target untouched.
+    await evaluate(()=>{
+        window.__origRunGameJob=window.runGameJob;
+        window.runGameJob=()=>Promise.resolve({id:'x',result:{copied:[],replaced:[],skipped:['Subfolder'],kept:[],failed:[],remaining:[],leftovers:[]}});
+        document.querySelector('.game-file-overwrite-dialog .btn-muted')?.click();
+    });
+    await waitFor(()=>!document.querySelector('.game-file-overwrite-dialog'),'cancel skips the conflict');
+    await waitFor(()=>document.querySelector('.game-files-status').textContent.match(/Skipped|已跳过/),'cancel reports the skip');
+    await evaluate(()=>{window.runGameJob=window.__origRunGameJob;});
     // GF-03-R2(3): a partial copy exposes every written path, not just four.
+    // Select mode persists through the delete refresh — Done/Escape exits it.
+    await waitFor(()=>document.querySelectorAll('.game-files-check').length>0,'still in select mode after delete');
     await evaluate(()=>{[...document.querySelectorAll('.game-files-check')][0].click();});
     await click('.game-files-toolbar button[aria-label="Copy"]');
     await evaluate(()=>{
@@ -685,6 +700,9 @@ async function main() {
     await waitFor(()=>document.querySelector('.game-files-status').textContent.includes('Subfolder'),'add failure names the item');
     assert.equal(await evaluate(()=>document.querySelector('.game-files-status').textContent.includes('同名成员冲突')),true,'add failure names the conflict');
     await evaluate(()=>{window.runGameJob=window.__origRunGameJob;});
+    // Cancel submits a real copy job — wait for the write+refresh to settle
+    // before dropping again, or the drop zone reads busy and expires.
+    await waitFor(()=>{const b=document.querySelector('#game-files-add');return b&&!b.disabled;},'write settled after skip');
     // GF-05-FINAL: a nonce-bound source only feeds the drop carrying that nonce.
     // A foreign push arrived moments earlier is never borrowed.
     await evaluate(dir=>{
@@ -704,6 +722,7 @@ async function main() {
     assert.equal(await evaluate(()=>document.querySelector('.game-file-overwrite-dialog').textContent.includes('Subfolder')),true,'preview is for this drop’s source, not the foreign record');
     await evaluate(()=>document.querySelector('.game-file-overwrite-dialog .btn-muted')?.click());
     await waitFor(()=>!document.querySelector('.game-file-overwrite-dialog'),'nonce preview closed');
+    await waitFor(()=>{const b=document.querySelector('#game-files-add');return b&&!b.disabled;},'write settled before source-first drop');
     // Source-first order: a pushed source waits for its own drop to arrive.
     await evaluate(dir=>{
         gameFilesDropSource({nonce:'early-nonce',paths:[dir+'/Subfolder']});
@@ -719,6 +738,7 @@ async function main() {
     await waitFor(()=>Boolean(document.querySelector('.game-file-overwrite-dialog')),'types-list nonce also binds the source');
     await evaluate(()=>document.querySelector('.game-file-overwrite-dialog .btn-muted')?.click());
     await waitFor(()=>!document.querySelector('.game-file-overwrite-dialog'),'types-list nonce preview closed');
+    await waitFor(()=>{const b=document.querySelector('#game-files-add');return b&&!b.disabled;},'write settled before reversed drops');
     // C-03: drop A lands, drop B lands (overwriting the zone), then sources
     // arrive in reverse — each must still feed its own drop exactly once.
     await evaluate(dir=>{
@@ -741,6 +761,7 @@ async function main() {
     await waitFor(()=>Boolean(document.querySelector('.game-file-overwrite-dialog')),'earlier drop’s pending zone still consumes its own source');
     await evaluate(()=>document.querySelector('.game-file-overwrite-dialog .btn-muted')?.click());
     await waitFor(()=>!document.querySelector('.game-file-overwrite-dialog'),'second reversed preview closed');
+    await waitFor(()=>{const b=document.querySelector('#game-files-add');return b&&!b.disabled;},'write settled before consumed-nonce probe');
     // A repeat callback for the consumed nonce opens no further preview.
     await evaluate(dir=>gameFilesDropSource({nonce:'nonce-a',paths:[dir+'/Subfolder']}),browsePath);
     await new Promise(resolve=>setTimeout(resolve,150));
@@ -927,9 +948,11 @@ async function main() {
         'resumed batch re-checks conflicts against the pasted file');
     await evaluate(()=>document.querySelector('.game-file-overwrite-dialog .btn-muted')?.click());
     await waitFor(()=>!document.querySelector('.game-file-overwrite-dialog'),'conflict dialog closed');
-    assert.equal(await evaluate(()=>window.__calls.filter(c=>c.payload.action==='add').length),0,'cancelled batch issues no write');
+    assert.equal(await evaluate(()=>window.__calls.filter(c=>c.payload.action==='add').length),1,'cancel submits the batch once — skip semantics');
+    assert.equal(await evaluate(()=>window.__calls.at(-1).payload.overwrite),undefined,'cancel carries no overwrite flag');
     assert.equal(fs.readFileSync(path.join(browsePath,'Clash.sfc'),'utf8'),'pasted-original-bytes','pasted bytes kept');
     fs.unlinkSync(path.join(browsePath,'Clash.sfc'));
+    await waitFor(()=>{const b=document.querySelector('#game-files-add');return b&&!b.disabled;},'write settled after cancelled batch');
     // C-03e expiry: navigation during the wait ends the batch explicitly.
     await evaluate(ext=>{
         window.__calls=[];
@@ -965,8 +988,15 @@ async function main() {
     await evaluate(()=>{[...document.querySelectorAll('.game-files-row')]
         .find(r=>r.dataset.folder==='true'&&r.dataset.path.endsWith('/SubA'))?.querySelector('.btn')?.click();});
     await evaluate(()=>window.__pasteDone());
-    await waitFor(()=>document.querySelector('.game-files-status').textContent.match(/expired|失效/),
-        'navigation during the wait reports the batch expired');
+    try {
+        await waitFor(()=>document.querySelector('.game-files-status').textContent.match(/expired|失效/),
+            'navigation during the wait reports the batch expired');
+    } catch (e) {
+        console.log('DIAG snapshot', await evaluate(()=>gameFilesView.snapshot()));
+        console.log('DIAG status', await evaluate(()=>document.querySelector('.game-files-status').textContent));
+        console.log('DIAG op', await evaluate(()=>window.workbench?.operation));
+        throw e;
+    }
     assert.equal(await evaluate(()=>window.__calls.filter(c=>c.payload.action==='add').length),0,'expired batch issues no write');
     // C-03d: a user navigation in flight outranks the post-import refresh.
     await evaluate(name=>{[...document.querySelectorAll('.game-files-location .btn')].find(b=>b.textContent===name)?.click();},path.basename(browsePath));
@@ -1111,14 +1141,17 @@ async function main() {
     assert.equal(await evaluate(()=>window.__addCalls.length),0,'no import submission before the user decides');
     await evaluate(()=>document.querySelector('.game-file-overwrite-dialog .btn-muted')?.click());
     await waitFor(()=>!document.querySelector('.game-file-overwrite-dialog'),'conflict cancelled');
-    assert.equal(await evaluate(()=>window.__addCalls.length),0,'cancelled — still no write');
+    assert.equal(await evaluate(()=>window.__addCalls.length),1,'cancel submits once — skip semantics');
+    assert.equal(await evaluate(()=>window.__addCalls[0].overwrite===undefined),true,'cancel carries no overwrite flag');
     assert.equal(fs.readFileSync(path.join(browsePath,'Clash.sfc'),'utf8'),'pasted-original','pasted bytes kept after cancel');
     fs.unlinkSync(path.join(browsePath,'Clash.sfc'));
+    await waitFor(()=>{const b=document.querySelector('#game-files-add');return b&&!b.disabled;},'write settled before replace branch');
     // C-03f approved replace: same stale sample, user checks replace — one
     // submission, drop bytes win, the pasted original lands on a retained path.
     fs.writeFileSync(path.join(extC,'Clash2.sfc'),'drop-replace-bytes');
     fs.writeFileSync(path.join(extD,'Clash2.sfc'),'paste-keep-bytes');
     const pvBase=await evaluate(()=>window.__pvCalls.length);
+    const addBase=await evaluate(()=>window.__addCalls.length);
     await evaluate((c,d)=>{
         window.__pvHeld=false;   // re-arm the one-shot hold for this branch
         const t=document.querySelector('.game-files-table');
@@ -1145,13 +1178,13 @@ async function main() {
     const resample2=await evaluate(i=>window.__pvSamples[i],pvBase+1);
     assert.equal(resample2.items.some(i=>i.conflict),true,'replace-branch fresh sample sees Clash2');
     await waitFor(()=>Boolean(document.querySelector('.game-file-overwrite-dialog')),'replace conflict offered');
-    assert.equal(await evaluate(()=>window.__addCalls.length),0,'still no write at dialog');
+    assert.equal(await evaluate(base=>window.__addCalls.length===base,addBase),true,'still no write at dialog');
     await evaluate(()=>document.querySelector('.game-file-overwrite-dialog .game-file-replace')?.click());
     for(let i=0;i<200&&(!fs.existsSync(path.join(browsePath,'Clash2.sfc'))
         ||fs.readFileSync(path.join(browsePath,'Clash2.sfc'),'utf8')!=='drop-replace-bytes');i++)
         await new Promise(r=>setTimeout(r,50));
-    assert.equal(await evaluate(()=>window.__addCalls.length),1,'approved replace submits exactly once');
-    assert.equal(await evaluate(()=>window.__addCalls[0].overwrite===true),true,'replace carries the overwrite flag');
+    assert.equal(await evaluate(base=>window.__addCalls.length,addBase),addBase+1,'approved replace submits exactly once');
+    assert.equal(await evaluate(()=>window.__addCalls.at(-1).overwrite===true),true,'replace carries the overwrite flag');
     assert.equal(fs.readFileSync(path.join(browsePath,'Clash2.sfc'),'utf8'),'drop-replace-bytes','target holds the dropped bytes');
     assert.equal(fs.readdirSync(browsePath).some(n=>n.startsWith('Clash2.sfc.plcn-')),false,'replace keeps no retained or staged copy');
     await waitFor(()=>document.querySelector('.game-files-status').textContent.match(/Replaced|已替换/),'replace summary shown');

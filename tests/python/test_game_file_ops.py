@@ -117,19 +117,19 @@ def test_add_reports_failure_and_remaining_and_cleans_partial(tmp_path):
     later.write_bytes(b'later')
     sources = [str(folder), str(later)]
     calls = iter([None, RuntimeError('disk full')])
-    real_copy2 = ops.shutil.copy2
+    real_copy_local = ops._copy_local
 
-    def fake_copy2(*args, **kwargs):
+    def fake_copy_local(*args, **kwargs):
         outcome = next(calls)
         if isinstance(outcome, Exception):
             raise outcome
-        return real_copy2(*args, **kwargs)
+        return real_copy_local(*args, **kwargs)
 
-    ops.shutil.copy2 = fake_copy2
+    ops._copy_local = fake_copy_local
     try:
         result = ops.apply_add(sources, str(destination), False)
     finally:
-        ops.shutil.copy2 = real_copy2
+        ops._copy_local = real_copy_local
     failure = result['failed'][0]
     assert failure['name'] == 'big' and failure['error'] == 'disk full'
     assert failure['target'] == str(destination / 'big')
@@ -380,7 +380,7 @@ def test_mtp_replace_deletes_original_and_publishes_staged(tmp_path, monkeypatch
     monkeypatch.setattr(mtp, 'listing', lambda path: [])
     uploads = {}
 
-    def upload(target, source, expected, stage, cancelled=lambda: None):
+    def upload(target, source, expected, stage, cancelled=lambda: None, on_bytes=None):
         uploads[target] = Path(source).read_bytes()
         files[target] = uploads[target]
     monkeypatch.setattr(mtp, 'upload_file', upload)
@@ -405,7 +405,7 @@ def test_mtp_replace_keeps_staged_when_original_delete_fails(tmp_path, monkeypat
     files = {mtp.join(root_uri, 'game.sfc'): b'old version'}
     monkeypatch.setattr(mtp, 'stat_file', lambda path: {'id': 1, 'folder': False, 'size': 1} if path in files else None)
     monkeypatch.setattr(mtp, 'listing', lambda path: [])
-    monkeypatch.setattr(mtp, 'upload_file', lambda target, source, expected, stage, cancelled=lambda: None: files.__setitem__(target, Path(source).read_bytes()))
+    monkeypatch.setattr(mtp, 'upload_file', lambda target, source, expected, stage, cancelled=lambda: None, on_bytes=None: files.__setitem__(target, Path(source).read_bytes()))
     monkeypatch.setattr(mtp, 'rename_object', lambda path, name: (
         files.__setitem__(path.rsplit('/', 1)[0] + '/' + name, files.pop(path)),
         path.rsplit('/', 1)[0] + '/' + name)[1])
@@ -430,11 +430,11 @@ def test_mtp_copy_decodes_percent_encoded_source_name(tmp_path, monkeypatch):
     files = {source_uri: b'cue content'}
     monkeypatch.setattr(mtp, 'stat_file', lambda path: {'id': 1, 'folder': False, 'size': 1} if path in files else None)
 
-    def download(path, target, cancelled=lambda: None):
+    def download(path, target, cancelled=lambda: None, on_bytes=None):
         Path(target).write_bytes(files[path])
     monkeypatch.setattr(mtp, 'download_file', download)
     written = {}
-    monkeypatch.setattr(mtp, 'upload_file', lambda target, source, expected, stage, cancelled=lambda: None: (
+    monkeypatch.setattr(mtp, 'upload_file', lambda target, source, expected, stage, cancelled=lambda: None, on_bytes=None: (
         written.__setitem__(target, Path(source).read_bytes()), files.__setitem__(target, Path(source).read_bytes()))[0])
 
     copied = ops.apply_copy(source_uri, dest_uri, True)
@@ -644,7 +644,10 @@ def test_copy_batch_marks_pending_after_cancel(tmp_path):
 
     def cancelled():
         calls[0] += 1
-        if calls[0] > 1:
+        # Single-file items checkpoint before the copy and inside each chunk
+        # loop iteration (two for a small file), so the fourth call is the
+        # second item's pre-copy boundary.
+        if calls[0] > 3:
             raise TaskCancelled('stop')
 
     result = ops.apply_copy_batch([str(source / 'a.sfc'), str(source / 'b.sfc'), str(source / 'c.sfc')],
@@ -1012,7 +1015,7 @@ def _mtp_copy_stubs(tmp_path, monkeypatch, fail_upload):
     monkeypatch.setattr(mtp, 'delete_object', lambda path: None)
     _mtp_session_stub(monkeypatch)
     monkeypatch.setattr(ops.chd_io, 'copy_to',
-                        lambda source, target, cancelled=lambda: None: Path(target).write_bytes(b'd'))
+                        lambda source, target, cancelled=lambda: None, on_bytes=None: Path(target).write_bytes(b'd'))
     monkeypatch.setattr(ops.chd_io, 'digest', lambda *args: 'digest')
     monkeypatch.setattr(mtp, 'upload_file', fail_upload)
     return pack, dest, later
@@ -1022,7 +1025,7 @@ def test_copy_batch_reports_partial_remote_folder(tmp_path, monkeypatch):
     """GF-03-R2: a mid-folder disconnect reports the real target and written files."""
     from task_control import TaskCancelled
 
-    def upload(target, source, expected, stage, cancelled=lambda: None):
+    def upload(target, source, expected, stage, cancelled=lambda: None, on_bytes=None):
         if 'b.bin' in target:
             raise RuntimeError('传输中断')
 
@@ -1039,7 +1042,7 @@ def test_copy_batch_partial_marks_cancelled(tmp_path, monkeypatch):
     """GF-03-R2: cancellation mid-copy is distinguished from a transport failure."""
     from task_control import TaskCancelled
 
-    def upload(target, source, expected, stage, cancelled=lambda: None):
+    def upload(target, source, expected, stage, cancelled=lambda: None, on_bytes=None):
         if 'b.bin' in target:
             raise TaskCancelled('stop')
 
@@ -1125,7 +1128,7 @@ def test_mtp_publish_keeps_target_created_at_rename(tmp_path, monkeypatch):
     monkeypatch.setattr(mtp, 'stat_file',
                         lambda path: {'id': 1, 'folder': False, 'size': 1} if path in files else None)
     monkeypatch.setattr(mtp, 'listing', lambda path: [])
-    monkeypatch.setattr(mtp, 'upload_file', lambda target, source, expected, stage, cancelled=lambda: None:
+    monkeypatch.setattr(mtp, 'upload_file', lambda target, source, expected, stage, cancelled=lambda: None, on_bytes=None:
                         files.__setitem__(target, Path(source).read_bytes()))
     monkeypatch.setattr(mtp, 'rename_object', rename)
     monkeypatch.setattr(mtp, 'delete_object', lambda path: files.pop(path, None))
@@ -1190,7 +1193,7 @@ def _mtp_tree_stubs(monkeypatch, members):
 
     monkeypatch.setattr(mtp, 'stat_file', stat)
     monkeypatch.setattr(mtp, 'listing', listing)
-    monkeypatch.setattr(mtp, 'upload_file', lambda target, source, expected, stage, cancelled=lambda: None: None)
+    monkeypatch.setattr(mtp, 'upload_file', lambda target, source, expected, stage, cancelled=lambda: None, on_bytes=None: None)
     monkeypatch.setattr(mtp, 'rename_object', rename)
     monkeypatch.setattr(mtp, 'delete_object', delete)
     _mtp_session_stub(monkeypatch)
@@ -1257,13 +1260,13 @@ def test_copy_single_unwraps_cancelled_copy_partial(tmp_path, monkeypatch):
     monkeypatch.setattr(mtp, 'delete_object', lambda path: None)
     _mtp_session_stub(monkeypatch)
 
-    def upload(target, source, expected, stage, cancelled=lambda: None):
+    def upload(target, source, expected, stage, cancelled=lambda: None, on_bytes=None):
         if 'b.bin' in target:
             raise TaskCancelled('stop')
 
     monkeypatch.setattr(mtp, 'upload_file', upload)
     monkeypatch.setattr(ops.chd_io, 'copy_to',
-                        lambda source, target, cancelled=lambda: None: Path(target).write_bytes(b'd'))
+                        lambda source, target, cancelled=lambda: None, on_bytes=None: Path(target).write_bytes(b'd'))
     monkeypatch.setattr(ops.chd_io, 'digest', lambda *args: 'digest')
     with pytest.raises(TaskCancelled):
         ops.apply_copy_single(source_uri, dest_uri, True)
@@ -1283,13 +1286,13 @@ def test_copy_single_unwraps_failed_copy_partial(tmp_path, monkeypatch):
     monkeypatch.setattr(mtp, 'delete_object', lambda path: None)
     _mtp_session_stub(monkeypatch)
 
-    def upload(target, source, expected, stage, cancelled=lambda: None):
+    def upload(target, source, expected, stage, cancelled=lambda: None, on_bytes=None):
         if 'b.bin' in target:
             raise RuntimeError('传输中断')
 
     monkeypatch.setattr(mtp, 'upload_file', upload)
     monkeypatch.setattr(ops.chd_io, 'copy_to',
-                        lambda source, target, cancelled=lambda: None: Path(target).write_bytes(b'd'))
+                        lambda source, target, cancelled=lambda: None, on_bytes=None: Path(target).write_bytes(b'd'))
     monkeypatch.setattr(ops.chd_io, 'digest', lambda *args: 'digest')
     with pytest.raises(RuntimeError):
         ops.apply_copy_single(source_uri, dest_uri, True)
