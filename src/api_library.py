@@ -54,7 +54,7 @@ def game_file_directory(handler, context, query):
     parent = breadcrumbs[-2]['path'] if len(breadcrumbs) > 1 else None
     entries = sorted(scan.folders(path), key=lambda entry: (not entry['folder'], entry['name'].casefold()))
     reply(handler, {'path': path, 'parent': parent, 'breadcrumbs': breadcrumbs, 'items': [
-        {'name': entry['name'], 'directory': entry['folder'],
+        {'name': entry['name'], 'directory': entry['folder'], 'size': entry.get('size'),
          'path': scan.join(path, entry['name'])}
         # Finder-style browsing skips dotfiles (._*/.DS_Store/hidden dirs).
         for entry in entries if not entry['name'].startswith('.')

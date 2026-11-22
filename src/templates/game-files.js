@@ -348,6 +348,12 @@ function openGameFiles(opener, target = null) {
             });
             if (item.directory) button.prepend(wbIcon('folder'));
             else button.setAttribute('aria-pressed', 'false');
+            const meta = wbElement('span', 'game-files-meta');
+            if (item.directory) meta.textContent = tr('文件夹', 'Folder');
+            else {
+                const ext = (/\.([A-Za-z0-9]{1,5})$/.exec(item.name)?.[1] || '').toUpperCase();
+                meta.textContent = [ext, item.size != null ? gameSize(item.size) : ''].filter(Boolean).join(' · ');
+            }
             if (item.directory) {
                 const menu = wbElement('details', 'action-menu game-files-row-menu');
                 const summary = wbElement('summary', 'action-menu-trigger');
@@ -363,9 +369,9 @@ function openGameFiles(opener, target = null) {
                 entry('复制', 'Copy', copyFile);
                 entry('删除…', 'Delete…', deleteFile);
                 menu.append(summary, drop);
-                row.append(box, button, menu);
+                row.append(box, button, meta, menu);
             } else {
-                row.append(box, button);
+                row.append(box, button, meta);
             }
             return row;
         }));

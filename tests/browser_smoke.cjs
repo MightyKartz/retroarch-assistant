@@ -316,6 +316,17 @@ async function main() {
     await screenshot('01-completion-history');
     await click('#desktop-close');
 
+    await click('#topbar-command');
+    await waitFor(() => document.getElementById('command-palette-dialog')?.open, 'command palette opens');
+    assert.equal(await evaluate(() => document.activeElement?.id), 'command-palette-input');
+    await evaluate(() => { const input = document.getElementById('command-palette-input'); input.value = 'CHD'; input.dispatchEvent(new Event('input')); });
+    await waitFor(() => document.querySelector('#command-palette-list .palette-item'), 'CHD command listed');
+    await evaluate(() => document.getElementById('command-palette-input').dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true})));
+    await waitFor(() => document.getElementById('storage-dialog')?.open, 'CHD conversion opened from palette');
+    await screenshot('01-command-palette-chd');
+    await evaluate(() => document.getElementById('storage-dialog').close());
+    await waitFor(() => !document.querySelector('dialog[open]'), 'dialogs closed');
+
     assert.equal(await evaluate(() => document.querySelector('#overview-complete-button').disabled), false);
     assert.equal(await evaluate(() => document.querySelector('#preview-button').disabled), false);
     assert.equal(await evaluate(visible, '#game-library'), false);

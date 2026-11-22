@@ -484,20 +484,109 @@ function navigatePrimary(view) {
     }
     syncPrimaryNav();
 }
-function focusContextSearch() {
-    const previewArea = document.getElementById('preview-area');
-    const previewSearch = document.getElementById('preview-search');
-    if (previewArea && !previewArea.hidden && previewSearch) { previewSearch.focus(); previewSearch.select(); return; }
-    const librarySearch = document.getElementById('game-library-search');
-    if (librarySearch && librarySearch.offsetParent !== null) { librarySearch.focus(); librarySearch.select(); }
+function focusContextSearch() { openCommandPalette(); }
+const commandPalette = {active:0, items:[], returnFocus:null, busy:false};
+function paletteCommands() {
+    const commands = [];
+    const add = (zh, en, keywords, icon, run, lock = true) =>
+        commands.push({label: workbenchText(zh, en), search: `${zh} ${en} ${keywords}`.toLowerCase(), icon, run, lock});
+    add('库总览', 'Library overview', 'overview home deck', 'layout-grid', () => navigatePrimary('overview'), false);
+    add('主机列表', 'System list', 'systems platforms library', 'console-gamepad', () => navigatePrimary('systems'), false);
+    add('补全校对', 'Completion review', 'completion repair preview', 'circle-check', () => navigatePrimary('completion'), false);
+    add('游戏文件', 'Game files', 'files finder storage', 'folder', () => openGameFiles());
+    for (const playlist of currentDeviceScan?.playlists || []) {
+        if (!playlist.valid) continue;
+        const system = getPlaylistSystemName(playlist);
+        const name = playlist.name || wbSystemName(system);
+        add(workbenchText(`主机：${name}`, `System: ${name}`), `System: ${name}`, `${system} playlist`, wbSystemIcon(system), () => browseLibrarySystem(system));
+    }
+    add('光盘 CHD 转换', 'CHD conversion', 'chd disc convert', 'disc', () => openStorageOptimization());
+    add('目录整理与 ROM 压缩', 'Organize and compress ROMs', 'rom storage compress organize', 'archive', () => openRomStorage());
+    add('自动扫描', 'Auto scan', 'auto scan detect', 'scan', () => openAutoScan());
+    add('手动添加游戏', 'Add games manually', 'add import games', 'plus', () => openContentScan());
+    add('设置', 'Settings', 'preferences options', 'settings', () => document.getElementById('settings-button')?.click(), false);
+    return commands;
+}
+function renderCommandPalette(query) {
+    const list = document.getElementById('command-palette-list');
+    const needle = query.trim().toLowerCase();
+    const terms = needle.split(/\s+/).filter(Boolean);
+    const matched = commandPalette.items.filter(item => !terms.length || terms.every(term => item.search.includes(term)));
+    matched.sort((a, b) => (a.lock === b.lock ? 0 : a.lock ? 1 : -1) || (a.search.indexOf(needle) - b.search.indexOf(needle)));
+    commandPalette.matched = matched.slice(0, 12);
+    if (commandPalette.active >= commandPalette.matched.length) commandPalette.active = 0;
+    list.replaceChildren(...commandPalette.matched.map((item, index) => {
+        const li = document.createElement('li');
+        li.className = 'palette-item';
+        li.setAttribute('role', 'option');
+        const disabled = item.lock && commandPalette.busy;
+        li.setAttribute('aria-disabled', String(disabled));
+        li.setAttribute('aria-selected', String(index === commandPalette.active));
+        if (index === commandPalette.active) li.classList.add('active');
+        if (disabled) li.classList.add('disabled');
+        const label = wbElement('span', 'palette-item-label', item.label);
+        const row = wbElement('button', 'palette-item-button');
+        row.type = 'button';
+        row.tabIndex = -1;
+        row.append(wbIcon(item.icon), label);
+        if (disabled) row.append(wbElement('kbd', '', workbenchText('任务中', 'Busy')));
+        row.onclick = () => runPaletteCommand(index);
+        li.onmousemove = () => { if (commandPalette.active !== index) { commandPalette.active = index; renderCommandPalette(document.getElementById('command-palette-input').value); } };
+        li.append(row);
+        return li;
+    }));
+    if (!commandPalette.matched.length) {
+        const empty = document.createElement('li');
+        empty.className = 'palette-empty';
+        empty.textContent = workbenchText('没有匹配的命令', 'No matching commands');
+        list.append(empty);
+    }
+}
+function runPaletteCommand(index) {
+    const item = commandPalette.matched?.[index];
+    if (!item || (item.lock && commandPalette.busy)) return;
+    document.getElementById('command-palette-dialog').close();
+    item.run();
+}
+function openCommandPalette() {
+    const dialog = document.getElementById('command-palette-dialog');
+    if (!dialog || dialog.open) return;
+    commandPalette.returnFocus = document.activeElement;
+    commandPalette.busy = Boolean(workbench.operation) || Boolean(libraryRead.blocking);
+    commandPalette.items = paletteCommands();
+    commandPalette.active = 0;
+    showModal(dialog);
+    const input = document.getElementById('command-palette-input');
+    input.value = '';
+    renderCommandPalette('');
+    input.oninput = () => { commandPalette.active = 0; renderCommandPalette(input.value); };
+    input.onkeydown = event => {
+        const count = commandPalette.matched?.length || 0;
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            if (count) commandPalette.active = (commandPalette.active + (event.key === 'ArrowDown' ? 1 : count - 1)) % count;
+            renderCommandPalette(input.value);
+        } else if (event.key === 'Enter') {
+            event.preventDefault();
+            runPaletteCommand(commandPalette.active);
+        }
+    };
+    dialog.onclose = () => commandPalette.returnFocus?.focus?.({preventScroll: true});
+    input.focus();
 }
 document.addEventListener('keydown', event => {
     const key = event.key.toLowerCase();
     if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
+    if (key === 'k') {
+        event.preventDefault();
+        const palette = document.getElementById('command-palette-dialog');
+        if (palette?.open) palette.close();
+        else if (!document.querySelector('dialog[open]')) focusContextSearch();
+        return;
+    }
     const target = event.target;
     if (target?.matches('input,textarea,select') || target?.isContentEditable) return;
     if (document.querySelector('dialog[open]')) return;
-    if (key === 'k') { event.preventDefault(); focusContextSearch(); return; }
     const view = {'1':'overview','2':'systems','3':'completion','4':'files'}[key];
     if (view) { event.preventDefault(); navigatePrimary(view); }
 });

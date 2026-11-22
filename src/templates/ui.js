@@ -232,6 +232,7 @@ const UI_EN = {
     '原始条目': 'Original',
     '目标中文名': 'Target name',
     '盒封': 'Boxart',
+    '命令结果': 'Command results',
     '封面源英文名': 'Cover Source Name',
     '封面状态': 'Cover',
     '修复预览': 'Repair Preview',

@@ -179,8 +179,10 @@
 - `tests/game_files_state.test.cjs`、`tests/browser_smoke.cjs`
 
 **验收标准**
-- [ ] 按 `⌘K` 输入 `SS` 或 `CHD` 可在 2 次按键内直达对应主机或工具弹窗；模态弹窗已打开或任务执行中不误触冲突命令。
-- [ ] `tests/browser_smoke.cjs` 中全部游戏文件用例（含 C-03a/b 有效批次串行写入、C-03h 错误行追加摘要、NavM/N/P/Q 四格矩阵、同名替换/跳过/取消）100% 通过。
+- [x] 按 `⌘K` 输入 `SS` 或 `CHD` 可在 2 次按键内直达对应主机或工具弹窗；模态弹窗已打开或任务执行中不误触冲突命令。（冒烟覆盖 CHD→`#storage-dialog` 直达；busy 项置灰禁行 + 双保险自查）
+- [x] `tests/browser_smoke.cjs` 中全部游戏文件用例（含 C-03a/b 有效批次串行写入、C-03h 错误行追加摘要、NavM/N/P/Q 四格矩阵、同名替换/跳过/取消）100% 通过。（727 pytest 全绿）
+
+**实际结果（CD-06）**：新增 `#command-palette-dialog`——`⌘K`/`Ctrl+K` 或顶栏命令框打开（再按切换关闭），输入实时检索（label + 关键词），`↑`/`↓` 循环、`Enter` 执行、`Esc` 归还焦点；命令覆盖一级导航四视图、全部已扫描主机列表（`getPlaylistSystemName` + `wbSystemIcon`）、CHD 转换/目录整理与压缩/自动扫描/手动添加/设置；`workbench.operation` 或 `libraryRead.blocking` 时锁定项置灰附「任务中」标识。文件台行尾补 `.game-files-meta` 等宽只读列（目录=「文件夹」，文件=后缀+`gameSize`，`/api/game-files/directory` 透传 `size`）；`.game-files-new` 改薄荷绿底色 + 描边闪烁过渡（reduced-motion 退化为静态）。727 pytest + node 全绿，冒烟实拍验证。
 
 ---
 
