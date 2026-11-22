@@ -117,7 +117,7 @@ function closeGameFiles() {
     shell.classList.remove('showing-game-files');
     workspace.hidden = true;
     workspace.replaceChildren();
-    opener.focus();
+    opener?.focus?.();
 }
 
 function openGameFiles(opener, target = null) {

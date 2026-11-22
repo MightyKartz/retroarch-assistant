@@ -455,6 +455,7 @@ dialog :is(h2,h3)[autofocus]:focus {outline:none;}
 
 .app-shell.showing-game-files {grid-template-columns:238px minmax(0,1fr);}
 .app-shell.showing-game-files .sidebar {display:flex;}
+.app-shell.showing-game-files #storage-scope {display:none;}
 .showing-game-files :is(#library-browser,#storage-scope,#library-onboarding) {display:none!important;}
 .showing-game-files .workbench-content:not(.managing-games) {display:none!important;}
 .showing-game-files .main-panel:has(.managing-games) #game-files-workspace {display:none;}
