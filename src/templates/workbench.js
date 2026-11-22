@@ -266,13 +266,28 @@ function renderWorkbenchOverview(visible) {
     }
     panel.replaceChildren();
     const actual = workbenchOverview.data;
-    const groups = actual ? workbenchGroups(actual, workbenchOverview.scope) : [...new Set(currentDeviceScan.playlists.map(p => p.system))].map(system => ({system,count:currentDeviceScan.playlists.filter(p => p.system === system).reduce((n,p)=>n+p.item_count,0),covers:[],locations:new Set()}));
+    const groups = actual ? workbenchGroups(actual, workbenchOverview.scope) : [...new Set(currentDeviceScan.playlists.map(p => p.system))].map(system => ({system,count:currentDeviceScan.playlists.filter(p => p.system === system).reduce((n,p)=>n+p.item_count,0),covers:[],locations:new Set(),missing:null}));
     const total = actual ? groups.reduce((n,g)=>n+g.count,0) : currentDeviceScan.totals?.items || 0;
     const missing = actual ? groups.reduce((n,g)=>n+g.missing,0) : 0;
+    const nonChineseNames = actual ? groups.reduce((n,g)=>n+g.nonChineseNames,0) : 0;
+    const completePct = actual && total ? Math.max(0, Math.round((total - missing) / total * 100)) : null;
+
+    const deck = wbElement('div', 'overview-deck');
+    const telemetry = wbElement('section', 'overview-telemetry');
+    telemetry.setAttribute('aria-label', workbenchText('收藏库健康度', 'Library health'));
+    const stats = wbElement('div', 'telemetry-stats');
+    for (const [value, zh, en] of [
+            [total, '收录游戏', 'games'],
+            [groups.length, '主机平台', 'systems'],
+            [completePct == null ? '—' : `${completePct}%`, '盒封完整', 'artwork complete']]) {
+        const stat = wbElement('div', 'telemetry-stat');
+        stat.append(wbElement('span', 'telemetry-value', String(value)), wbElement('span', 'telemetry-label', workbenchText(zh, en)));
+        stats.append(stat);
+    }
+    telemetry.append(stats);
     const subtitle = wbElement('p','overview-subtitle',workbenchText(`${total} 个游戏 · ${groups.length} 个主机`,`${total} games · ${groups.length} systems`));
     if (autoScanState.plan?.unclassified.length) subtitle.textContent += workbenchText(` · ${autoScanState.plan.unclassified.length} 项待分类`,` · ${autoScanState.plan.unclassified.length} unclassified`);
-    panel.append(subtitle);
-    const nonChineseNames = actual ? groups.reduce((n,g)=>n+g.nonChineseNames,0) : 0;
+    telemetry.append(subtitle);
     if (missing > 0 || nonChineseNames > 0) {
         const bar = wbElement('div','overview-status'); bar.id = 'overview-status';
         const complete = wbElement('button','btn btn-muted',workbenchText('一键补全','Complete all'));
@@ -281,8 +296,27 @@ function renderWorkbenchOverview(visible) {
         complete.title = workbenchText('自动补全中文名与封面；补全后仍提示的项目需手动处理','Auto-fills Chinese names and boxart; anything still flagged afterwards needs manual attention');
         complete.disabled=document.getElementById('preview-button').disabled;
         bar.append(wbIcon('photo'),wbElement('span','overview-status-text',[missing ? workbenchText(`${missing} 个游戏缺少封面`,`${missing} games missing cover`) : '', nonChineseNames ? workbenchText(`${nonChineseNames} 个游戏尚未使用中文名`,`${nonChineseNames} games without Chinese names`) : ''].filter(Boolean).join(' · ')),complete);
-        panel.append(bar);
+        telemetry.append(bar);
     }
+    const tools = wbElement('section', 'overview-tools');
+    tools.setAttribute('aria-label', workbenchText('存储与多盘工具', 'Storage & disc tools'));
+    tools.append(wbElement('h3', 'overview-tools-title', workbenchText('存储与多盘', 'Storage & discs')));
+    for (const [iconName, zhTitle, enTitle, zhDesc, enDesc, action] of [
+            ['disc', '光盘 CHD 转换', 'Convert discs to CHD', '压缩光盘镜像，多盘结构保留', 'Shrink disc images, multi-disc structure kept', openStorageOptimization],
+            ['archive', '目录整理与 ROM 压缩', 'Organise & compress ROMs', '按主机归类目录并压缩游戏文件', 'Group ROM folders per system and compress', openRomStorage]]) {
+        const row = wbElement('button', 'tool-row');
+        row.type = 'button';
+        row.disabled = Boolean(workbench.operation);
+        row.onclick = () => action();
+        row.setAttribute('aria-label', workbenchText(zhTitle, enTitle));
+        const rowBody = wbElement('span', 'tool-row-body');
+        rowBody.append(wbElement('strong', '', workbenchText(zhTitle, enTitle)), wbElement('span', '', workbenchText(zhDesc, enDesc)));
+        row.append(wbIcon(iconName), rowBody, wbElement('span', 'overview-system-arrow', '›'));
+        tools.append(row);
+    }
+    deck.append(telemetry, tools);
+    panel.append(deck);
+
     const grid = wbElement('div','overview-system-grid workbench-cards');
     const showLocations=workbenchOverview.scope==='all'&&new Set(groups.flatMap(group=>[...group.locations])).size>1;
     for (const group of groups) {
@@ -293,6 +327,7 @@ function renderWorkbenchOverview(visible) {
         card.type = 'button';
         card.disabled = Boolean(workbench.operation);
         card.dataset.system = group.system;
+        card.dataset.era = abbreviation.toLowerCase().replace(/[^a-z0-9]+/g, '');
         card.setAttribute('aria-label', `${displayName} · ${count}`);
         const badge = wbElement('span', 'overview-system-badge', abbreviation);
         badge.setAttribute('aria-hidden', 'true');
@@ -310,6 +345,16 @@ function renderWorkbenchOverview(visible) {
         arrow.setAttribute('aria-hidden', 'true');
         heading.append(badge, details, arrow);
         card.append(heading, renderPlatformFan(group, actual));
+        if (typeof group.missing === 'number') {
+            const foot = wbElement('div', 'platform-foot');
+            const pill = wbElement('span', 'platform-completeness' + (group.missing ? '' : ' is-complete'));
+            pill.append(wbIcon(group.missing ? 'photo' : 'circle-check'),
+                wbElement('span', '', group.missing
+                    ? workbenchText(`${group.missing} 款缺少封面`, `${group.missing} missing covers`)
+                    : workbenchText('盒封完整', 'Artwork complete')));
+            foot.append(pill);
+            card.append(foot);
+        }
         card.onclick = () => browseLibrarySystem(group.system);
         grid.append(card);
     }

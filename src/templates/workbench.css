@@ -77,12 +77,34 @@ body[data-theme="dark"] .topbar {background:var(--bg-glass);}
 .library-view-title {flex:1;min-width:130px;}
 #back-to-systems {min-height:28px;padding:2px 0;margin-bottom:4px;}
 #back-to-systems::before {content:"‹";font-size:19px;line-height:1;}
+.overview-deck {display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:14px;margin:0 0 18px;}
+.overview-telemetry,.overview-tools {min-width:0;background:var(--bg-surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:16px;box-shadow:var(--bevel-top);}
+.overview-tools {display:flex;flex-direction:column;gap:8px;align-content:start;}
+.overview-tools-title {font-size:11px;font-weight:600;color:var(--muted);letter-spacing:.02em;margin:0 0 2px;}
+.telemetry-stats {display:flex;gap:18px;}
+.telemetry-stat {display:flex;flex-direction:column;gap:3px;min-width:0;flex:1;}
+.telemetry-value {font-family:var(--font-mono);font-size:24px;font-weight:600;line-height:1.1;font-variant-numeric:tabular-nums;}
+.telemetry-label {font-size:11px;color:var(--muted);}
+.overview-telemetry .overview-subtitle {margin:12px 0 0;}
+.overview-telemetry .overview-status {margin:12px 0 0;}
+.tool-row {display:flex;align-items:center;gap:12px;width:100%;padding:11px 12px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface-soft);color:var(--text);font:inherit;text-align:left;cursor:pointer;}
+.tool-row:hover {border-color:var(--border-strong);}
+.tool-row>.icon {width:20px;height:20px;color:var(--muted);flex:none;}
+.tool-row:hover>.icon {color:var(--primary);}
+.tool-row-body {display:flex;flex-direction:column;gap:2px;min-width:0;flex:1;}
+.tool-row-body strong {font-size:13px;font-weight:600;}
+.tool-row-body>span {font-size:11px;color:var(--muted);line-height:1.35;}
+.tool-row .overview-system-arrow {margin:0;font-size:16px;}
+.tool-row:disabled {opacity:.5;cursor:not-allowed;}
+@media(max-width:1100px){.overview-deck{grid-template-columns:1fr;}}
+
 .overview-system-grid.workbench-cards {
     display:grid;
     grid-template-columns:repeat(2,minmax(0,1fr));
     gap:14px;
 }
 .workbench-cards .overview-system-card {
+    position:relative;
     display:flex;
     flex-direction:column;
     align-items:stretch;
@@ -90,11 +112,28 @@ body[data-theme="dark"] .topbar {background:var(--bg-glass);}
     gap:14px;
     min-width:0;
     padding:14px;
-    background:var(--surface);
+    background:radial-gradient(120% 85% at 50% -25%,var(--era-glow,transparent) 0%,transparent 62%),var(--surface);
     border:1px solid var(--border);
     border-radius:var(--radius-lg);
     box-shadow:var(--bevel-top);
+    overflow:hidden;
 }
+.workbench-cards .overview-system-card[data-era="ss"] {--era-glow:oklch(0.75 0.12 200 / 0.15);}
+.workbench-cards .overview-system-card[data-era="snes"] {--era-glow:oklch(0.7 0.13 290 / 0.15);}
+.workbench-cards .overview-system-card[data-era="gba"] {--era-glow:oklch(0.72 0.14 285 / 0.15);}
+.workbench-cards .overview-system-card[data-era="ps1"] {--era-glow:oklch(0.7 0.08 255 / 0.14);}
+.workbench-cards .overview-system-card[data-era="ps2"] {--era-glow:oklch(0.62 0.12 265 / 0.14);}
+.workbench-cards .overview-system-card[data-era="nes"] {--era-glow:oklch(0.68 0.16 30 / 0.14);}
+.workbench-cards .overview-system-card[data-era="md"] {--era-glow:oklch(0.64 0.14 258 / 0.15);}
+.workbench-cards .overview-system-card[data-era="fbneo"],.workbench-cards .overview-system-card[data-era="arcade"] {--era-glow:oklch(0.74 0.15 60 / 0.13);}
+.workbench-cards .overview-system-card[data-era="mame"] {--era-glow:oklch(0.66 0.15 255 / 0.14);}
+.workbench-cards .overview-system-card[data-era="gb"],.workbench-cards .overview-system-card[data-era="gbc"] {--era-glow:oklch(0.78 0.14 160 / 0.12);}
+.workbench-cards .overview-system-card[data-era="n64"],.workbench-cards .overview-system-card[data-era="gc"] {--era-glow:oklch(0.72 0.15 145 / 0.13);}
+.workbench-cards .overview-system-card[data-era="dc"] {--era-glow:oklch(0.72 0.16 55 / 0.13);}
+.platform-foot {display:flex;align-items:center;gap:8px;border-top:1px solid var(--border);padding-top:10px;}
+.platform-completeness {display:inline-flex;align-items:center;gap:6px;font-size:11px;color:var(--amber);padding:4px 9px;border-radius:6px;background:var(--amber-soft);}
+.platform-completeness .icon {width:14px;height:14px;flex:none;}
+.platform-completeness.is-complete {color:var(--phosphor);background:var(--phosphor-soft);}
 .workbench-cards .overview-system-card:hover {border-color:var(--border-strong);}
 .platform-heading {display:flex;align-items:center;gap:10px;}
 .workbench-cards .overview-system-badge {
@@ -129,7 +168,7 @@ body[data-theme="dark"] .topbar {background:var(--bg-glass);}
     outline:1px solid var(--border-strong);
     border-radius:5px;
     background:var(--surface-soft);
-    box-shadow:0 3px 8px var(--cover-shadow);
+    box-shadow:var(--bevel-top),0 4px 10px var(--cover-shadow);
     --cover-shadow:rgb(0 0 0 / 18%);
 }
 .platform-cover:first-child {--fan-angle:-5deg;}
