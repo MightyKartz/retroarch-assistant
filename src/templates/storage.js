@@ -7,7 +7,7 @@ function storagePlaylist(opticalOnly){
     const sysOf=system=>STORAGE_ALIASES[system]||system||'';
     const path=document.getElementById('playlist_path').value,system=document.getElementById('system_name').value;
     if(path&&wanted.has(sysOf(system)))return {playlist_path:path,system};
-    const hit=(currentDeviceScan?.playlists||[]).find(p=>p.valid!==false&&wanted.has(sysOf(p.system)));
+    const hit=((typeof currentDeviceScan!=='undefined'?currentDeviceScan:null)?.playlists||[]).find(p=>p.valid!==false&&wanted.has(sysOf(p.system)));
     return hit?{playlist_path:hit.path,system:hit.system||''}:{playlist_path:path,system};
 }
 const storageTask={busy:false,job:null,analysis:null,key:null,revision:0,report:null,selected:new Set()};

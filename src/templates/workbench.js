@@ -381,7 +381,9 @@ function renderWorkbenchChrome(state) {
     }
     document.getElementById('workbench-device').setAttribute('aria-label',workbenchText('设备详情','Device details'));
     document.getElementById('workbench-device').title=workbenchText('查看设备详情与切换游戏库','Device details and switch library');
-    document.getElementById('workbench-device').textContent=!currentDeviceScan?.connected ? workbenchText('设备与游戏库','Device & library') : currentDeviceScan.transport==='local' ? workbenchText('本地游戏库','Local library') : currentDeviceScan.device?.model?.replaceAll('_',' ') || workbenchText('当前掌机','Handheld');
+    const deviceName=!currentDeviceScan?.connected ? workbenchText('设备与游戏库','Device & library') : currentDeviceScan.transport==='local' ? workbenchText('本地游戏库','Local library') : currentDeviceScan.device?.model?.replaceAll('_',' ') || workbenchText('当前掌机','Handheld');
+    document.getElementById('workbench-device').textContent=deviceName;
+    const dockLabel=document.querySelector('.dock-device-label');if(dockLabel)dockLabel.textContent=deviceName;
     const connection=document.getElementById('workbench-connection');connection.textContent=currentDeviceScan?.connected ? workbenchText('已连接','Connected') : workbenchText('未连接','Disconnected');connection.classList.toggle('connected',Boolean(currentDeviceScan?.connected));
     const hasDevicePaths=workbenchOverview.data?.playlists.some(p=>p.locations.internal||p.locations.card);
     document.getElementById('storage-scope').hidden=!currentDeviceScan?.connected || (currentDeviceScan.transport==='local'&&!hasDevicePaths);
@@ -441,9 +443,9 @@ function syncHardwareDock() {
     const protocol = document.getElementById('dock-protocol');
     if (protocol) {
         const transport = currentDeviceScan?.connected ? currentDeviceScan.transport : '';
-        protocol.textContent = transport === 'adb' ? 'ADB'
+        protocol.textContent = transport === 'adb' ? 'ADB' : transport === 'mtp' ? 'MTP'
             : transport === 'local' ? workbenchText('本地', 'Local') : '';
-        protocol.hidden = !transport;
+        protocol.hidden = !protocol.textContent;
     }
     const dock = document.getElementById('dock-capacity');
     if (!dock) return;
@@ -594,7 +596,6 @@ document.addEventListener('keydown', event => {
 document.addEventListener('DOMContentLoaded',()=>{
     document.querySelectorAll('[data-ui-icon]').forEach(el=>el.replaceWith(wbIcon(el.dataset.uiIcon)));
     const shortcutPrefix = /mac/i.test(navigator.platform || navigator.userAgent) ? '⌘' : 'Ctrl+';
-    document.querySelectorAll('.primary-nav-key').forEach((kbd,index)=>{ kbd.textContent = `${shortcutPrefix}${index + 1}`; });
     const commandKey = document.getElementById('topbar-command-key');
     if (commandKey) commandKey.textContent = `${shortcutPrefix}K`;
     syncPrimaryNav();
