@@ -355,8 +355,115 @@ function renderWorkbenchChrome(state) {
             if(count)count.textContent=button.id==='library-all-systems'?groups.length:groups.find(g=>g.system===button.title)?.count||0;
         });
     }
+    syncHardwareDock();
+    syncPrimaryNav();
 }
-document.addEventListener('DOMContentLoaded',()=>{document.querySelectorAll('[data-ui-icon]').forEach(el=>el.replaceWith(wbIcon(el.dataset.uiIcon)));});
+function deckView() {
+    if (document.querySelector('.app-shell')?.classList.contains('showing-game-files')) return 'files';
+    const previewArea = document.getElementById('preview-area');
+    if (previewArea && !previewArea.hidden) return 'completion';
+    return selectedLibrarySystem ? 'systems' : 'overview';
+}
+function syncPrimaryNav() {
+    const view = deckView();
+    const hasPlaylists = Boolean(currentDeviceScan?.playlists?.length);
+    for (const [name, id] of [['overview','nav-overview'],['systems','nav-systems'],['completion','nav-completion'],['files','nav-files']]) {
+        const button = document.getElementById(id);
+        if (!button) continue;
+        const active = name === view;
+        button.classList.toggle('active', active);
+        button.setAttribute('aria-pressed', String(active));
+        button.disabled = Boolean(workbench.operation)
+            || ((name === 'systems' || name === 'completion') && !hasPlaylists);
+    }
+    const badge = document.getElementById('nav-completion-badge');
+    if (badge) {
+        const pending = (typeof currentChanges === 'undefined' ? [] : currentChanges)
+            .filter(change => change.match_status === 'review' || change.match_status === 'duplicate').length;
+        badge.textContent = pending > 99 ? '99+' : String(pending);
+        badge.hidden = !pending;
+    }
+    const crumbView = document.getElementById('topbar-crumb-view');
+    if (crumbView) {
+        const labels = {overview:['库总览','Overview'],completion:['补全校对','Review'],files:['游戏文件','Game files']};
+        crumbView.textContent = view === 'systems'
+            ? getSystemAbbreviation(selectedLibrarySystem)
+            : workbenchText(...labels[view]);
+    }
+}
+function syncHardwareDock() {
+    const protocol = document.getElementById('dock-protocol');
+    if (protocol) {
+        const transport = currentDeviceScan?.connected ? currentDeviceScan.transport : '';
+        protocol.textContent = transport === 'adb' ? 'ADB'
+            : transport === 'local' ? workbenchText('本地', 'Local') : '';
+        protocol.hidden = !transport;
+    }
+    const dock = document.getElementById('dock-capacity');
+    if (!dock) return;
+    const capacities = Array.isArray(currentDeviceScan?.storage_capacity)
+        ? currentDeviceScan.storage_capacity : [];
+    let rendered = false;
+    for (const scope of ['internal', 'card']) {
+        const info = capacities.find(item => item.scope === scope && item.total > 0);
+        const fill = document.getElementById(`dock-capacity-${scope}`);
+        const text = document.getElementById(`dock-capacity-${scope}-text`);
+        const row = fill?.closest('.dock-capacity-row');
+        if (row) row.hidden = !info;
+        if (!info) continue;
+        rendered = true;
+        const used = Math.max(0, Math.min(info.used ?? info.total, info.total));
+        fill.style.width = `${Math.round(used / info.total * 100)}%`;
+        text.textContent = `${gameSize(used)} / ${gameSize(info.total)}`;
+    }
+    dock.hidden = !rendered;
+}
+function navigatePrimary(view) {
+    if (workbench.operation) return;
+    if (view === deckView()) return;
+    if (view === 'files') { openGameFiles(document.getElementById('nav-files')); return; }
+    if (typeof gameFilesView !== 'undefined' && gameFilesView) closeGameFiles();
+    const previewOpen = !document.getElementById('preview-area')?.hidden;
+    if (view === 'overview') selectAllLibrarySystems();
+    else if (view === 'systems') {
+        if (previewOpen && selectedLibrarySystem) invalidateWorkbenchPreview();
+        else if (selectedLibrarySystem) browseLibrarySystem(selectedLibrarySystem);
+        else {
+            const firstTab = [...document.querySelectorAll('.playlist-system-tab')]
+                .find(tab => tab.id !== 'library-all-systems');
+            if (firstTab) firstTab.click(); else selectAllLibrarySystems();
+        }
+    } else if (view === 'completion') {
+        if (document.getElementById('playlist_path').value) previewTask();
+        else if (currentDeviceScan?.playlists?.length) startCompletion();
+    }
+    syncPrimaryNav();
+}
+function focusContextSearch() {
+    const previewArea = document.getElementById('preview-area');
+    const previewSearch = document.getElementById('preview-search');
+    if (previewArea && !previewArea.hidden && previewSearch) { previewSearch.focus(); previewSearch.select(); return; }
+    const librarySearch = document.getElementById('game-library-search');
+    if (librarySearch && librarySearch.offsetParent !== null) { librarySearch.focus(); librarySearch.select(); }
+}
+document.addEventListener('keydown', event => {
+    const key = event.key.toLowerCase();
+    if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
+    const target = event.target;
+    if (target?.matches('input,textarea,select') || target?.isContentEditable) return;
+    if (document.querySelector('dialog[open]')) return;
+    if (key === 'k') { event.preventDefault(); focusContextSearch(); return; }
+    const view = {'1':'overview','2':'systems','3':'completion','4':'files'}[key];
+    if (view) { event.preventDefault(); navigatePrimary(view); }
+});
+document.addEventListener('DOMContentLoaded',()=>{
+    document.querySelectorAll('[data-ui-icon]').forEach(el=>el.replaceWith(wbIcon(el.dataset.uiIcon)));
+    const shortcutPrefix = /mac/i.test(navigator.platform || navigator.userAgent) ? '⌘' : 'Ctrl+';
+    document.querySelectorAll('.primary-nav-key').forEach((kbd,index)=>{ kbd.textContent = `${shortcutPrefix}${index + 1}`; });
+    const commandKey = document.getElementById('topbar-command-key');
+    if (commandKey) commandKey.textContent = `${shortcutPrefix}K`;
+    syncPrimaryNav();
+});
 
 const autoScanState={busy:false,job:null,previewId:null,plan:null,root:'',generation:0};
 async function openAutoScan(){

@@ -112,13 +112,12 @@ async function openFileSyncDialog() {
 
 function closeGameFiles() {
     if (!gameFilesView) return;
-    const {shell, workspace, sidebar, stopLayout, opener} = gameFilesView;
-    stopLayout();
+    const {shell, workspace, opener} = gameFilesView;
     gameFilesView = null;
     shell.classList.remove('showing-game-files');
-    workspace.hidden = sidebar.hidden = true;
+    workspace.hidden = true;
     workspace.replaceChildren();
-    sidebar.replaceChildren();
+    if (typeof syncPrimaryNav === 'function') syncPrimaryNav();
     opener.focus();
 }
 
@@ -128,9 +127,9 @@ function openGameFiles(opener, target = null) {
     const tr = workbenchText;
     const shell = document.querySelector('.app-shell');
     const workspace = document.getElementById('game-files-workspace');
-    const sidebar = document.getElementById('game-files-sidebar');
-    const mobileNav = wbElement('div', 'game-files-mobile-nav');
-    const view = {shell, workspace, sidebar, opener};
+    const layout = wbElement('div', 'game-files-layout');
+    const rail = wbElement('div', 'game-files-rail');
+    const view = {shell, workspace, opener};
     gameFilesView = view;
     const root = document.getElementById('retroarch_root').value;
     const system = document.getElementById('system_name').value;
@@ -186,17 +185,13 @@ function openGameFiles(opener, target = null) {
     const status = wbElement('p', 'game-files-status');
     status.setAttribute('role', 'status');
     pane.append(toolbar, table, status);
-    sidebar.append(navigation);
-    workspace.append(header, mobileNav, pane);
+    rail.append(navigation);
+    layout.append(rail, pane);
+    workspace.append(header, layout);
     shell.classList.add('showing-game-files');
-    workspace.hidden = sidebar.hidden = false;
+    workspace.hidden = false;
+    if (typeof syncPrimaryNav === 'function') syncPrimaryNav();
     title.focus();
-
-    const narrow = matchMedia('(max-width:560px)');
-    const placeNavigation = () => (narrow.matches ? mobileNav : sidebar).append(navigation);
-    placeNavigation();
-    narrow.addEventListener('change', placeNavigation);
-    view.stopLayout = () => narrow.removeEventListener('change', placeNavigation);
 
     let current = null;
     let selection = new Set();
