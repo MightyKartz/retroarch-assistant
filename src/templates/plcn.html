@@ -14,7 +14,8 @@
 <body>
     <div class="app-shell">
         <header class="topbar">
-            <div class="topbar-crumb"><button id="workbench-device" type="button" onclick="openDesktop('library')" aria-label="设备详情" data-i18n-aria-label="设备详情" data-i18n="当前掌机">当前掌机</button><span class="topbar-crumb-sep" aria-hidden="true">/</span><span id="topbar-crumb-view"></span></div>
+            <button class="topbar-device" id="workbench-device" type="button" onclick="openDesktop('library')" aria-label="设备详情" data-i18n-aria-label="设备详情"><span class="icon" data-ui-icon="device-gamepad"></span><span class="topbar-device-meta"><span class="topbar-device-name" id="topbar-device-name" data-i18n="当前掌机">当前掌机</span><span id="workbench-connection" class="connection-state" data-i18n="未连接">未连接</span></span></button>
+            <div id="storage-scope" class="storage-segments" role="group" aria-label="游戏存储范围" data-i18n-aria-label="游戏存储范围" hidden><button type="button" data-scope="all" onclick="setStorageScope('all')" aria-pressed="true" data-i18n="全部存储">全部存储</button><button type="button" data-scope="internal" onclick="setStorageScope('internal')" aria-pressed="false" data-i18n="内部存储">内部存储</button><button type="button" data-scope="card" onclick="setStorageScope('card')" aria-pressed="false" data-i18n="存储卡">存储卡</button></div>
             <button class="topbar-command" id="topbar-command" type="button" onclick="focusContextSearch()" title="搜索或输入命令" aria-label="搜索或输入命令" data-i18n-title="搜索或输入命令" data-i18n-aria-label="搜索或输入命令"><span class="icon" data-ui-icon="search"></span><span class="topbar-command-text" data-i18n="搜索或输入命令">搜索或输入命令</span><kbd id="topbar-command-key">⌘K</kbd></button>
             <div id="library-read-banner" class="library-read-banner" role="status" hidden><span class="library-read-spinner" aria-hidden="true"></span><span id="library-read-banner-message"></span><button class="btn btn-small btn-muted" id="library-read-banner-retry" type="button" onclick="retryLibraryRead()" hidden data-i18n="重试">重试</button></div>
             <div class="top-spacer"></div>
@@ -43,27 +44,6 @@
                         <label id="device-storage-field" class="device-storage-field" hidden><span data-i18n="存储空间">存储空间</span><select id="device-storage-select" onchange="selectDeviceStorage()"></select></label>
                         <button class="btn btn-muted" data-input-control id="home-back" onclick="showLibraryHome()" type="button" data-i18n="打开其他游戏库">打开其他游戏库</button>
                     </section>
-                <section class="hardware-dock" aria-label="设备状态" data-i18n-aria-label="设备状态">
-                    <div class="dock-device">
-                        <span class="icon" data-ui-icon="device-gamepad"></span>
-                        <div class="dock-device-info">
-                            <span class="dock-device-label" data-i18n="设备">设备</span>
-                            <span id="workbench-connection" class="connection-state" data-i18n="未连接">未连接</span>
-                        </div>
-                        <span class="dock-protocol" id="dock-protocol" hidden></span>
-                    </div>
-                    <div class="dock-capacity" id="dock-capacity" hidden>
-                        <div class="dock-capacity-row"><span class="dock-capacity-name" data-i18n="内部存储">内部存储</span><span class="dock-capacity-track"><span class="dock-capacity-fill" id="dock-capacity-internal"></span></span><span class="dock-capacity-size" id="dock-capacity-internal-text"></span></div>
-                        <div class="dock-capacity-row"><span class="dock-capacity-name" data-i18n="存储卡">存储卡</span><span class="dock-capacity-track"><span class="dock-capacity-fill" id="dock-capacity-card"></span></span><span class="dock-capacity-size" id="dock-capacity-card-text"></span></div>
-                    </div>
-                    <div id="storage-scope" class="storage-segments" role="group" aria-label="游戏存储范围" data-i18n-aria-label="游戏存储范围" hidden><button type="button" data-scope="all" onclick="setStorageScope('all')" aria-pressed="true" data-i18n="全部存储">全部存储</button><button type="button" data-scope="internal" onclick="setStorageScope('internal')" aria-pressed="false" data-i18n="内部存储">内部存储</button><button type="button" data-scope="card" onclick="setStorageScope('card')" aria-pressed="false" data-i18n="存储卡">存储卡</button></div>
-                </section>
-                <nav class="primary-nav" aria-label="工作台视图" data-i18n-aria-label="工作台视图">
-                    <button type="button" class="primary-nav-item" id="nav-overview" onclick="navigatePrimary('overview')" aria-pressed="false"><span class="icon" data-ui-icon="layout-grid"></span><span class="primary-nav-label" data-i18n="库总览">库总览</span></button>
-                    <button type="button" class="primary-nav-item" id="nav-systems" onclick="navigatePrimary('systems')" aria-pressed="false"><span class="icon" data-ui-icon="list"></span><span class="primary-nav-label" data-i18n="主机列表">主机列表</span></button>
-                    <button type="button" class="primary-nav-item" id="nav-completion" onclick="navigatePrimary('completion')" aria-pressed="false"><span class="icon" data-ui-icon="circle-check"></span><span class="primary-nav-label" data-i18n="补全校对">补全校对</span><span class="primary-nav-badge" id="nav-completion-badge" hidden></span></button>
-                    <button type="button" class="primary-nav-item" id="nav-files" onclick="navigatePrimary('files')" aria-pressed="false"><span class="icon" data-ui-icon="folder"></span><span class="primary-nav-label" data-i18n="游戏文件">游戏文件</span></button>
-                </nav>
                 <section class="library-browser" id="library-browser">
                     <div class="library-browser-header">
                         <div>
@@ -79,6 +59,10 @@
                     </div>
                 </section>
                 </div>
+                <section class="dock-capacity sidebar-capacity" id="dock-capacity" aria-label="存储容量" data-i18n-aria-label="存储容量" hidden>
+                    <div class="dock-capacity-row"><span class="dock-capacity-name" data-i18n="内部存储">内部存储</span><span class="dock-capacity-track"><span class="dock-capacity-fill" id="dock-capacity-internal"></span></span><span class="dock-capacity-size" id="dock-capacity-internal-text"></span></div>
+                    <div class="dock-capacity-row"><span class="dock-capacity-name" data-i18n="存储卡">存储卡</span><span class="dock-capacity-track"><span class="dock-capacity-fill" id="dock-capacity-card"></span></span><span class="dock-capacity-size" id="dock-capacity-card-text"></span></div>
+                </section>
             </aside>
 
             <section class="main-panel filters-compact">

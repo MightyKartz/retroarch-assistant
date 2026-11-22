@@ -117,7 +117,6 @@ function closeGameFiles() {
     shell.classList.remove('showing-game-files');
     workspace.hidden = true;
     workspace.replaceChildren();
-    if (typeof syncPrimaryNav === 'function') syncPrimaryNav();
     opener.focus();
 }
 
@@ -190,7 +189,6 @@ function openGameFiles(opener, target = null) {
     workspace.append(header, layout);
     shell.classList.add('showing-game-files');
     workspace.hidden = false;
-    if (typeof syncPrimaryNav === 'function') syncPrimaryNav();
     title.focus();
 
     let current = null;

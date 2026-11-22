@@ -88,6 +88,7 @@ const UI_EN = {
     "全部存储": "All storage",
     "内部存储": "Internal",
     "存储卡": "SD card",
+    "存储容量": "Storage capacity",
     "更换图片": "Change artwork",
     "Android 掌机连接帮助": "Connect an Android handheld",
     "在掌机的设置中找到关于设备，连续点击版本号 7 次，开启开发者选项。": "In device settings, open About device and tap Build number seven times to enable Developer options.",

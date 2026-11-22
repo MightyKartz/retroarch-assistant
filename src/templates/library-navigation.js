@@ -347,7 +347,6 @@ function setPreviewAreaVisible(visible) {
     const previewArea = document.getElementById('preview-area');
     if (previewArea) previewArea.hidden = !visible;
     document.getElementById('library-browser')?.classList.toggle('has-preview', visible);
-    if (typeof syncPrimaryNav === 'function') syncPrimaryNav();
 }
 
 function updateDeviceDirectoryRows(scan) {

@@ -561,7 +561,7 @@ async function main() {
     assert.equal(await evaluate(() => document.querySelector('#completion-entry-note').textContent), 'Match Chinese names and artwork automatically; preview before applying.');
     assert.deepEqual(await evaluate(()=>Array.from(document.querySelectorAll('#storage-scope button'),button=>button.textContent)),['All storage','Internal','SD card']);
     assert.equal(await evaluate(()=>document.querySelector('.library-browser-header h2').textContent),'Systems');
-    assert.doesNotMatch(await evaluate(()=>document.querySelector('.primary-nav').innerText),/\p{Script=Han}/u);
+    assert.doesNotMatch(await evaluate(()=>document.querySelector('.library-browser').innerText),/\p{Script=Han}/u);
     await click('#manual-scan-button');
     await waitFor(()=>document.querySelector('#auto-scan-dialog').open,'scan entry from add-games workspace');
     assert.equal(await evaluate(()=>document.activeElement.id),'auto-scan-title');

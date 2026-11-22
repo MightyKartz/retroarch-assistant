@@ -382,8 +382,7 @@ function renderWorkbenchChrome(state) {
     document.getElementById('workbench-device').setAttribute('aria-label',workbenchText('设备详情','Device details'));
     document.getElementById('workbench-device').title=workbenchText('查看设备详情与切换游戏库','Device details and switch library');
     const deviceName=!currentDeviceScan?.connected ? workbenchText('设备与游戏库','Device & library') : currentDeviceScan.transport==='local' ? workbenchText('本地游戏库','Local library') : currentDeviceScan.device?.model?.replaceAll('_',' ') || workbenchText('当前掌机','Handheld');
-    document.getElementById('workbench-device').textContent=deviceName;
-    const dockLabel=document.querySelector('.dock-device-label');if(dockLabel)dockLabel.textContent=deviceName;
+    document.getElementById('topbar-device-name').textContent=deviceName;
     const connection=document.getElementById('workbench-connection');connection.textContent=currentDeviceScan?.connected ? workbenchText('已连接','Connected') : workbenchText('未连接','Disconnected');connection.classList.toggle('connected',Boolean(currentDeviceScan?.connected));
     const hasDevicePaths=workbenchOverview.data?.playlists.some(p=>p.locations.internal||p.locations.card);
     document.getElementById('storage-scope').hidden=!currentDeviceScan?.connected || (currentDeviceScan.transport==='local'&&!hasDevicePaths);
@@ -403,8 +402,7 @@ function renderWorkbenchChrome(state) {
             if(count)count.textContent=button.id==='library-all-systems'?groups.length:groups.find(g=>g.system===button.title)?.count||0;
         });
     }
-    syncHardwareDock();
-    syncPrimaryNav();
+    syncCapacity();
 }
 function deckView() {
     if (document.querySelector('.app-shell')?.classList.contains('showing-game-files')) return 'files';
@@ -412,41 +410,7 @@ function deckView() {
     if (previewArea && !previewArea.hidden) return 'completion';
     return selectedLibrarySystem ? 'systems' : 'overview';
 }
-function syncPrimaryNav() {
-    const view = deckView();
-    const hasPlaylists = Boolean(currentDeviceScan?.playlists?.length);
-    for (const [name, id] of [['overview','nav-overview'],['systems','nav-systems'],['completion','nav-completion'],['files','nav-files']]) {
-        const button = document.getElementById(id);
-        if (!button) continue;
-        const active = name === view;
-        button.classList.toggle('active', active);
-        button.setAttribute('aria-pressed', String(active));
-        button.disabled = Boolean(workbench.operation)
-            || ((name === 'systems' || name === 'completion') && !hasPlaylists);
-    }
-    const badge = document.getElementById('nav-completion-badge');
-    if (badge) {
-        const pending = (typeof currentChanges === 'undefined' ? [] : currentChanges)
-            .filter(change => change.match_status === 'review' || change.match_status === 'duplicate').length;
-        badge.textContent = pending > 99 ? '99+' : String(pending);
-        badge.hidden = !pending;
-    }
-    const crumbView = document.getElementById('topbar-crumb-view');
-    if (crumbView) {
-        const labels = {overview:['库总览','Overview'],completion:['补全校对','Review'],files:['游戏文件','Game files']};
-        crumbView.textContent = view === 'systems'
-            ? getSystemAbbreviation(selectedLibrarySystem)
-            : workbenchText(...labels[view]);
-    }
-}
-function syncHardwareDock() {
-    const protocol = document.getElementById('dock-protocol');
-    if (protocol) {
-        const transport = currentDeviceScan?.connected ? currentDeviceScan.transport : '';
-        protocol.textContent = transport === 'adb' ? 'ADB' : transport === 'mtp' ? 'MTP'
-            : transport === 'local' ? workbenchText('本地', 'Local') : '';
-        protocol.hidden = !protocol.textContent;
-    }
+function syncCapacity() {
     const dock = document.getElementById('dock-capacity');
     if (!dock) return;
     const capacities = Array.isArray(currentDeviceScan?.storage_capacity)
@@ -469,7 +433,7 @@ function syncHardwareDock() {
 function navigatePrimary(view) {
     if (workbench.operation) return;
     if (view === deckView()) return;
-    if (view === 'files') { openGameFiles(document.getElementById('nav-files')); return; }
+    if (view === 'files') { openGameFiles(); return; }
     if (typeof gameFilesView !== 'undefined' && gameFilesView) closeGameFiles();
     const previewOpen = !document.getElementById('preview-area')?.hidden;
     if (view === 'overview') selectAllLibrarySystems();
@@ -485,7 +449,6 @@ function navigatePrimary(view) {
         if (document.getElementById('playlist_path').value) previewTask();
         else if (currentDeviceScan?.playlists?.length) startCompletion();
     }
-    syncPrimaryNav();
 }
 function focusContextSearch() { openCommandPalette(); }
 const commandPalette = {active:0, items:[], returnFocus:null, busy:false};
@@ -598,7 +561,6 @@ document.addEventListener('DOMContentLoaded',()=>{
     const shortcutPrefix = /mac/i.test(navigator.platform || navigator.userAgent) ? '⌘' : 'Ctrl+';
     const commandKey = document.getElementById('topbar-command-key');
     if (commandKey) commandKey.textContent = `${shortcutPrefix}K`;
-    syncPrimaryNav();
 });
 
 const autoScanState={busy:false,job:null,previewId:null,plan:null,root:'',generation:0};
