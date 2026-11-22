@@ -298,7 +298,8 @@ def test_home_overview_uses_minimal_concept():
 
     assert 'id="automatic-scan-button"' not in html
     assert 'automatic-scan-button' not in html
-    assert 'id="game-files-button" class="btn btn-muted"' in html
+    assert 'id="game-files-button"' not in html
+    assert 'overview-files-entry' in html
     assert 'id="manual-add-button"' not in html
     assert "completion-entry').hidden = !state.previewValid" in html
     assert "'overview-status'" in html
@@ -315,7 +316,8 @@ def test_home_overview_uses_minimal_concept():
     assert 'filterOverviewCards' not in html
     assert 'platform-badge' not in html
     assert "getSystemAbbreviation(group.system)" in html
-    assert 'manual-scan-button' in html
+    assert 'manual-scan-button' not in html
+    assert 'overview-scan-entry' in html
     assert 'gm-source-cards' not in Path('src/templates/game-management.js').read_text(encoding='utf-8')
     assert 'gm-mapping-config' in html
     assert 'gm-manual-scan' not in html

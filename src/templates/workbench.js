@@ -299,16 +299,23 @@ function renderWorkbenchOverview(visible) {
         telemetry.append(bar);
     }
     const tools = wbElement('section', 'overview-tools');
-    tools.setAttribute('aria-label', workbenchText('存储与多盘工具', 'Storage & disc tools'));
-    tools.append(wbElement('h3', 'overview-tools-title', workbenchText('存储与多盘', 'Storage & discs')));
+    tools.setAttribute('aria-label', workbenchText('游戏库管理', 'Library management'));
+    const localLibrary = currentDeviceScan?.transport === 'local';
+    const scanRow = ['overview-scan-entry', 'scan',
+        localLibrary ? '扫描新增游戏' : '扫描掌机游戏', localLibrary ? 'Scan for new games' : 'Scan handheld games',
+        localLibrary ? '自动识别库目录中的新游戏' : '自动识别设备游戏并生成列表', localLibrary ? 'Detect new games in the library folder' : 'Detect games on the device and build playlists',
+        openAutoScan];
     for (const [rowId, iconName, zhTitle, enTitle, zhDesc, enDesc, action] of [
-            ['overview-chd-entry', 'disc', '光盘 CHD 转换', 'Convert discs to CHD', '压缩光盘镜像，多盘结构保留', 'Shrink disc images, multi-disc structure kept', openStorageOptimization],
-            ['overview-rom-entry', 'archive', '目录整理与 ROM 压缩', 'Organise & compress ROMs', '按主机归类目录并压缩游戏文件', 'Group ROM folders per system and compress', openRomStorage]]) {
+            scanRow,
+            ['overview-files-entry', 'folder', '游戏文件', 'Game files', '浏览、复制与整理游戏文件', 'Browse, copy and organise game files', openGameFiles],
+            ['overview-rom-entry', 'archive', '目录整理与 ROM 压缩', 'Organise & compress ROMs', '按主机归类目录并压缩游戏文件', 'Group ROM folders per system and compress', openRomStorage],
+            ['overview-chd-entry', 'disc', '光盘 CHD 转换', 'Convert discs to CHD', '压缩光盘镜像，多盘结构保留', 'Shrink disc images, multi-disc structure kept', openStorageOptimization]]) {
         const row = wbElement('button', 'tool-row');
         row.type = 'button';
         row.id = rowId;
         row.disabled = Boolean(workbench.operation);
-        row.onclick = () => action();
+        row.setAttribute('data-input-control', '');
+        row.onclick = () => action(row);
         row.setAttribute('aria-label', workbenchText(zhTitle, enTitle));
         const rowBody = wbElement('span', 'tool-row-body');
         rowBody.append(wbElement('strong', '', workbenchText(zhTitle, enTitle)), wbElement('span', '', workbenchText(zhDesc, enDesc)));
@@ -368,12 +375,6 @@ function renderWorkbenchOverview(visible) {
     if (workbenchOverview.error) {const retry=wbElement('button','btn btn-muted',workbenchText('重新读取','Retry'));retry.onclick=refreshWorkbenchOverview;panel.append(retry);}
 }
 function renderWorkbenchChrome(state) {
-    const localLibrary = currentDeviceScan?.transport === 'local';
-    const scanButton = document.getElementById('manual-scan-button');
-    const scanLabel = localLibrary ? workbenchText('扫描新增游戏', 'Scan for new games')
-        : workbenchText('扫描掌机游戏', 'Scan handheld games');
-    scanButton.title = scanLabel;
-    scanButton.setAttribute('aria-label', scanLabel);
     for (const [selector,zh,en] of [
         ['#device-switch-button','切换设备','Switch device']]) {
         const button=document.querySelector(selector);
@@ -393,8 +394,6 @@ function renderWorkbenchChrome(state) {
         :document.getElementById('playlist_path').value?workbenchText('补全整个列表','Complete entire playlist'):workbenchText('补全全部存储','Complete all storage');
     document.getElementById('preview-button').title=workbenchText('补全当前列表；未选择主机时补全全部存储中的列表','Complete the selected playlist, or all storage locations when no system is selected');
     if (!document.getElementById('playlist_path').value && currentDeviceScan?.connected) document.getElementById('workspace-title').textContent=workbenchText('游戏库','Game library');
-    document.getElementById('game-files-button').hidden=state.previewValid;
-    document.getElementById('manual-scan-button').hidden=state.previewValid;
     if(workbenchOverview.data){
         const groups=workbenchGroups(workbenchOverview.data,workbenchOverview.scope);
         document.querySelectorAll('.playlist-system-tab').forEach(button=>{

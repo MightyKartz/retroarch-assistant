@@ -394,7 +394,7 @@ async function main() {
         location.covers = covers;
         renderWorkbenchOverview(true);
     }, originalCovers);
-    assert.equal(await evaluate(()=>document.getElementById('manual-scan-button').title),'扫描新增游戏');
+    assert.equal(await evaluate(()=>document.querySelector('#overview-scan-entry .tool-row-body strong').textContent),'扫描新增游戏');
     await screenshot('01-system-covers');
 
     assert.equal(await evaluate(()=>document.querySelector('[aria-label="搜索主机"]')),null);
@@ -563,7 +563,8 @@ async function main() {
     assert.deepEqual(await evaluate(()=>Array.from(document.querySelectorAll('#storage-scope button'),button=>button.textContent)),['All storage','Internal','SD card']);
     assert.equal(await evaluate(()=>document.querySelector('.library-browser-header h2').textContent),'Systems');
     assert.doesNotMatch(await evaluate(()=>document.querySelector('.library-browser').innerText),/\p{Script=Han}/u);
-    await click('#manual-scan-button');
+    await click('#back-to-systems');
+    await click('#overview-scan-entry');
     await waitFor(()=>document.querySelector('#auto-scan-dialog').open,'scan entry from add-games workspace');
     assert.equal(await evaluate(()=>document.activeElement.id),'auto-scan-title');
     await waitFor(()=>!document.querySelector('#auto-scan-start').disabled,'English scan storage loaded');
@@ -574,7 +575,7 @@ async function main() {
     await click('#auto-scan-dialog header > button');
     // Import through the native-picker boundary, then remove via the batch
     // toolbar. ROM copies remain on disk.
-    await click('#game-files-button');
+    await click('#overview-files-entry');
     await waitFor(()=>!document.querySelector('#game-files-workspace').hidden,'inline game files workspace');
     assert.equal(await evaluate(()=>document.querySelectorAll('dialog[open]').length),0);
     assert.equal(await evaluate(visible,'#library-browser'),false);
@@ -1723,6 +1724,7 @@ async function main() {
     await assertBatchOnce('NavQ','QDrop1.bin','q-drop1-bytes','QDrop2.bin');
     await recoverCheck('NavQ','QDrop1.bin');
     await evaluate(()=>{window.desktopRequest=window.__realDR10;window.runGameJob=window.__origRunGameJob;});
+    await evaluate(()=>{document.getElementById('system_name').value='Nintendo - Super Nintendo Entertainment System';});
     await evaluate(dir=>openGameImport(dir,{autoPick:'files'}),browsePath);
     await waitFor(()=>document.querySelector('#gm-pick-files'),'game import loaded');
     await waitFor(()=>document.querySelector('#gm-sources')?.textContent.includes('Imported demo.sfc'),'files auto-picked on open');
@@ -1811,7 +1813,8 @@ async function main() {
     assert.equal(fs.existsSync(path.join(libraryPath,'Roms/SNES/Imported demo.sfc')),true);
     await click('#gm-dialog header button');
     await waitFor(()=>gameLibrary.data?.items.length===1,'imported game removed from list');
-    await click('#manual-scan-button');
+    await click('#back-to-systems');
+    await click('#overview-scan-entry');
     await waitFor(()=>document.querySelector('#auto-scan-dialog').open,'auto-scan from add-games workspace');
     await click('#auto-scan-dialog footer button[onclick="openContentScan()"]');
     await waitFor(()=>!document.querySelector('#content-scan-fields').disabled,'English manual setup loaded');
