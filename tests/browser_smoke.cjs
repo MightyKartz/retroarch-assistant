@@ -199,7 +199,21 @@ async function main() {
         return Math.abs((label.top + label.bottom) / 2 - (control.top + control.bottom) / 2) < 2
             && control.left > label.right && control.right <= row.getBoundingClientRect().right + 1;
     })), true, 'Preference labels and controls share a row without overlap');
-    assert.equal(await evaluate(() => getComputedStyle(document.querySelector('#desktop-dialog')).backgroundColor === getComputedStyle(document.querySelector('.sidebar')).backgroundColor), true);
+    assert.equal(await evaluate(() => {
+        const probe = document.createElement('div');
+        document.body.appendChild(probe);
+        try {
+            const dialogColor = getComputedStyle(document.querySelector('#desktop-dialog')).backgroundColor;
+            const sidebarColor = getComputedStyle(document.querySelector('.sidebar')).backgroundColor;
+            probe.style.background = 'var(--surface)';
+            const surfaceColor = getComputedStyle(probe).backgroundColor;
+            probe.style.background = 'var(--bg-rail)';
+            const railColor = getComputedStyle(probe).backgroundColor;
+            return dialogColor === surfaceColor && sidebarColor === railColor;
+        } finally {
+            probe.remove();
+        }
+    }), true, 'Dialog uses the surface layer and the sidebar uses the rail layer');
     await click('#desktop-close');
 
     await click('#workbench-device');

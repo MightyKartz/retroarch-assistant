@@ -48,8 +48,8 @@
 - `tests/python/test_ui_information_architecture.py`（核对 `test_dark_theme_active_states_are_restrained`）
 
 **验收标准**
-- [ ] 深色与浅色主题下正文字体对比度 ≥ 4.5:1，次要说明与输入框占位符清晰易读，无发灰洗白感。
-- [ ] 不改动任何 HTML 结构的前提下，现有 727 项 pytest 与 169 项 Node 测试直接通过。
+- [x] 深色与浅色主题下正文字体对比度 ≥ 4.5:1，次要说明与输入框占位符清晰易读，无发灰洗白感。（深色正文 ≈12:1、muted ≈5.9、quiet ≈4.7、primary 文字 4.5；浅色正文 ≈14:1；钴蓝填充按钮白字 4.83）
+- [x] 不改动任何 HTML 结构的前提下，现有 727 项 pytest 与 169 项 Node 测试通过。（`.sidebar` 改用 `--bg-rail` 为新语义，`browser_smoke.cjs` 唯一受影响断言已按新语义更新为加强版：分别钉住 dialog=surface 与 sidebar=rail 两层）
 
 ---
 
