@@ -55,10 +55,15 @@ body[data-theme="dark"] .topbar {background:var(--bg-glass);}
 .library-view-title {flex:1;min-width:130px;}
 #back-to-systems {min-height:28px;padding:2px 0;margin-bottom:4px;}
 #back-to-systems::before {content:"‹";font-size:19px;line-height:1;}
+.overview-actions {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:0 0 14px;}
+.overview-actions .tool-row {padding:15px 16px;background:var(--bg-surface);box-shadow:var(--bevel-top);}
+.overview-actions .tool-row>.icon {width:22px;height:22px;color:var(--primary);}
+.overview-actions .tool-row-body strong {font-size:14px;}
+.overview-actions .tool-row-body>span {font-size:12px;}
 .overview-deck {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:0 0 18px;}
 .overview-telemetry,.overview-tools {min-width:0;background:var(--bg-surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:16px;box-shadow:var(--bevel-top);}
 .overview-telemetry {display:flex;flex-direction:column;}
-.overview-tools {display:flex;flex-direction:column;gap:8px;align-content:start;}
+.overview-tools {display:flex;flex-direction:column;gap:8px;justify-content:center;}
 .telemetry-stats {display:flex;gap:18px;}
 .telemetry-stat {display:flex;flex-direction:column;gap:3px;min-width:0;flex:1;}
 .telemetry-value {font-family:var(--font-mono);font-size:24px;font-weight:600;line-height:1.1;font-variant-numeric:tabular-nums;}
@@ -174,11 +179,11 @@ body[data-theme="dark"] .workbench-cards .overview-system-card:hover {border-col
 .auto-scan-dialog{width:min(900px,94vw);border:1px solid var(--border-strong);border-radius:12px;padding:24px;max-height:90vh;overflow:auto;background:var(--surface);color:var(--text);}.auto-scan-dialog header{display:flex;justify-content:space-between;gap:20px;align-items:flex-start;}.auto-scan-dialog h2{margin:0 0 8px;}.auto-scan-dialog p{font-size:13px;color:var(--muted);line-height:1.7;}.auto-scan-dialog footer{display:flex;align-items:center;gap:12px;justify-content:flex-end;margin-top:22px;flex-wrap:wrap;}.auto-scan-dialog label{font-size:13px;}.auto-scan-result{padding:12px 0;border-bottom:1px solid var(--border);display:flex;gap:16px;align-items:center;}.auto-scan-result>div{flex:1;min-width:0;}.auto-scan-result small{display:block;color:var(--muted);overflow-wrap:anywhere;margin-top:5px;}.auto-scan-root{display:flex;align-items:center;gap:10px;padding:12px;border:1px solid var(--border);border-radius:6px;margin:10px 0;}
 [hidden]{display:none!important;}:is(button,input,summary,select):focus-visible{outline:2px solid var(--primary);outline-offset:3px;}
 .app-shell:not(.library-loaded) .sidebar{display:none;}.app-shell:not(.library-loaded){grid-template-columns:0 minmax(0,1fr);}.app-shell:not(.library-loaded) .main-panel{display:block;grid-column:2;}
-@media(min-width:1800px){.overview-system-grid.workbench-cards,.overview-deck{gap:18px;}.panel-header{padding-top:30px;padding-bottom:24px;}}
+@media(min-width:1800px){.overview-system-grid.workbench-cards,.overview-deck,.overview-actions{gap:18px;}.panel-header{padding-top:30px;padding-bottom:24px;}}
 @media(max-width:1350px){.topbar{gap:12px;}.storage-segments button{padding:6px 10px;}.panel-header{flex-wrap:wrap;}}
 @media(max-width:1100px){.topbar{padding:0 16px;}.topbar-search{max-width:250px;}.panel-actions{gap:7px;}.btn{font-size:12px;padding:8px 10px;}}
-@media(max-width:820px){.app-shell,.app-shell.library-loaded{grid-template-columns:180px minmax(0,1fr);grid-template-rows:60px minmax(0,1fr);}.sidebar .brand{padding:0 4px 22px;}.brand-name{font-size:22px;}.sidebar .playlist-system-tab{grid-template-columns:26px minmax(0,1fr) auto;gap:5px;padding:10px 5px;}.sidebar .system-display-name{font-size:11px;}.topbar{gap:8px;padding:0 12px;}.topbar-search{min-width:0;max-width:none;padding:6px 9px;}.topbar-search-text,.topbar-search kbd{display:none;}.topbar-device-name{max-width:120px;}.storage-segments button{padding:6px 8px;font-size:11px;}.sidebar-capacity{padding:10px;margin:0 8px 8px;}.panel-header{padding:20px 16px 16px;}.panel-title{font-size:23px;}.library-overview{padding:0 16px 16px;}.overview-system-grid.workbench-cards,.overview-deck{gap:10px;}}
-@media(max-width:560px){.app-shell,.app-shell.library-loaded{grid-template-columns:1fr;grid-template-rows:58px minmax(0,1fr);}.sidebar{display:none!important;}.topbar,.main-panel{grid-column:1!important;}.topbar .utility-group{gap:2px;}.topbar-search{flex:none;}.topbar-search-text{display:none;}.panel-actions{display:grid;grid-template-columns:1fr 1fr;width:100%;}.overview-system-grid.workbench-cards{grid-template-columns:minmax(0,1fr);}.auto-scan-dialog{padding:16px;}}
+@media(max-width:820px){.app-shell,.app-shell.library-loaded{grid-template-columns:180px minmax(0,1fr);grid-template-rows:60px minmax(0,1fr);}.sidebar .brand{padding:0 4px 22px;}.brand-name{font-size:22px;}.sidebar .playlist-system-tab{grid-template-columns:26px minmax(0,1fr) auto;gap:5px;padding:10px 5px;}.sidebar .system-display-name{font-size:11px;}.topbar{gap:8px;padding:0 12px;}.topbar-search{min-width:0;max-width:none;padding:6px 9px;}.topbar-search-text,.topbar-search kbd{display:none;}.topbar-device-name{max-width:120px;}.storage-segments button{padding:6px 8px;font-size:11px;}.sidebar-capacity{padding:10px;margin:0 8px 8px;}.panel-header{padding:20px 16px 16px;}.panel-title{font-size:23px;}.library-overview{padding:0 16px 16px;}.overview-system-grid.workbench-cards,.overview-deck,.overview-actions{gap:10px;}}
+@media(max-width:560px){.app-shell,.app-shell.library-loaded{grid-template-columns:1fr;grid-template-rows:58px minmax(0,1fr);}.sidebar{display:none!important;}.topbar,.main-panel{grid-column:1!important;}.topbar .utility-group{gap:2px;}.topbar-search{flex:none;}.topbar-search-text{display:none;}.panel-actions{display:grid;grid-template-columns:1fr 1fr;width:100%;}.overview-actions{grid-template-columns:1fr;}.overview-system-grid.workbench-cards{grid-template-columns:minmax(0,1fr);}.auto-scan-dialog{padding:16px;}}
 .workbench-content .panel-header {padding:24px 26px 18px;gap:16px;min-height:80px;}
 .workbench-content .panel-title {font-size:26px;}
 @media(max-width:820px){.workbench-content .panel-header{padding:18px 16px;}.workbench-content .panel-title{font-size:23px;}}

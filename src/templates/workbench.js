@@ -301,15 +301,7 @@ function renderWorkbenchOverview(visible) {
     const tools = wbElement('section', 'overview-tools');
     tools.setAttribute('aria-label', workbenchText('游戏库管理', 'Library management'));
     const localLibrary = currentDeviceScan?.transport === 'local';
-    const scanRow = ['overview-scan-entry', 'scan',
-        localLibrary ? '扫描新增游戏' : '扫描掌机游戏', localLibrary ? 'Scan for new games' : 'Scan handheld games',
-        localLibrary ? '自动识别库目录中的新游戏' : '自动识别设备游戏并生成列表', localLibrary ? 'Detect new games in the library folder' : 'Detect games on the device and build playlists',
-        openAutoScan];
-    for (const [rowId, iconName, zhTitle, enTitle, zhDesc, enDesc, action] of [
-            scanRow,
-            ['overview-files-entry', 'folder', '游戏文件', 'Game files', '浏览、复制与整理游戏文件', 'Browse, copy and organise game files', openGameFiles],
-            ['overview-rom-entry', 'archive', '目录整理与 ROM 压缩', 'Organise & compress ROMs', '按主机归类目录并压缩游戏文件', 'Group ROM folders per system and compress', openRomStorage],
-            ['overview-chd-entry', 'disc', '光盘 CHD 转换', 'Convert discs to CHD', '压缩光盘镜像，多盘结构保留', 'Shrink disc images, multi-disc structure kept', openStorageOptimization]]) {
+    const buildToolRow = ([rowId, iconName, zhTitle, enTitle, zhDesc, enDesc, action]) => {
         const row = wbElement('button', 'tool-row');
         row.type = 'button';
         row.id = rowId;
@@ -320,10 +312,22 @@ function renderWorkbenchOverview(visible) {
         const rowBody = wbElement('span', 'tool-row-body');
         rowBody.append(wbElement('strong', '', workbenchText(zhTitle, enTitle)), wbElement('span', '', workbenchText(zhDesc, enDesc)));
         row.append(wbIcon(iconName), rowBody, wbElement('span', 'overview-system-arrow', '›'));
-        tools.append(row);
-    }
+        return row;
+    };
+    const actions = wbElement('div', 'overview-actions');
+    for (const config of [
+            ['overview-scan-entry', 'scan',
+                localLibrary ? '扫描新增游戏' : '扫描掌机游戏', localLibrary ? 'Scan for new games' : 'Scan handheld games',
+                localLibrary ? '自动识别库目录中的新游戏' : '自动识别设备游戏并生成列表', localLibrary ? 'Detect new games in the library folder' : 'Detect games on the device and build playlists',
+                openAutoScan],
+            ['overview-files-entry', 'folder', '游戏文件', 'Game files', '浏览、复制与整理游戏文件', 'Browse, copy and organise game files', openGameFiles]])
+        actions.append(buildToolRow(config));
+    for (const config of [
+            ['overview-rom-entry', 'archive', '目录整理与 ROM 压缩', 'Organise & compress ROMs', '按主机归类目录并压缩游戏文件', 'Group ROM folders per system and compress', openRomStorage],
+            ['overview-chd-entry', 'disc', '光盘 CHD 转换', 'Convert discs to CHD', '压缩光盘镜像，多盘结构保留', 'Shrink disc images, multi-disc structure kept', openStorageOptimization]])
+        tools.append(buildToolRow(config));
     deck.append(telemetry, tools);
-    panel.append(deck);
+    panel.append(actions, deck);
 
     const grid = wbElement('div','overview-system-grid workbench-cards');
     const showLocations=workbenchOverview.scope==='all'&&new Set(groups.flatMap(group=>[...group.locations])).size>1;
