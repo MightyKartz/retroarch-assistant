@@ -56,6 +56,9 @@ SYSTEMS = {
     'Atari - Lynx': ('handy', 'Handy', 'lnx zip 7z'),
     'Atari - 7800': ('prosystem', 'ProSystem', 'a78 zip 7z'),
     'Atari - 2600': ('stella2014', 'Stella 2014', 'a26 bin zip 7z'),
+    'Microsoft - MSX2': ('bluemsx', 'blueMSX', 'rom mx1 mx2 dsk cas zip 7z'),
+    'NEC - PC-98': ('np2kai', 'Neko Project II Kai', 'd88 fdd hdi hdm 2hd dup zip 7z'),
+    'DOS': ('dosbox_pure', 'DOSBox Pure', 'dosz zip exe bat conf'),
 }
 CORE_NAMES = {value[0]: value[1] for value in SYSTEMS.values()}
 CORE_NAMES.update({'mesen': 'Mesen', 'fceumm': 'FCEUmm', 'sameboy': 'SameBoy',
@@ -63,7 +66,8 @@ CORE_NAMES.update({'mesen': 'Mesen', 'fceumm': 'FCEUmm', 'sameboy': 'SameBoy',
                    'mamearcade': 'MAME（当前版，需匹配 ROM 集）', 'mame2010': 'MAME 2010',
                    'parallel_n64': 'ParaLLEl N64', 'desmume': 'DeSmuME',
                    'mednafen_supergrafx': 'Beetle SuperGrafx', 'race': 'RACE',
-                   'smsplus': 'SMS Plus GX', 'stella': 'Stella', 'yabasanshiro': 'YabaSanshiro'})
+                   'smsplus': 'SMS Plus GX', 'stella': 'Stella', 'yabasanshiro': 'YabaSanshiro',
+                   'fmsx': 'fMSX'})
 ALTERNATIVES = {
     'nestopia': ['nestopia', 'mesen', 'fceumm'], 'gambatte': ['gambatte', 'sameboy'],
     'mgba': ['mgba', 'gpsp'], 'pcsx_rearmed': ['pcsx_rearmed', 'swanstation'],
@@ -74,6 +78,7 @@ ALTERNATIVES = {
     'mednafen_pce_fast': ['mednafen_pce_fast', 'mednafen_pce', 'mednafen_supergrafx'],
     'mednafen_ngp': ['mednafen_ngp', 'race'],
     'stella2014': ['stella2014', 'stella'],
+    'bluemsx': ['bluemsx', 'fmsx'],
 }
 
 

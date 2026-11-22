@@ -36,8 +36,14 @@ ALIASES = {
     'a2600': 'Atari - 2600', '2600': 'Atari - 2600', 'atari2600': 'Atari - 2600', 'vcs': 'Atari - 2600',
     'fba': 'FBNeo - Arcade Games', 'fbalpha': 'FBNeo - Arcade Games', 'neogeo': 'FBNeo - Arcade Games',
     'arcade': 'FBNeo - Arcade Games', 'cps1': 'FBNeo - Arcade Games', 'cps2': 'FBNeo - Arcade Games', 'cps3': 'FBNeo - Arcade Games',
+    'msx': 'Microsoft - MSX2', 'msx2': 'Microsoft - MSX2',
+    'pc98': 'NEC - PC-98', 'pc-98': 'NEC - PC-98',
+    'dos': 'DOS', 'msdos': 'DOS', 'ms-dos': 'DOS',
 }
 CONTAINERS = {'roms', 'rom', 'games', 'game', 'emulation'}
+# Camera rolls, media libraries, OS folders and dot-directories are never
+# game content — they are skipped silently rather than reported unidentified.
+NON_GAME = {'dcim', 'pictures', 'photos', 'music', 'movies', 'videos', 'android', 'lost+found'}
 # Console folders we can name but no Android RetroArch core can play — tell the
 # user what the folder is instead of an opaque "unidentified" verdict.
 UNSUPPORTED = {
@@ -95,7 +101,7 @@ def preview(root, sources, progress=lambda *args: None, cancel_check=None):
                 continue
             path = scan.join(directory, entry['name'])
             name = entry['name'].casefold()
-            if name in {'bios', 'system', 'saves', 'savestates', 'screenshots'}:
+            if name.startswith('.') or name in {'bios', 'system', 'saves', 'savestates', 'screenshots'} or name in NON_GAME:
                 continue
             system = ALIASES.get(name) or next((s for s in scan.SYSTEMS if s.casefold() == name), None)
             if system:

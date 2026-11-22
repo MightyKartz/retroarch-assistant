@@ -129,7 +129,9 @@ def test_infer_maps_browsed_folder_to_console_and_launch_path(tmp_path, monkeypa
 def test_console_named_folders_are_recognized_with_suggested_cores(tmp_path):
     root=tmp_path/'RetroArch';root.mkdir()
     games=tmp_path/'Roms'
-    for folder, names in [('N64',['mario.n64']),('NDS',['kart.nds']),('PCE-CD',['drac.cue']),('PS2',['gt.iso'])]:
+    for folder, names in [('N64',['mario.n64']),('NDS',['kart.nds']),('PCE-CD',['drac.cue']),
+                          ('MSX2',['metal.mx2']),('PC98',['touhou.d88']),('DOS',['doom.dosz']),
+                          ('PS2',['gt.iso']),('DCIM',['photo.jpg'])]:
         directory=games/folder;directory.mkdir(parents=True)
         for name in names:(directory/name).write_bytes(b'x')
     result=auto.preview(str(root),[str(tmp_path)])
@@ -139,6 +141,9 @@ def test_console_named_folders_are_recognized_with_suggested_cores(tmp_path):
     assert by_system['Nintendo - Nintendo 64']['suggested'] and by_system['Nintendo - Nintendo 64']['core']=='Mupen64Plus-Next'
     assert by_system['Nintendo - Nintendo DS']['core']=='melonDS'
     assert by_system['NEC - PC Engine CD - TurboGrafx-CD']['core'].startswith('Beetle PCE')
+    assert by_system['Microsoft - MSX2']['core']=='blueMSX'
+    assert by_system['NEC - PC-98']['core']=='Neko Project II Kai'
+    assert by_system['DOS']['core']=='DOSBox Pure'
     unclassified=public['unclassified']
     assert len(unclassified)==1 and unclassified[0]['kind']=='unsupported' and unclassified[0]['label']=='PlayStation 2'
 

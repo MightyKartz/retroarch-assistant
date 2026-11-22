@@ -420,7 +420,7 @@ body > .desktop-confirm .desktop-confirm-actions {display:flex;justify-content:f
 .auto-scan-more[open]>summary::before {transform:rotate(90deg);}
 .auto-scan-more .auto-scan-result {padding-left:26px;}
 .auto-scan-more-note {margin:4px 0 0;padding-left:26px;font-size:12px;color:var(--muted);}
-.auto-scan-dialog.scan-running footer {display:none;}
+body > #auto-scan-dialog.scan-running > footer {display:none;}
 .auto-scan-suggested {color:var(--primary);}
 
 @media (min-width:1100px) {
