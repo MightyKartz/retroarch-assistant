@@ -580,7 +580,7 @@ async function openAutoScan(){
     const root=document.getElementById('retroarch_root').value;
     if(!root){showStatus(uiText('请先打开一个游戏库'),'error');return;}
     const generation=++autoScanState.generation;autoScanState.root=root;autoScanState.previewId=null;autoScanState.plan=null;
-    document.getElementById('auto-scan-results').replaceChildren();document.getElementById('auto-scan-apply').hidden=true;document.getElementById('auto-scan-start').classList.remove('btn-muted');
+    document.getElementById('auto-scan-results').replaceChildren();document.getElementById('auto-scan-apply').hidden=true;document.getElementById('auto-scan-start').hidden=false;document.getElementById('auto-scan-manual').hidden=false;
     document.getElementById('auto-scan-status').textContent=uiText('选择需要扫描的存储。扫描只读取目录，确认后才生成游戏列表。');
     const roots=document.getElementById('auto-scan-roots');roots.replaceChildren();document.getElementById('auto-scan-start').disabled=true;
     showModal(document.getElementById('auto-scan-dialog'));
@@ -590,7 +590,7 @@ async function openAutoScan(){
         const sources=serial?data.sources.filter(s=>s.transport==='mtp'&&s.path.split('/')[2]===serial):[{path:root.replace(/[\\/][^\\/]+[\\/]?$/,''),label:uiText('本地游戏目录（游戏库同级）')}];
         const unique=new Set();
         for(const source of sources){const path=serial?source.path.split('/').slice(0,4).join('/')+'/':source.path;if(unique.has(path))continue;unique.add(path);
-            const label=wbElement('label','auto-scan-root');const input=document.createElement('input');input.type='checkbox';input.value=path;input.checked=true;input.onchange=()=>{autoScanState.previewId=null;document.getElementById('auto-scan-apply').hidden=true;};label.append(input,wbElement('span','',source.label||uiText('设备存储')));roots.append(label);
+            const label=wbElement('label','auto-scan-root');const input=document.createElement('input');input.type='checkbox';input.value=path;input.checked=true;input.onchange=()=>{autoScanState.previewId=null;document.getElementById('auto-scan-apply').hidden=true;document.getElementById('auto-scan-start').hidden=false;document.getElementById('auto-scan-manual').hidden=false;document.getElementById('auto-scan-results').replaceChildren();};label.append(input,wbElement('span','',source.label||uiText('设备存储')));roots.append(label);
         }
         if(!sources.length)throw new Error(uiText('没有可扫描的存储，请确认掌机已选择文件传输。'));
         document.getElementById('auto-scan-start').disabled=false;
@@ -609,32 +609,42 @@ async function autoScanJob(route,payload){
 }
 async function previewAutoScan(){
     const sources=[...document.querySelectorAll('#auto-scan-roots input:checked')].map(input=>input.value);
-    autoScanState.previewId=null;autoScanState.plan=null;document.getElementById('auto-scan-results').replaceChildren();document.getElementById('auto-scan-apply').hidden=true;document.getElementById('auto-scan-start').classList.remove('btn-muted');
+    autoScanState.previewId=null;autoScanState.plan=null;document.getElementById('auto-scan-results').replaceChildren();document.getElementById('auto-scan-apply').hidden=true;document.getElementById('auto-scan-start').hidden=false;document.getElementById('auto-scan-manual').hidden=false;
     try{
         const {id,result}=await autoScanJob('/api/content/auto-preview',{root:autoScanState.root,sources});autoScanState.previewId=id;autoScanState.plan=result;
         const rows=document.getElementById('auto-scan-results');
-        for (const row of result.rows) {
-            const article = wbElement('label', 'auto-scan-result');
-            const input = document.createElement('input');
-            input.type = 'checkbox';
-            input.value = row.target;
-            input.checked = row.added > 0;
-            input.disabled = !row.added;
-            const details = wbElement('div', '');
-            details.append(
-                wbElement('strong', '', wbSystemName(row.system)),
-                wbElement('small', '', row.target.split(/[\\/]/).pop()),
-                wbElement('small', '', workbenchText(`新增 ${row.added} · 已有 ${row.retained} · 跳过 ${row.skipped}`, `New ${row.added} · Existing ${row.retained} · Skipped ${row.skipped}`))
-            );
-            article.append(input, details);
-            rows.append(article);
+        const fresh=result.rows.filter(row=>row.added>0),stale=result.rows.filter(row=>!row.added);
+        const resultRow=row=>{
+            const article=wbElement('label','auto-scan-result');
+            const input=document.createElement('input');
+            input.type='checkbox';input.value=row.target;input.checked=row.added>0;input.disabled=!row.added;
+            const details=wbElement('div','');
+            details.append(wbElement('strong','',wbSystemName(row.system)),
+                wbElement('small','',workbenchText(`新增 ${row.added} 个游戏`,`${row.added} new games`)));
+            article.append(input,details);
+            return article;
+        };
+        for(const row of fresh)rows.append(resultRow(row));
+        /* Zero-new and unidentified folders collapse into expandable details —
+           the results view answers “what will be imported” at a glance. */
+        if(stale.length){
+            const more=wbElement('details','auto-scan-more');
+            more.append(wbElement('summary','',workbenchText(`另有 ${stale.length} 个列表没有新增游戏`,`${stale.length} more playlists with no new games`)));
+            for(const row of stale)more.append(resultRow(row));
+            rows.append(more);
         }
-        for(const row of result.unclassified){const article=wbElement('div','auto-scan-result');const details=wbElement('div','');details.append(wbElement('strong','',uiText('待配置')),wbElement('small','',row.directory),wbElement('small','',uiText(row.reason)));article.append(details);rows.append(article);}
-        const count=result.rows.reduce((n,r)=>n+r.added,0);document.getElementById('auto-scan-status').textContent=workbenchText(`扫描完成：${count} 个新游戏，${result.unclassified.length} 个目录待配置。未配置核心的列表由 RetroArch 选择核心；已有核心设置保留。`,`Scan complete: ${count} new games; ${result.unclassified.length} folders need setup. RetroArch selects unassigned cores; existing core settings are preserved.`);
+        if(result.unclassified.length){
+            const more=wbElement('details','auto-scan-more');
+            more.append(wbElement('summary','',workbenchText(`${result.unclassified.length} 个目录无法识别主机`,`${result.unclassified.length} folders could not be identified`)));
+            for(const row of result.unclassified){const article=wbElement('div','auto-scan-result');const details=wbElement('div','');details.append(wbElement('strong','',row.directory.split(/[\\/]/).filter(Boolean).pop()||row.directory),wbElement('small','',row.directory),wbElement('small','',uiText(row.reason)));article.append(details);more.append(article);}
+            more.append(wbElement('p','auto-scan-more-note',workbenchText('可关闭对话框后用「手动指定目录」添加。','Close the dialog and use “Choose folder manually” to add them.')));
+            rows.append(more);
+        }
+        const count=fresh.reduce((n,r)=>n+r.added,0);document.getElementById('auto-scan-status').textContent=workbenchText(`扫描完成：新增 ${count} 个游戏`+(result.unclassified.length?`；${result.unclassified.length} 个目录无法识别主机`:''),`Scan complete: ${count} new games`+(result.unclassified.length?`; ${result.unclassified.length} folders could not be identified`:''));
         document.getElementById('auto-scan-apply').hidden=!count;
-        /* Importable results promote 确认导入 to the primary action; 开始扫描
-           stays reachable as a secondary re-scan. */
-        document.getElementById('auto-scan-start').classList.toggle('btn-muted', Boolean(count));
+        /* With importable results the only action is 确认导入 — re-scan and the
+           manual-directory escape come back if the storage checkboxes change. */
+        document.getElementById('auto-scan-start').hidden=document.getElementById('auto-scan-manual').hidden=Boolean(count);
     }catch(error){document.getElementById('auto-scan-status').textContent=error.message;}
 }
 async function applyAutoScan(){
@@ -644,11 +654,11 @@ async function applyAutoScan(){
         return;
     }
     const complete=document.getElementById('auto-scan-complete').checked;
-    try{const {result}=await autoScanJob('/api/content/auto-apply',{preview_job_id:autoScanState.previewId,targets});autoScanState.previewId=null;document.getElementById('auto-scan-apply').hidden=true;document.getElementById('auto-scan-start').classList.remove('btn-muted');
+    try{const {result}=await autoScanJob('/api/content/auto-apply',{preview_job_id:autoScanState.previewId,targets});autoScanState.previewId=null;document.getElementById('auto-scan-apply').hidden=true;document.getElementById('auto-scan-start').hidden=false;document.getElementById('auto-scan-manual').hidden=false;
         document.getElementById('auto-scan-status').textContent=workbenchText(`已导入 ${result.added} 个游戏。原始游戏文件保持不变。`,`Imported ${result.added} games. Original game files are unchanged.`);
         await refreshLibraryPlaylists(result.playlists.map(playlist => playlist.playlist_path));
         if(complete){closeAutoScan();await runAllSystemsCompletion();}
-    }catch(error){autoScanState.previewId=null;document.getElementById('auto-scan-apply').hidden=true;document.getElementById('auto-scan-start').classList.remove('btn-muted');document.getElementById('auto-scan-status').textContent=error.message+workbenchText('；已完成的导入会保留，请重新扫描核对。','; completed imports are kept. Scan again to review.');}
+    }catch(error){autoScanState.previewId=null;document.getElementById('auto-scan-apply').hidden=true;document.getElementById('auto-scan-start').hidden=false;document.getElementById('auto-scan-manual').hidden=false;document.getElementById('auto-scan-status').textContent=error.message+workbenchText('；已完成的导入会保留，请重新扫描核对。','; completed imports are kept. Scan again to review.');}
 }
 document.addEventListener('DOMContentLoaded',()=>{
     document.getElementById('auto-scan-dialog').addEventListener('cancel',event=>{if(autoScanState.busy)event.preventDefault();else ++autoScanState.generation;});
