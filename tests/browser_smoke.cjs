@@ -599,6 +599,13 @@ async function main() {
     assert.deepEqual(await evaluate(()=>[...document.querySelectorAll('.game-files-rows .btn')].map(row=>row.textContent)),['Subfolder','Imported demo.sfc','Alpha.txt']);
     await click('.game-files-sort');
     await waitFor(()=>document.querySelector('.game-files-sort').getAttribute('aria-label').includes('ascending'),'sort restored');
+    // GF-01c: a plain click selects a file and reveals the actions; Escape drops it.
+    await evaluate(()=>[...document.querySelectorAll('.game-files-rows .btn')].find(row=>row.textContent==='Alpha.txt')?.click());
+    assert.equal(await evaluate(()=>document.querySelector('.game-files-selection').textContent),'1 selected');
+    assert.equal(await evaluate(()=>document.querySelector('.game-files-toolbar button[aria-label="Copy"]').hidden),false,'direct click reveals actions');
+    await evaluate(()=>document.querySelector('.game-files-pane').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})));
+    assert.equal(await evaluate(()=>document.querySelector('.game-files-selection').textContent),'','Escape cleared direct selection');
+    assert.equal(await evaluate(()=>document.querySelector('.game-files-toolbar button[aria-label="Copy"]').hidden),true,'actions hidden after deselect');
     // GF-02: select mode reveals checkboxes; Escape exits and clears.
     assert.equal(await evaluate(()=>document.querySelectorAll('.game-files-check').length),0,'checkboxes hidden until select mode');
     assert.equal(await evaluate(()=>document.querySelector('.game-files-toolbar button[aria-label="Copy"]').hidden),true,'copy hidden before selecting');
@@ -837,6 +844,9 @@ async function main() {
     const sibs = await evaluate(()=>window.__calls.map(c=>c.payload.directory));
     assert.equal(sibs[0].endsWith('/SubB'),true,'reversed first batch wrote into SubB');
     assert.equal(sibs[1].endsWith('/SubA'),true,'queued sibling wrote into SubA');
+    // The stub's finished flag flips before submitAdd's refresh+cleanup does —
+    // a drop into that window finds the table busy and is silently rejected.
+    await waitFor(()=>{const s=gameFilesView.snapshot();return !s.changing&&!s.directoryLoading;},'sibling writes settled');
     // C-03c: a preview delayed past a user navigation writes nothing for the
     // old directory and keeps the current view.
     await evaluate(()=>{
@@ -909,6 +919,7 @@ async function main() {
     assert.equal(await evaluate(()=>window.__calls[0].payload.action),'add','batch submission is an import write');
     assert.equal(await evaluate(()=>window.__calls[0].payload.directory),browsePath,'batch wrote to its original landing');
     await waitFor(()=>document.querySelector('.game-files-status').textContent.match(/Copied|已复制/),'batch shows an explicit result');
+    await waitFor(()=>{const s=gameFilesView.snapshot();return !s.changing&&!s.directoryLoading;},'batch write settled before clash drop');
     // C-03e conflict: if the waiting paste created the same name in the
     // landing, the resumed batch re-checks conflicts and asks again.
     await evaluate(ext=>{

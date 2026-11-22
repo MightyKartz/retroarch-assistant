@@ -157,7 +157,7 @@ function openGameFiles(opener, target = null) {
     const pane = wbElement('section', 'game-files-pane');
     const toolbar = wbElement('div', 'game-files-toolbar');
     const up = gmButton('上级目录', 'Parent folder', () => loadDirectory(current.parent));
-    wbIconButton(up, 'arrow-up', up.textContent);
+    wbIconButton(up, 'arrow-left', up.textContent);
     up.disabled = true;
     const location = wbElement('nav', 'game-files-location', tr('选择要浏览的存储或电脑目录', 'Choose a storage or computer folder'));
     location.setAttribute('aria-label', tr('当前路径', 'Current path'));
@@ -165,6 +165,7 @@ function openGameFiles(opener, target = null) {
     const selectToggle = gmButton('选择', 'Select', () => setSelecting(!selecting));
     selectToggle.id = 'game-files-select';
     selectToggle.setAttribute('aria-pressed', 'false');
+    wbIconButton(selectToggle, 'square', selectToggle.textContent);
     const add = gmButton('添加游戏', 'Add games', addItems, false);
     add.id = 'game-files-add';
     wbIconButton(add, 'plus', tr('添加游戏', 'Add games'));
@@ -258,8 +259,8 @@ function openGameFiles(opener, target = null) {
 
     function updateActionState() {
         selectToggle.disabled = changing;
-        rename.hidden = !selecting || selection.size !== 1;
-        remove.hidden = copy.hidden = !selecting || !selection.size;
+        rename.hidden = selection.size !== 1;
+        remove.hidden = copy.hidden = !selection.size;
         paste.hidden = !gameFilesClipboard?.items?.length;
         rename.disabled = selection.size !== 1 || changing;
         remove.disabled = copy.disabled = !selection.size || changing;
@@ -275,7 +276,9 @@ function openGameFiles(opener, target = null) {
 
     function setSelecting(on) {
         selecting = on;
-        selectToggle.textContent = tr(on ? '完成' : '选择', on ? 'Done' : 'Select');
+        const label = tr(on ? '完成' : '选择', on ? 'Done' : 'Select');
+        selectToggle.title = label;
+        selectToggle.setAttribute('aria-label', label);
         selectToggle.setAttribute('aria-pressed', on ? 'true' : 'false');
         table.classList.toggle('selecting', on);
         if (!on) {
@@ -346,7 +349,6 @@ function openGameFiles(opener, target = null) {
     }
 
     function pickItem(item, event) {
-        if (!selecting) return;
         if (event.shiftKey && anchor) { selectRange(item.path); return; }
         if (event.metaKey || event.ctrlKey) toggleItem(item.path);
         else selection = new Set([item.path]);
@@ -369,7 +371,18 @@ function openGameFiles(opener, target = null) {
     }
 
     pane.addEventListener('keydown', event => {
-        if (event.key === 'Escape' && selecting && !event.target.closest('details')) setSelecting(false);
+        if (event.key !== 'Escape' || event.target.closest('details')) return;
+        if (selecting) setSelecting(false);
+        else if (selection.size) { selection = new Set(); anchor = null; syncSelectionUI(); }
+    });
+
+    /* Clicking the list's empty area drops the selection, Finder-style. */
+    table.addEventListener('click', event => {
+        if ((event.target === table || event.target === rows) && selection.size) {
+            selection = new Set();
+            anchor = null;
+            syncSelectionUI();
+        }
     });
 
     function renderRows(scrollToPath = null) {
@@ -1120,10 +1133,10 @@ function openGameFiles(opener, target = null) {
         const shown = names.slice(0, 6);
         const list = shown.join('、') + (names.length > shown.length
             ? tr(` 和另外 ${names.length - shown.length} 项`, ` and ${names.length - shown.length} more`) : '');
-        const note = wbElement('p', '', tr(`有 ${names.length} 个同名项：${list}。取消则保留现有内容；替换会用新内容直接覆盖同名项。`
-            + (trimmed ? `（另有 ${trimmed} 个同名来源被略过，仅使用最先一项）` : ''),
-            `${names.length} item(s) share names with the destination: ${list}. Cancelling keeps the existing content; replacing overwrites the same-named items with the new content.`
-            + (trimmed ? ` (${trimmed} more same-named source(s) were dropped — only the first of each name is used.)` : '')));
+        const note = wbElement('p', '', (names.length === 1
+            ? tr(`「${names[0]}」已存在，是否替换？`, `“${names[0]}” already exists — replace it?`)
+            : tr(`有 ${names.length} 个同名项（${list}），是否替换？`, `${names.length} items already exist (${list}) — replace them?`))
+            + (trimmed ? tr(` 另有 ${trimmed} 个同名来源被略过。`, ` ${trimmed} more same-named source(s) were skipped.`) : ''));
         const actions = wbElement('div', 'desktop-confirm-actions');
         let finish = () => {};
         const decide = result => () => {

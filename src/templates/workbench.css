@@ -394,6 +394,7 @@ body > :is(#fileModal,#content-scan-dialog) {padding:0;}
 .dialog-icon-button.btn:is(.btn-muted,.btn-text,.btn-ghost) {border:1px solid var(--border);background:var(--surface);color:var(--muted);}
 .dialog-icon-button.btn:is(.btn-muted,.btn-text,.btn-ghost):hover:not(:disabled) {background:var(--surface-tint);color:var(--text);border-color:var(--border-strong);}
 .dialog-icon-button.btn:focus-visible {outline:2px solid var(--primary);outline-offset:3px;}
+.dialog-icon-button.btn[aria-pressed="true"] {background:var(--primary-soft);color:var(--primary);border-color:var(--primary);}
 .desktop-entry .dialog-icon-button.btn {margin:8px 8px 0 0;}
 body > .desktop-confirm {width:min(420px,calc(100vw - 32px));}
 body > .desktop-confirm p {margin:0 0 24px;font-size:14px;line-height:1.7;overflow-wrap:anywhere;}
@@ -492,7 +493,7 @@ dialog :is(h2,h3)[autofocus]:focus {outline:none;}
 .game-files-rows {list-style:none;margin:0;padding:0;max-height:52vh;overflow:auto;}
 .game-files-row {border-top:1px solid var(--border);overflow-wrap:anywhere;display:grid;grid-template-columns:var(--gf-cols);align-items:stretch;}
 .game-files-row > span {display:flex;align-items:center;padding:9px 12px;min-width:0;}
-.game-files-row .btn {display:flex;align-items:center;gap:6px;justify-content:flex-start;text-align:left;min-width:0;border-radius:0;border:0;background:transparent;color:var(--primary);overflow-wrap:anywhere;padding:9px 12px;}
+.game-files-row .btn {display:flex;align-items:center;gap:6px;justify-content:flex-start;text-align:left;min-width:0;border-radius:0;border:0;background:transparent;color:var(--text);overflow-wrap:anywhere;padding:9px 12px;}
 .game-files-row .btn:hover {background:var(--primary-soft);}
 .game-files-new {background:var(--green-soft);animation:game-files-new-in 1.6s ease-out;}
 @keyframes game-files-new-in {from {background:var(--green-soft);outline:1px solid var(--green);} to {background:var(--green-soft);outline:1px solid transparent;}}
@@ -540,7 +541,7 @@ dialog :is(h2,h3)[autofocus]:focus {outline:none;}
 .game-files-row .btn[aria-pressed] {color:var(--text);font-weight:400;}
 .game-files-row .btn[aria-pressed=true] {color:var(--primary);background:var(--primary-soft);box-shadow:inset 3px 0 var(--primary);}
 .game-files-check {margin:0 auto;align-self:center;}
-.game-files-row.game-files-selected {background:var(--primary-soft);}
+.game-files-row.game-files-selected {background:var(--primary-soft);box-shadow:inset 3px 0 var(--primary);}
 .game-files-selection {font-size:12px;color:var(--muted);white-space:nowrap;}
 .game-files-table.game-files-drop {outline:2px dashed var(--primary);outline-offset:-2px;}
 .game-files-row.game-files-drop-target {background:var(--primary-soft);}
