@@ -177,14 +177,14 @@ def test_suggested_systems_stage_core_and_failures_are_reported(tmp_path, monkey
                      'u':{'config':{'root':root,'core_id':'mgba','suggested':False}}}}
     calls=[]
     monkeypatch.setattr(core_catalog,'cached',lambda core,abi:False)
-    monkeypatch.setattr(core_catalog,'download',lambda core,abi:calls.append(('download',core,abi)))
+    monkeypatch.setattr(core_catalog,'download',lambda core,abi,on_bytes=None:calls.append(('download',core,abi)))
     monkeypatch.setattr(core_catalog,'transfer',lambda core,abi,target:calls.append(('transfer',core,abi,target))or{'message':'ok'})
     monkeypatch.setattr(scan,'profiles',lambda:{})
     monkeypatch.setattr(scan,'folders',lambda p:(_ for _ in ()).throw(ValueError('missing')))
     cores=auto.stage_cores(result,['t','u'],lambda *a:None,None)
     assert calls==[('download','mupen64plus_next','arm64-v8a'),('transfer','mupen64plus_next','arm64-v8a',root)]
     assert cores[0]['status']=='staged' and cores[0]['name']=='Mupen64Plus-Next'
-    calls.clear();monkeypatch.setattr(core_catalog,'download',lambda core,abi:(_ for _ in ()).throw(RuntimeError('offline')))
+    calls.clear();monkeypatch.setattr(core_catalog,'download',lambda core,abi,on_bytes=None:(_ for _ in ()).throw(RuntimeError('offline')))
     cores=auto.stage_cores(result,['t'],lambda *a:None,None)
     assert cores[0]['status']=='failed' and 'offline' in cores[0]['message']
     local={'plans':{'t':{'config':{'root':str(tmp_path),'core_id':'mgba','suggested':True}}}}

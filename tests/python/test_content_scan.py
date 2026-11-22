@@ -119,7 +119,7 @@ def test_official_core_download_checks_abi_records_source_and_never_claims_insta
     monkeypatch.setenv('RETROARCH_ASSISTANT_HOME',str(tmp_path))
     archive,binary=core_archive()
     urls=[]
-    def get(url):
+    def get(url,on_bytes=None):
         urls.append(url)
         return archive if url.endswith('.zip') else b'supported_extensions = "gb|gbc"\n'
     monkeypatch.setattr(core_catalog,'official_get',get)
@@ -130,7 +130,7 @@ def test_official_core_download_checks_abi_records_source_and_never_claims_insta
     assert result['extensions']=='gb gbc'
     assert '尚未安装' in result['message']
     bad,_=core_archive(1,40)
-    monkeypatch.setattr(core_catalog,'official_get',lambda url:bad)
+    monkeypatch.setattr(core_catalog,'official_get',lambda url,on_bytes=None:bad)
     with pytest.raises(ValueError,match='架构'): core_catalog.download('gambatte','arm64-v8a')
     with pytest.raises(ValueError): core_catalog.download('../../unknown','arm64-v8a')
 

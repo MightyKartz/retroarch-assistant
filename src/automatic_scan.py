@@ -261,8 +261,10 @@ def stage_cores(result, targets, progress, cancel_check):
         present = {entry['name'] for entry in scan.folders(staged_dir)}
     except Exception:
         present = set()
+    def megabytes(value):
+        return f'{value / 1048576:.1f} MB'
     cores = []
-    for core in needed:
+    for index, core in enumerate(needed):
         checkpoint(cancel_check)
         name = scan.CORE_NAMES.get(core, core).split('（')[0]
         filename = core + '_libretro_android.so'
@@ -270,10 +272,13 @@ def stage_cores(result, targets, progress, cancel_check):
             cores.append({'core_id': core, 'name': name, 'status': 'present',
                           'message': '核心文件已在掌机，RetroArch 中可直接安装'})
             continue
-        progress(0, 0, '传输推荐核心：' + name)
         try:
             if not core_catalog.cached(core, abi):
-                core_catalog.download(core, abi)
+                progress(index, len(needed), '下载推荐核心：' + name)
+                core_catalog.download(core, abi, on_bytes=lambda done, total:
+                    progress(index, len(needed), '下载推荐核心：' + name + ' · ' + megabytes(done)
+                             + (' / ' + megabytes(total) if total else '')))
+            progress(index, len(needed), '传输推荐核心：' + name)
             outcome = core_catalog.transfer(core, abi, root)
             present.add(filename)
             cores.append({'core_id': core, 'name': name, 'status': 'staged', 'message': outcome['message']})

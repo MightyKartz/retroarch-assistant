@@ -601,10 +601,11 @@ async function autoScanJob(route,payload){
     if(!beginWorkbenchOperation('auto-scan'))throw new Error(uiText('请等待当前任务完成'));autoScanState.busy=true;
     document.getElementById('auto-scan-start').disabled=true;document.getElementById('auto-scan-apply').disabled=true;
     document.querySelectorAll('#auto-scan-roots input, #auto-scan-results input').forEach(input=>input.disabled=true);
+    document.getElementById('auto-scan-progress-text').textContent=workbenchText('正在处理，请稍候…','Working, please wait…');
     document.getElementById('auto-scan-dialog').classList.add('scan-running');
     try{
         const started=await desktopRequest(route,payload);autoScanState.job=started.job_id;
-        const result=await new Promise((resolve,reject)=>{const events=new EventSource('/api/progress?job_id='+started.job_id);events.onmessage=e=>{const job=JSON.parse(e.data);document.getElementById('auto-scan-status').textContent=currentUILanguage==='en'?`Analyzing… ${job.total?job.progress+' / '+job.total:''}`:job.message||uiText('正在分析…');if(job.status==='completed'){events.close();resolve(job.result);}else if(job.error||['failed','cancelled'].includes(job.status)){events.close();reject(new Error(job.error||uiText('任务已取消')));}};events.onerror=()=>{document.getElementById('auto-scan-status').textContent=uiText('进度连接中断，正在重连；任务不会重复提交。');};});
+        const result=await new Promise((resolve,reject)=>{const events=new EventSource('/api/progress?job_id='+started.job_id);events.onmessage=e=>{const job=JSON.parse(e.data);const progressText=document.getElementById('auto-scan-progress-text');progressText.textContent=(job.total?`${job.progress+1} / ${job.total} · `:'')+(job.message||workbenchText('正在分析…','Analyzing…'));if(job.status==='completed'){events.close();resolve(job.result);}else if(job.error||['failed','cancelled'].includes(job.status)){events.close();reject(new Error(job.error||uiText('任务已取消')));}};events.onerror=()=>{document.getElementById('auto-scan-progress-text').textContent=uiText('进度连接中断，正在重连；任务不会重复提交。');};});
         return {id:started.job_id,result};
     }finally{document.getElementById('auto-scan-dialog').classList.remove('scan-running');autoScanState.busy=false;autoScanState.job=null;document.getElementById('auto-scan-start').disabled=false;document.getElementById('auto-scan-apply').disabled=false;document.querySelectorAll('#auto-scan-roots input, #auto-scan-results input').forEach(input=>input.disabled=false);endWorkbenchOperation();}
 }

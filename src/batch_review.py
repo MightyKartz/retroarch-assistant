@@ -42,7 +42,13 @@ def classify_change(change, options, thumbnails_dir='', system='', readers=None)
     needs_name = options['write_names'] and not HAN.search(current)
     needs_artwork = options['download_thumbnails'] and missing
     if change.get('identity', {}).get('requires_review') or not label:
-        return {'rename': False, 'artwork': False, 'manual': bool(needs_name or needs_artwork)}
+        reasons = ['identity']
+        if needs_name:
+            reasons.append('name')
+        if needs_artwork:
+            reasons.append('artwork')
+        return {'rename': False, 'artwork': False, 'manual': bool(needs_name or needs_artwork),
+                'reasons': reasons if needs_name or needs_artwork else []}
     artwork_missing = options['download_thumbnails'] and (
         change.get('artwork_gallery_status') in {'unavailable', 'not_found'}
         or not change.get('thumbnail_source'))
@@ -50,8 +56,12 @@ def classify_change(change, options, thumbnails_dir='', system='', readers=None)
         change['thumbnail_source'] = None
     rename = bool(options['write_names'] and label != current)
     images = bool(needs_artwork and not artwork_missing)
-    manual = bool((needs_name and not HAN.search(label)) or (artwork_missing and needs_artwork))
-    return {'rename': rename, 'artwork': images, 'manual': manual}
+    reasons = []
+    if needs_name and not HAN.search(label):
+        reasons.append('name')
+    if artwork_missing and needs_artwork:
+        reasons.append('artwork')
+    return {'rename': rename, 'artwork': images, 'manual': bool(reasons), 'reasons': reasons}
 
 
 def prepare_review(directory, thumbnails, source, overrides, options, progress, cancel_check):
@@ -64,7 +74,8 @@ def prepare_review(directory, thumbnails, source, overrides, options, progress, 
         checkpoint(cancel_check)
         system, path = entry['system'], entry['path']
         progress(index, len(playlists), '正在分析 ' + system)
-        row = {'system': system, 'path': path, 'names': 0, 'artwork': 0, 'review': 0, 'error': None}
+        row = {'system': system, 'path': path, 'names': 0, 'artwork': 0, 'review': 0,
+               'review_reasons': {'identity': 0, 'name': 0, 'artwork': 0}, 'error': None}
         try:
             with TemporaryDirectory(prefix='plcn-batch-review-') as staging:
                 local = mtp.materialize(path, staging) if mtp.is_mtp(path) else materialize_adb_file(path, cache_dir=staging) if is_adb_uri(path) else path
@@ -74,6 +85,8 @@ def prepare_review(directory, thumbnails, source, overrides, options, progress, 
                 for change in changes:
                     verdict = classify_change(change, options, thumbnails, system, readers)
                     row['review'] += int(verdict['manual'])
+                    for reason in verdict.get('reasons', []):
+                        row['review_reasons'][reason] = row['review_reasons'].get(reason, 0) + 1
                     if verdict['rename'] or verdict['artwork']:
                         selected.append(change)
                         row['names'] += int(verdict['rename'])

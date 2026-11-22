@@ -422,6 +422,12 @@ body > .desktop-confirm .desktop-confirm-actions {display:flex;justify-content:f
 .auto-scan-more-note {margin:4px 0 0;padding-left:26px;font-size:12px;color:var(--muted);}
 body > #auto-scan-dialog.scan-running > footer {display:none;}
 .auto-scan-suggested {color:var(--primary);}
+#auto-scan-progress {display:none;align-items:center;gap:10px;padding:12px 16px;margin:10px 0;border:1px solid var(--primary);border-radius:10px;background:var(--surface);}
+body > #auto-scan-dialog.scan-running #auto-scan-progress {display:flex;}
+body > #auto-scan-dialog.scan-running #auto-scan-roots,
+body > #auto-scan-dialog.scan-running #auto-scan-results {display:none;}
+#auto-scan-progress .library-read-spinner {width:18px;height:18px;border-width:2px;}
+#auto-scan-progress-text {flex:1;min-width:0;overflow-wrap:anywhere;font-size:13px;}
 
 @media (min-width:1100px) {
     .game-details-page .game-library {display:grid;grid-template-columns:minmax(0,1fr) 348px;gap:18px;align-items:start;padding-right:26px;padding-bottom:24px;}

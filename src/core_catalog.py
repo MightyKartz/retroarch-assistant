@@ -22,18 +22,21 @@ def validate(core, abi):
         raise ValueError('请选择受支持的核心及 RetroArch 应用架构')
 
 
-def official_get(url):
+def official_get(url, on_bytes=None):
     response = requests.get(url, timeout=(10, 90), stream=True)
     try:
         response.raise_for_status()
         if not response.url.startswith(url.rsplit('/', 1)[0] + '/'):
             raise ValueError('官方下载发生了非预期跳转')
+        total = int(response.headers.get('content-length') or 0)
         chunks, length = [], 0
         for chunk in response.iter_content(1024 * 1024):
             length += len(chunk)
             if length > 512 * 1024 * 1024:
                 raise ValueError('官方核心文件超过 512 MB 限制')
             chunks.append(chunk)
+            if on_bytes:
+                on_bytes(length, total or None)
         return b''.join(chunks)
     finally:
         response.close()
@@ -58,11 +61,11 @@ def cached(core, abi):
     return (app_paths.cache_dir() / 'official-cores' / abi / core / 'manifest.json').is_file()
 
 
-def download(core, abi):
+def download(core, abi, on_bytes=None):
     validate(core, abi)
     filename = core + '_libretro_android.so'
     url = BASE + abi + '/' + filename + '.zip'
-    archive = official_get(url)
+    archive = official_get(url, on_bytes)
     with zipfile.ZipFile(io.BytesIO(archive)) as zipped:
         entries = [entry for entry in zipped.infolist() if Path(entry.filename).name == filename]
         if len(entries) != 1 or entries[0].file_size > 512 * 1024 * 1024:
