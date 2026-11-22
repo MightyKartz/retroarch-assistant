@@ -536,7 +536,7 @@ dialog :is(h2,h3)[autofocus]:focus {outline:none;}
 .game-files-row.game-files-drop-target {background:var(--primary-soft);}
 .game-file-delete-list {margin:0 0 16px;padding-left:20px;max-height:30vh;overflow:auto;}
 .game-file-delete-list li {margin:4px 0;overflow-wrap:anywhere;}
-#overview-complete-button {width:36px;padding:0;justify-content:center;}
+#overview-complete-button {flex:none;white-space:nowrap;}
 
 .experimental-label {display:inline-block;vertical-align:middle;margin-inline-start:4px;padding:2px 7px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface-soft);color:var(--muted);font-size:12px;font-weight:600;}
 
