@@ -16,7 +16,7 @@
         <header class="topbar">
             <button class="topbar-device" id="workbench-device" type="button" onclick="openDesktop('library')" aria-label="设备详情" data-i18n-aria-label="设备详情"><span class="icon" data-ui-icon="device-gamepad"></span><span class="topbar-device-meta"><span class="topbar-device-name" id="topbar-device-name" data-i18n="当前掌机">当前掌机</span><span id="workbench-connection" class="connection-state" data-i18n="未连接">未连接</span></span></button>
             <div id="storage-scope" class="storage-segments" role="group" aria-label="游戏存储范围" data-i18n-aria-label="游戏存储范围" hidden><button type="button" data-scope="all" onclick="setStorageScope('all')" aria-pressed="true" data-i18n="全部存储">全部存储</button><button type="button" data-scope="internal" onclick="setStorageScope('internal')" aria-pressed="false" data-i18n="内部存储">内部存储</button><button type="button" data-scope="card" onclick="setStorageScope('card')" aria-pressed="false" data-i18n="存储卡">存储卡</button></div>
-            <button class="topbar-command" id="topbar-command" type="button" onclick="focusContextSearch()" title="搜索或输入命令" aria-label="搜索或输入命令" data-i18n-title="搜索或输入命令" data-i18n-aria-label="搜索或输入命令"><span class="icon" data-ui-icon="search"></span><span class="topbar-command-text" data-i18n="搜索或输入命令">搜索或输入命令</span><kbd id="topbar-command-key">⌘K</kbd></button>
+            <button class="topbar-search" id="topbar-search" type="button" onclick="openSearchPalette()" title="搜索游戏或主机" aria-label="搜索游戏或主机" data-i18n-title="搜索游戏或主机" data-i18n-aria-label="搜索游戏或主机"><span class="icon" data-ui-icon="search"></span><span class="topbar-search-text" data-i18n="搜索游戏或主机">搜索游戏或主机</span><kbd id="topbar-search-key">⌘K</kbd></button>
             <div id="library-read-banner" class="library-read-banner" role="status" hidden><span class="library-read-spinner" aria-hidden="true"></span><span id="library-read-banner-message"></span><button class="btn btn-small btn-muted" id="library-read-banner-retry" type="button" onclick="retryLibraryRead()" hidden data-i18n="重试">重试</button></div>
             <div class="top-spacer"></div>
 
@@ -458,13 +458,13 @@
         <p id="library-read-note" class="library-read-note" data-i18n="首次读取掌机可能需要一些时间，请保持连接。">首次读取掌机可能需要一些时间，请保持连接。</p>
         <div id="library-read-actions" hidden><button class="btn dialog-icon-button" id="library-read-retry" type="button" onclick="retryLibraryRead()" title="重新读取" aria-label="重新读取" data-i18n-title="重新读取" data-i18n-aria-label="重新读取"><span class="icon" data-ui-icon="refresh"></span></button><button class="btn btn-muted dialog-icon-button" id="library-read-switch" type="button" onclick="leaveLibraryRead()" title="切换设备" aria-label="切换设备" data-i18n-title="切换设备" data-i18n-aria-label="切换设备"><span class="icon" data-ui-icon="device-gamepad"></span></button></div>
     </dialog>
-    <dialog id="command-palette-dialog" class="command-palette-dialog">
+    <dialog id="search-palette-dialog" class="search-palette-dialog">
         <div class="palette-search">
             <span class="icon" data-ui-icon="search"></span>
-            <input id="command-palette-input" type="text" placeholder="搜索或输入命令" aria-label="搜索或输入命令" data-i18n-placeholder="搜索或输入命令" data-i18n-aria-label="搜索或输入命令" autocomplete="off" spellcheck="false">
+            <input id="search-palette-input" type="text" placeholder="搜索游戏或主机" aria-label="搜索游戏或主机" data-i18n-placeholder="搜索游戏或主机" data-i18n-aria-label="搜索游戏或主机" autocomplete="off" spellcheck="false">
             <kbd>Esc</kbd>
         </div>
-        <ul id="command-palette-list" class="palette-list" role="listbox" aria-label="命令结果" data-i18n-aria-label="命令结果"></ul>
+        <ul id="search-palette-list" class="palette-list" role="listbox" aria-label="搜索结果" data-i18n-aria-label="搜索结果"></ul>
     </dialog>
     <script src="/assets/workbench.js"></script>
     <script src="/assets/game-files.js"></script>

@@ -404,12 +404,6 @@ function renderWorkbenchChrome(state) {
     }
     syncCapacity();
 }
-function deckView() {
-    if (document.querySelector('.app-shell')?.classList.contains('showing-game-files')) return 'files';
-    const previewArea = document.getElementById('preview-area');
-    if (previewArea && !previewArea.hidden) return 'completion';
-    return selectedLibrarySystem ? 'systems' : 'overview';
-}
 function syncCapacity() {
     const dock = document.getElementById('dock-capacity');
     if (!dock) return;
@@ -430,114 +424,133 @@ function syncCapacity() {
     }
     dock.hidden = !rendered;
 }
-function navigatePrimary(view) {
-    if (workbench.operation) return;
-    if (view === deckView()) return;
-    if (view === 'files') { openGameFiles(); return; }
-    if (typeof gameFilesView !== 'undefined' && gameFilesView) closeGameFiles();
-    const previewOpen = !document.getElementById('preview-area')?.hidden;
-    if (view === 'overview') selectAllLibrarySystems();
-    else if (view === 'systems') {
-        if (previewOpen && selectedLibrarySystem) invalidateWorkbenchPreview();
-        else if (selectedLibrarySystem) browseLibrarySystem(selectedLibrarySystem);
-        else {
-            const firstTab = [...document.querySelectorAll('.playlist-system-tab')]
-                .find(tab => tab.id !== 'library-all-systems');
-            if (firstTab) firstTab.click(); else selectAllLibrarySystems();
+const searchPalette = {active:0, matched:[], returnFocus:null, indexKey:'', index:[]};
+function searchScopePlaylists() {
+    const scope = workbenchOverview.scope;
+    return (currentDeviceScan?.playlists || [])
+        .filter(playlist => playlist.valid && (scope === 'all' || !playlist.locations || playlist.locations[scope]));
+}
+async function ensureSearchIndex() {
+    const playlists = searchScopePlaylists();
+    const key = JSON.stringify(playlists.map(playlist =>
+        [playlist.path, playlist.revision || playlist.item_count || playlist.modified_at]));
+    if (searchPalette.indexKey === key) return;
+    searchPalette.indexKey = key;
+    searchPalette.index = [];
+    const thumbnails = getThumbnailsDirectory();
+    const rows = [];
+    await Promise.all(playlists.map(async playlist => {
+        try {
+            const data = await desktopRequest('/api/playlist/items?' + new URLSearchParams({path:playlist.path, system:playlist.system || '', thumbnails}));
+            for (const item of data.items || [])
+                rows.push({kind:'game', index:item.index, label:item.label || item.rom_name || '', rom:item.rom_name || '', system:playlist.system || '', playlist:playlist.path});
+        } catch (error) {}
+    }));
+    if (searchPalette.indexKey !== key) return;
+    searchPalette.index = rows;
+    const input = document.getElementById('search-palette-input');
+    if (document.getElementById('search-palette-dialog')?.open) renderSearchPalette(input?.value || '');
+}
+function searchSystemRows() {
+    return (workbenchOverview.data ? workbenchGroups(workbenchOverview.data, workbenchOverview.scope) : [])
+        .map(group => ({kind:'system', system:group.system, count:group.count}));
+}
+function renderSearchPalette(query) {
+    const list = document.getElementById('search-palette-list');
+    if (!list) return;
+    const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const matchAll = text => terms.every(term => text.includes(term));
+    const matched = [];
+    for (const row of searchSystemRows()) {
+        if (!terms.length || matchAll(`${row.system} ${wbSystemName(row.system)} ${getSystemAbbreviation(row.system)}`.toLowerCase()))
+            matched.push(row);
+    }
+    if (terms.length) {
+        for (const row of searchPalette.index) {
+            if (matched.length >= 12) break;
+            if (matchAll(`${row.label} ${row.rom} ${row.system} ${wbSystemName(row.system)} ${getSystemAbbreviation(row.system)}`.toLowerCase()))
+                matched.push(row);
         }
-    } else if (view === 'completion') {
-        if (document.getElementById('playlist_path').value) previewTask();
-        else if (currentDeviceScan?.playlists?.length) startCompletion();
     }
-}
-function focusContextSearch() { openCommandPalette(); }
-const commandPalette = {active:0, items:[], returnFocus:null, busy:false};
-function paletteCommands() {
-    const commands = [];
-    const add = (zh, en, keywords, icon, run, lock = true) =>
-        commands.push({label: workbenchText(zh, en), search: `${zh} ${en} ${keywords}`.toLowerCase(), icon, run, lock});
-    add('库总览', 'Library overview', 'overview home deck', 'layout-grid', () => navigatePrimary('overview'), false);
-    add('主机列表', 'System list', 'systems platforms library', 'console-gamepad', () => navigatePrimary('systems'), false);
-    add('补全校对', 'Completion review', 'completion repair preview', 'circle-check', () => navigatePrimary('completion'), false);
-    add('游戏文件', 'Game files', 'files finder storage', 'folder', () => openGameFiles());
-    for (const playlist of currentDeviceScan?.playlists || []) {
-        if (!playlist.valid) continue;
-        const system = getPlaylistSystemName(playlist);
-        const name = playlist.name || wbSystemName(system);
-        add(workbenchText(`主机：${name}`, `System: ${name}`), `System: ${name}`, `${system} playlist`, wbSystemIcon(system), () => browseLibrarySystem(system));
-    }
-    add('光盘 CHD 转换', 'CHD conversion', 'chd disc convert', 'disc', () => openStorageOptimization());
-    add('目录整理与 ROM 压缩', 'Organize and compress ROMs', 'rom storage compress organize', 'archive', () => openRomStorage());
-    add('自动扫描', 'Auto scan', 'auto scan detect', 'scan', () => openAutoScan());
-    add('手动添加游戏', 'Add games manually', 'add import games', 'plus', () => openContentScan());
-    add('设置', 'Settings', 'preferences options', 'settings', () => document.getElementById('settings-button')?.click(), false);
-    return commands;
-}
-function renderCommandPalette(query) {
-    const list = document.getElementById('command-palette-list');
-    const needle = query.trim().toLowerCase();
-    const terms = needle.split(/\s+/).filter(Boolean);
-    const matched = commandPalette.items.filter(item => !terms.length || terms.every(term => item.search.includes(term)));
-    matched.sort((a, b) => (a.lock === b.lock ? 0 : a.lock ? 1 : -1) || (a.search.indexOf(needle) - b.search.indexOf(needle)));
-    commandPalette.matched = matched.slice(0, 12);
-    if (commandPalette.active >= commandPalette.matched.length) commandPalette.active = 0;
-    list.replaceChildren(...commandPalette.matched.map((item, index) => {
+    searchPalette.matched = matched.slice(0, 12);
+    if (searchPalette.active >= searchPalette.matched.length) searchPalette.active = 0;
+    list.replaceChildren(...searchPalette.matched.map((entry, index) => {
         const li = document.createElement('li');
         li.className = 'palette-item';
         li.setAttribute('role', 'option');
-        const disabled = item.lock && commandPalette.busy;
-        li.setAttribute('aria-disabled', String(disabled));
-        li.setAttribute('aria-selected', String(index === commandPalette.active));
-        if (index === commandPalette.active) li.classList.add('active');
-        if (disabled) li.classList.add('disabled');
-        const label = wbElement('span', 'palette-item-label', item.label);
+        li.setAttribute('aria-selected', String(index === searchPalette.active));
+        if (index === searchPalette.active) li.classList.add('active');
         const row = wbElement('button', 'palette-item-button');
         row.type = 'button';
         row.tabIndex = -1;
-        row.append(wbIcon(item.icon), label);
-        if (disabled) row.append(wbElement('kbd', '', workbenchText('任务中', 'Busy')));
-        row.onclick = () => runPaletteCommand(index);
-        li.onmousemove = () => { if (commandPalette.active !== index) { commandPalette.active = index; renderCommandPalette(document.getElementById('command-palette-input').value); } };
+        if (entry.kind === 'system') {
+            row.append(wbIcon(wbSystemIcon(entry.system)),
+                wbElement('span', 'palette-item-label', wbSystemName(entry.system)),
+                wbElement('span', 'palette-item-count', formatGameCount(entry.count)));
+        } else {
+            const label = wbElement('span', 'palette-item-label');
+            label.append(wbElement('span', 'palette-item-name', entry.label), wbElement('span', 'palette-item-rom', entry.rom));
+            row.append(wbIcon('disc'), label, wbElement('span', 'palette-item-system', getSystemAbbreviation(entry.system)));
+        }
+        row.onclick = () => runSearchResult(index);
+        li.onmousemove = () => { if (searchPalette.active !== index) { searchPalette.active = index; renderSearchPalette(document.getElementById('search-palette-input').value); } };
         li.append(row);
         return li;
     }));
-    if (!commandPalette.matched.length) {
+    if (!searchPalette.matched.length) {
         const empty = document.createElement('li');
         empty.className = 'palette-empty';
-        empty.textContent = workbenchText('没有匹配的命令', 'No matching commands');
+        empty.textContent = searchScopePlaylists().length
+            ? workbenchText('没有匹配的游戏或主机', 'No matching games or systems')
+            : workbenchText('打开游戏库后可搜索游戏与主机', 'Open a library to search games and systems');
         list.append(empty);
     }
 }
-function runPaletteCommand(index) {
-    const item = commandPalette.matched?.[index];
-    if (!item || (item.lock && commandPalette.busy)) return;
-    document.getElementById('command-palette-dialog').close();
-    item.run();
+function runSearchResult(index) {
+    const entry = searchPalette.matched?.[index];
+    if (!entry) return;
+    openSearchResult(entry);
 }
-function openCommandPalette() {
-    const dialog = document.getElementById('command-palette-dialog');
+async function openSearchResult(entry) {
+    document.getElementById('search-palette-dialog')?.close();
+    if (typeof gameFilesView !== 'undefined' && gameFilesView) closeGameFiles();
+    if (entry.kind === 'system') { browseLibrarySystem(entry.system); return; }
+    const playlistIndex = (currentDeviceScan?.playlists || []).findIndex(playlist => playlist.path === entry.playlist);
+    if (playlistIndex < 0) return;
+    await selectScannedPlaylist(playlistIndex);
+    const key = JSON.stringify(gameLibraryInput());
+    for (let i = 0; i < 40 && !(gameLibrary.data && gameLibrary.key === key); i++)
+        await new Promise(resolve => setTimeout(resolve, 50));
+    if (gameLibrary.data?.items?.some(item => item.index === entry.index)) {
+        inspectGame(entry.index);
+    } else {
+        const search = document.getElementById('game-library-search');
+        if (search) { search.value = entry.label; search.dispatchEvent(new Event('input', {bubbles:true})); }
+    }
+}
+function openSearchPalette() {
+    const dialog = document.getElementById('search-palette-dialog');
     if (!dialog || dialog.open) return;
-    commandPalette.returnFocus = document.activeElement;
-    commandPalette.busy = Boolean(workbench.operation) || Boolean(libraryRead.blocking);
-    commandPalette.items = paletteCommands();
-    commandPalette.active = 0;
+    searchPalette.returnFocus = document.activeElement;
+    searchPalette.active = 0;
     showModal(dialog);
-    const input = document.getElementById('command-palette-input');
+    const input = document.getElementById('search-palette-input');
     input.value = '';
-    renderCommandPalette('');
-    input.oninput = () => { commandPalette.active = 0; renderCommandPalette(input.value); };
+    renderSearchPalette('');
+    ensureSearchIndex();
+    input.oninput = () => { searchPalette.active = 0; renderSearchPalette(input.value); };
     input.onkeydown = event => {
-        const count = commandPalette.matched?.length || 0;
+        const count = searchPalette.matched?.length || 0;
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
             event.preventDefault();
-            if (count) commandPalette.active = (commandPalette.active + (event.key === 'ArrowDown' ? 1 : count - 1)) % count;
-            renderCommandPalette(input.value);
+            if (count) searchPalette.active = (searchPalette.active + (event.key === 'ArrowDown' ? 1 : count - 1)) % count;
+            renderSearchPalette(input.value);
         } else if (event.key === 'Enter') {
             event.preventDefault();
-            runPaletteCommand(commandPalette.active);
+            runSearchResult(searchPalette.active);
         }
     };
-    dialog.onclose = () => commandPalette.returnFocus?.focus?.({preventScroll: true});
+    dialog.onclose = () => searchPalette.returnFocus?.focus?.({preventScroll: true});
     input.focus();
 }
 document.addEventListener('keydown', event => {
@@ -545,21 +558,16 @@ document.addEventListener('keydown', event => {
     if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
     if (key === 'k') {
         event.preventDefault();
-        const palette = document.getElementById('command-palette-dialog');
+        const palette = document.getElementById('search-palette-dialog');
         if (palette?.open) palette.close();
-        else if (!document.querySelector('dialog[open]')) focusContextSearch();
+        else if (!document.querySelector('dialog[open]')) openSearchPalette();
         return;
     }
-    const target = event.target;
-    if (target?.matches('input,textarea,select') || target?.isContentEditable) return;
-    if (document.querySelector('dialog[open]')) return;
-    const view = {'1':'overview','2':'systems','3':'completion','4':'files'}[key];
-    if (view) { event.preventDefault(); navigatePrimary(view); }
 });
 document.addEventListener('DOMContentLoaded',()=>{
     document.querySelectorAll('[data-ui-icon]').forEach(el=>el.replaceWith(wbIcon(el.dataset.uiIcon)));
     const shortcutPrefix = /mac/i.test(navigator.platform || navigator.userAgent) ? '⌘' : 'Ctrl+';
-    const commandKey = document.getElementById('topbar-command-key');
+    const commandKey = document.getElementById('topbar-search-key');
     if (commandKey) commandKey.textContent = `${shortcutPrefix}K`;
 });
 

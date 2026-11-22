@@ -316,16 +316,17 @@ async function main() {
     await screenshot('01-completion-history');
     await click('#desktop-close');
 
-    await click('#topbar-command');
-    await waitFor(() => document.getElementById('command-palette-dialog')?.open, 'command palette opens');
-    assert.equal(await evaluate(() => document.activeElement?.id), 'command-palette-input');
-    await evaluate(() => { const input = document.getElementById('command-palette-input'); input.value = 'CHD'; input.dispatchEvent(new Event('input')); });
-    await waitFor(() => document.querySelector('#command-palette-list .palette-item'), 'CHD command listed');
-    await evaluate(() => document.getElementById('command-palette-input').dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true})));
-    await waitFor(() => document.getElementById('storage-dialog')?.open, 'CHD conversion opened from palette');
-    await screenshot('01-command-palette-chd');
-    await evaluate(() => document.getElementById('storage-dialog').close());
-    await waitFor(() => !document.querySelector('dialog[open]'), 'dialogs closed');
+    await click('#topbar-search');
+    await waitFor(() => document.getElementById('search-palette-dialog')?.open, 'search palette opens');
+    assert.equal(await evaluate(() => document.activeElement?.id), 'search-palette-input');
+    await evaluate(() => { const input = document.getElementById('search-palette-input'); input.value = 'Shadowrun'; input.dispatchEvent(new Event('input')); });
+    await waitFor(() => document.querySelector('#search-palette-list .palette-item'), 'game result listed');
+    await evaluate(() => document.getElementById('search-palette-input').dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true})));
+    await waitFor(() => gameLibrary.activeIndex !== null, 'search result opened game inspector');
+    await screenshot('01-search-palette-game');
+    await evaluate(() => closeGameDetails());
+    await waitFor(() => gameLibrary.activeIndex === null, 'inspector closed');
+    await evaluate(() => selectAllLibrarySystems());
 
     assert.equal(await evaluate(() => document.querySelector('#overview-complete-button').disabled), false);
     assert.equal(await evaluate(() => document.querySelector('#preview-button').disabled), false);
@@ -2146,7 +2147,7 @@ async function main() {
     fs.writeFileSync(rawTrack,Buffer.alloc(2352*100));
     fs.writeFileSync(rawCue,'FILE "Game (Disc 1).bin" BINARY\n TRACK 01 MODE1/2352\n INDEX 01 00:00:00\n');
     const rawBefore=fs.readFileSync(rawTrack),cueBefore=fs.readFileSync(rawCue);
-    await evaluate(()=>navigatePrimary('overview'));
+    await evaluate(()=>selectAllLibrarySystems());
     await click('#overview-chd-entry');
     await evaluate(directory=>{const input=document.querySelector('#storage-workspace');input.value=directory;input.dispatchEvent(new Event('input',{bubbles:true}));},discRoot);
     await click('#storage-analyze');
@@ -2167,7 +2168,7 @@ async function main() {
     }
     assert.deepEqual(fs.readFileSync(discPath),discApplied,'CHD copy conversion does not change playlist');
     assert.deepEqual(fs.readFileSync(rawTrack),rawBefore);assert.deepEqual(fs.readFileSync(rawCue),cueBefore);
-    await click('#storage-close');await evaluate(()=>toggleTheme());await evaluate(()=>navigatePrimary('overview'));
+    await click('#storage-close');await evaluate(()=>toggleTheme());await evaluate(()=>selectAllLibrarySystems());
     await click('#overview-chd-entry');await click('#storage-analyze');
     await waitFor(()=>!storageTask.busy&&!document.querySelector('#storage-analysis').hidden,'dark CHD analysis');
     await screenshot('09-chd-analysis-dark');
@@ -2216,7 +2217,7 @@ async function main() {
     await click('#scan-device-btn');await waitFor(()=>!document.querySelector('#desktop-dialog').open&&document.querySelector('.playlist-system-tab[aria-label="Nintendo - Game Boy Advance"]'),'cartridge library loaded');
     await click('.playlist-system-tab[aria-label="Nintendo - Game Boy Advance"]');
     if(await evaluate(()=>document.body.dataset.theme==='dark'))await evaluate(()=>toggleTheme());
-    await evaluate(()=>navigatePrimary('overview'));
+    await evaluate(()=>selectAllLibrarySystems());
     await click('#overview-rom-entry');
     await click('#rom-storage-fields > label:first-of-type button');
     await waitFor(()=>document.querySelector('#rom-storage-source').value.length>0,'native picker returned source');
@@ -2235,7 +2236,7 @@ async function main() {
     assert.equal(new Set(romHistory[0].results.map(row=>row.output)).size,3);
     assert.equal(romHistory[0].results.every(row=>row.verification==='byte_for_byte'&&fs.existsSync(row.output)),true);
     await screenshot('11-rom-zip-result');await click('#rom-storage-close');
-    await evaluate(()=>toggleTheme());await evaluate(()=>navigatePrimary('overview'));
+    await evaluate(()=>toggleTheme());await evaluate(()=>selectAllLibrarySystems());
     await click('#overview-rom-entry');
     await click('#rom-storage-fields > label:first-of-type button');
     await waitFor(()=>document.querySelector('#rom-storage-source').value.length>0,'source reopened');
@@ -2264,7 +2265,7 @@ async function main() {
     await click('#scan-device-btn');await waitFor(()=>!document.querySelector('#desktop-dialog').open&&document.querySelector('.playlist-system-tab[aria-label="Sega - Saturn"]'),'layout library loaded');
     await click('.playlist-system-tab[aria-label="Sega - Saturn"]');
     if(Number(width)>1100&&await evaluate(()=>document.body.dataset.theme==='dark'))await evaluate(()=>toggleTheme());
-    await evaluate(()=>navigatePrimary('overview'));
+    await evaluate(()=>selectAllLibrarySystems());
     await click('#overview-rom-entry');await evaluate(root=>document.querySelector('#rom-storage-source').value=root,layoutRoms);
     await click('#rom-storage-fields > label:first-of-type button');
     await waitFor(()=>document.querySelector('#rom-storage-target').value.length>0,'layout picker selected');
