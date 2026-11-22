@@ -1920,7 +1920,7 @@ async function main() {
     await send('Input.insertText', {text: 'Shadowrun (Japan)'});
     await click('#workspace-title');
     assert.equal(await evaluate(() => document.querySelector('#preview-table-body .thumb-source-text').textContent), 'Shadowrun (Japan)');
-    assert.equal(await evaluate(() => document.querySelector('#preview-table-body td:last-child').textContent), '本次不处理');
+    assert.equal(await evaluate(() => document.querySelector('#preview-table-body .cover-status').textContent), '本次不处理');
     await screenshot('03-preview-edited');
 
     await click('#browse-games-button');

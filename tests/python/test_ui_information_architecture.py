@@ -130,7 +130,7 @@ def test_primary_labels_are_clear():
     assert "'Wii'" in html
     assert "<colgroup>" in html
     assert "col-current" in html
-    assert "min-width: 800px" in html
+    assert "min-width: 860px" in html
     assert "overflow-x: auto" in html
     assert '<th style="width:' not in html
     assert 'class="cn-name-col" style=' not in html
@@ -154,7 +154,7 @@ def test_primary_labels_are_clear():
     assert "shouldAutoSelectChange" in html
     assert "isActionableChange" in html
     assert "refreshPreviewRowState" in html
-    assert "buildCoverStatusCell" in html
+    assert "buildCoverStatusBadge" in html
     assert "getIncludedChanges() {" in html
     assert "change.enabled !== false && isActionableChange(change)" in html
     assert "change.match_status !== 'ready'" not in html
@@ -265,7 +265,9 @@ def test_dark_theme_active_states_are_restrained():
     assert "body[data-theme=\"dark\"] .filter-btn.active" in html
     assert "body[data-theme=\"dark\"] .playlist-system-tab.active" in html
     assert ".preview-table tr.selected" not in html
-    assert "body[data-theme=\"dark\"] .badge.warning" in html
+    assert ".badge.warning" in html
+    assert "color-mix(in srgb, var(--amber) 45%, transparent)" in html
+    assert "body[data-theme=\"dark\"] .badge.warning" not in html
     assert "inset 5px 0 0 var(--primary), inset 0 0 0 2px #4f86d5" not in html
 
 

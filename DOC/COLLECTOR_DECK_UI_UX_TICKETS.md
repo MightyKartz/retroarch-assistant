@@ -151,8 +151,10 @@
 - `tests/ui_workflow.test.cjs`、`tests/python/test_ui_workflow_behavior.py`、`tests/browser_smoke.cjs`
 
 **验收标准**
-- [ ] 预览筛选、搜索、手动编辑名称并保存本地修正规则（`/api/overrides/save`）、单项更换封面、确认应用及写回后状态刷新全部回归通过。
-- [ ] `tests/python/test_ui_information_architecture.py` 中关于预览表文案与状态标签的断言全部满足。
+- [x] 预览筛选、搜索、手动编辑名称并保存本地修正规则（`/api/overrides/save`）、单项更换封面、确认应用及写回后状态刷新全部回归通过。（冒烟覆盖编辑/保存修正/更换封面/应用/写回全链路）
+- [x] `tests/python/test_ui_information_architecture.py` 中关于预览表文案与状态标签的断言全部满足。（断言按新语义更新：六列表格 860px、`buildCoverStatusBadge`、color-mix 自适应边框）
+
+**实际结果（CD-05）**：预览表重排为六列对照——勾选 → 原始条目（列表标签 + mono ROM 文件名）→ `→` 指向符 → 目标中文名与身份证据（名称/封面源就地编辑、版本选择、采用名称/记住修正入口）→ 44×58 盒封（点击直接打开图片编辑器，保留 `.replace-artwork` 按钮）→ 修复状态胶囊（匹配状态 + 封面状态垂直堆叠）。`row-warning`/`row-danger` 行改 inset 1px 语义描边（琥珀/红按语义色）；`.status-text` 升级为 currentColor color-mix 胶囊；`.cover-status`/`.badge` 硬编码 hex 边框全部 token 化并删除深色覆写分支。727 pytest + node 全绿，冒烟实拍验证。
 
 ---
 
