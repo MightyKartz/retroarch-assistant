@@ -126,6 +126,66 @@ def test_infer_maps_browsed_folder_to_console_and_launch_path(tmp_path, monkeypa
     assert result['system'] == 'Sega - Saturn' and result['android_directory'] == '/storage/CARD/Roms/SS'
 
 
+def test_console_named_folders_are_recognized_with_suggested_cores(tmp_path):
+    root=tmp_path/'RetroArch';root.mkdir()
+    games=tmp_path/'Roms'
+    for folder, names in [('N64',['mario.n64']),('NDS',['kart.nds']),('PCE-CD',['drac.cue']),('PS2',['gt.iso'])]:
+        directory=games/folder;directory.mkdir(parents=True)
+        for name in names:(directory/name).write_bytes(b'x')
+    result=auto.preview(str(root),[str(tmp_path)])
+    public=auto.public_result(result)
+    by_system={row['system']:row for row in public['rows']}
+    assert by_system['Nintendo - Nintendo 64']['added']==1
+    assert by_system['Nintendo - Nintendo 64']['suggested'] and by_system['Nintendo - Nintendo 64']['core']=='Mupen64Plus-Next'
+    assert by_system['Nintendo - Nintendo DS']['core']=='melonDS'
+    assert by_system['NEC - PC Engine CD - TurboGrafx-CD']['core'].startswith('Beetle PCE')
+    unclassified=public['unclassified']
+    assert len(unclassified)==1 and unclassified[0]['kind']=='unsupported' and unclassified[0]['label']=='PlayStation 2'
+
+
+def test_sibling_folder_inherits_android_mount_from_saved_profile(tmp_path, monkeypatch):
+    import content_scan as scan
+    monkeypatch.setenv('RETROARCH_ASSISTANT_HOME', str(tmp_path))
+    root='mtp://handheld/00010001/RetroArch';n64='mtp://handheld/00010001/Roms/N64'
+    scan.profiles_path().write_text(json.dumps({root:[{'system':'Nintendo - Game Boy Advance',
+        'directory':'mtp://handheld/00010001/Roms/GBA','android_directory':'/storage/emulated/0/Roms/GBA',
+        'playlist_name':'Nintendo - Game Boy Advance.lpl','core_id':'mgba','core_path':'core.so','extensions':'gba'}]}),encoding='utf-8')
+    tree={root:[],'mtp://handheld/00010001/':[{'name':'Roms','folder':True}],
+          'mtp://handheld/00010001/Roms':[{'name':'N64','folder':True}],
+          n64:[{'name':'mario.n64','folder':False,'size':4}]}
+    monkeypatch.setattr(scan,'folders',lambda p:tree[p])
+    monkeypatch.setattr(scan,'read',lambda p:None)
+    result=auto.preview(root,['mtp://handheld/00010001/'])
+    plan=next(iter(result['plans'].values()))
+    assert plan['config']['android_directory']=='/storage/emulated/0/Roms/N64'
+    assert plan['added'][0]['path']=='/storage/emulated/0/Roms/N64/mario.n64'
+    assert not result['unclassified']
+    row=auto.public_result(result)['rows'][0]
+    assert row['suggested'] and row['core']=='Mupen64Plus-Next'
+
+
+def test_suggested_systems_stage_core_and_failures_are_reported(tmp_path, monkeypatch):
+    import content_scan as scan
+    import core_catalog
+    root='mtp://handheld/00010001/RetroArch'
+    result={'plans':{'t':{'config':{'root':root,'core_id':'mupen64plus_next','suggested':True}},
+                     'u':{'config':{'root':root,'core_id':'mgba','suggested':False}}}}
+    calls=[]
+    monkeypatch.setattr(core_catalog,'cached',lambda core,abi:False)
+    monkeypatch.setattr(core_catalog,'download',lambda core,abi:calls.append(('download',core,abi)))
+    monkeypatch.setattr(core_catalog,'transfer',lambda core,abi,target:calls.append(('transfer',core,abi,target))or{'message':'ok'})
+    monkeypatch.setattr(scan,'profiles',lambda:{})
+    monkeypatch.setattr(scan,'folders',lambda p:(_ for _ in ()).throw(ValueError('missing')))
+    cores=auto.stage_cores(result,['t','u'],lambda *a:None,None)
+    assert calls==[('download','mupen64plus_next','arm64-v8a'),('transfer','mupen64plus_next','arm64-v8a',root)]
+    assert cores[0]['status']=='staged' and cores[0]['name']=='Mupen64Plus-Next'
+    calls.clear();monkeypatch.setattr(core_catalog,'download',lambda core,abi:(_ for _ in ()).throw(RuntimeError('offline')))
+    cores=auto.stage_cores(result,['t'],lambda *a:None,None)
+    assert cores[0]['status']=='failed' and 'offline' in cores[0]['message']
+    local={'plans':{'t':{'config':{'root':str(tmp_path),'core_id':'mgba','suggested':True}}}}
+    assert auto.stage_cores(local,['t'],lambda *a:None,None)==[]
+
+
 def test_infer_prefers_saved_profile_for_custom_folders(tmp_path, monkeypatch):
     import content_scan as scan
     monkeypatch.setenv('RETROARCH_ASSISTANT_HOME', str(tmp_path))

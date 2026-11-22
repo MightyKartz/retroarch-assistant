@@ -601,11 +601,12 @@ async function autoScanJob(route,payload){
     if(!beginWorkbenchOperation('auto-scan'))throw new Error(uiText('请等待当前任务完成'));autoScanState.busy=true;
     document.getElementById('auto-scan-start').disabled=true;document.getElementById('auto-scan-apply').disabled=true;
     document.querySelectorAll('#auto-scan-roots input, #auto-scan-results input').forEach(input=>input.disabled=true);
+    document.getElementById('auto-scan-dialog').classList.add('scan-running');
     try{
-        const started=await desktopRequest(route,payload);autoScanState.job=started.job_id;document.getElementById('auto-scan-cancel').hidden=false;
+        const started=await desktopRequest(route,payload);autoScanState.job=started.job_id;
         const result=await new Promise((resolve,reject)=>{const events=new EventSource('/api/progress?job_id='+started.job_id);events.onmessage=e=>{const job=JSON.parse(e.data);document.getElementById('auto-scan-status').textContent=currentUILanguage==='en'?`Analyzing… ${job.total?job.progress+' / '+job.total:''}`:job.message||uiText('正在分析…');if(job.status==='completed'){events.close();resolve(job.result);}else if(job.error||['failed','cancelled'].includes(job.status)){events.close();reject(new Error(job.error||uiText('任务已取消')));}};events.onerror=()=>{document.getElementById('auto-scan-status').textContent=uiText('进度连接中断，正在重连；任务不会重复提交。');};});
         return {id:started.job_id,result};
-    }finally{document.getElementById('auto-scan-cancel').hidden=true;autoScanState.busy=false;autoScanState.job=null;document.getElementById('auto-scan-start').disabled=false;document.getElementById('auto-scan-apply').disabled=false;document.querySelectorAll('#auto-scan-roots input, #auto-scan-results input').forEach(input=>input.disabled=false);endWorkbenchOperation();}
+    }finally{document.getElementById('auto-scan-dialog').classList.remove('scan-running');autoScanState.busy=false;autoScanState.job=null;document.getElementById('auto-scan-start').disabled=false;document.getElementById('auto-scan-apply').disabled=false;document.querySelectorAll('#auto-scan-roots input, #auto-scan-results input').forEach(input=>input.disabled=false);endWorkbenchOperation();}
 }
 async function previewAutoScan(){
     const sources=[...document.querySelectorAll('#auto-scan-roots input:checked')].map(input=>input.value);
@@ -613,7 +614,7 @@ async function previewAutoScan(){
     try{
         const {id,result}=await autoScanJob('/api/content/auto-preview',{root:autoScanState.root,sources});autoScanState.previewId=id;autoScanState.plan=result;
         const rows=document.getElementById('auto-scan-results');
-        const fresh=result.rows.filter(row=>row.added>0),stale=result.rows.filter(row=>!row.added);
+        const fresh=result.rows.filter(row=>row.added>0);
         const resultRow=row=>{
             const article=wbElement('label','auto-scan-result');
             const input=document.createElement('input');
@@ -621,23 +622,28 @@ async function previewAutoScan(){
             const details=wbElement('div','');
             details.append(wbElement('strong','',wbSystemName(row.system)),
                 wbElement('small','',workbenchText(`新增 ${row.added} 个游戏`,`${row.added} new games`)));
+            if(row.suggested)details.append(wbElement('small','auto-scan-suggested',workbenchText(`建议核心：${row.core}`,`Suggested core: ${row.core}`)));
             article.append(input,details);
             return article;
         };
         for(const row of fresh)rows.append(resultRow(row));
-        /* Zero-new and unidentified folders collapse into expandable details —
-           the results view answers “what will be imported” at a glance. */
-        if(stale.length){
-            const more=wbElement('details','auto-scan-more');
-            more.append(wbElement('summary','',workbenchText(`另有 ${stale.length} 个列表没有新增游戏`,`${stale.length} more playlists with no new games`)));
-            for(const row of stale)more.append(resultRow(row));
-            rows.append(more);
-        }
+        /* Playlists with no additions are unchanged and carry no decision —
+           they simply do not appear. Unidentified folders stay behind one
+           expandable line, worded so a new user understands what it means. */
         if(result.unclassified.length){
             const more=wbElement('details','auto-scan-more');
             more.append(wbElement('summary','',workbenchText(`${result.unclassified.length} 个目录无法识别主机`,`${result.unclassified.length} folders could not be identified`)));
-            for(const row of result.unclassified){const article=wbElement('div','auto-scan-result');const details=wbElement('div','');details.append(wbElement('strong','',row.directory.split(/[\\/]/).filter(Boolean).pop()||row.directory),wbElement('small','',row.directory),wbElement('small','',uiText(row.reason)));article.append(details);more.append(article);}
-            more.append(wbElement('p','auto-scan-more-note',workbenchText('可关闭对话框后用「手动指定目录」添加。','Close the dialog and use “Choose folder manually” to add them.')));
+            for(const row of result.unclassified){
+                const article=wbElement('div','auto-scan-result');const details=wbElement('div','');
+                const leaf=row.directory.split(/[\\/]/).filter(Boolean).pop()||row.directory;
+                const reason=row.kind==='unsupported'
+                    ?workbenchText(`${row.label||leaf} 没有可用的 Android RetroArch 核心，建议使用专用模拟器`,`${row.label||leaf} has no Android RetroArch core — a dedicated emulator app is needed`)
+                    :row.kind==='android_path'
+                    ?workbenchText('系统已识别，但无法确定掌机中的实际路径；可关闭对话框后用「手动指定目录」添加一次','System recognized, but the on-device path could not be resolved — add it once via “Choose folder manually”')
+                    :workbenchText('目录名称未识别，可关闭对话框后用「手动指定目录」添加','Folder name not recognized — add it via “Choose folder manually”');
+                details.append(wbElement('strong','',leaf),wbElement('small','',reason));
+                article.append(details);more.append(article);
+            }
             rows.append(more);
         }
         const count=fresh.reduce((n,r)=>n+r.added,0);document.getElementById('auto-scan-status').textContent=workbenchText(`扫描完成：新增 ${count} 个游戏`+(result.unclassified.length?`；${result.unclassified.length} 个目录无法识别主机`:''),`Scan complete: ${count} new games`+(result.unclassified.length?`; ${result.unclassified.length} folders could not be identified`:''));
@@ -655,7 +661,12 @@ async function applyAutoScan(){
     }
     const complete=document.getElementById('auto-scan-complete').checked;
     try{const {result}=await autoScanJob('/api/content/auto-apply',{preview_job_id:autoScanState.previewId,targets});autoScanState.previewId=null;document.getElementById('auto-scan-apply').hidden=true;document.getElementById('auto-scan-start').hidden=false;document.getElementById('auto-scan-manual').hidden=false;
-        document.getElementById('auto-scan-status').textContent=workbenchText(`已导入 ${result.added} 个游戏。原始游戏文件保持不变。`,`Imported ${result.added} games. Original game files are unchanged.`);
+        let status=workbenchText(`已导入 ${result.added} 个游戏。原始游戏文件保持不变。`,`Imported ${result.added} games. Original game files are unchanged.`);
+        const cores=result.cores||[];
+        if(cores.some(c=>c.status==='staged'||c.status==='present'))status+=workbenchText('推荐核心已放到掌机 Download/RetroArchAssistant-cores，在 RetroArch「安装或恢复核心」中完成安装即可。','Suggested cores are in Download/RetroArchAssistant-cores on the device — finish installing via RetroArch “Install or Restore Core”.');
+        const failed=cores.filter(c=>c.status==='failed');
+        if(failed.length)status+=workbenchText(`「${failed.map(c=>c.name).join('、')}」核心未能自动下载，可稍后在「手动指定目录」中下载。`,`The ${failed.map(c=>c.name).join(', ')} core(s) could not be downloaded — retry later via “Choose folder manually”.`);
+        document.getElementById('auto-scan-status').textContent=status;
         await refreshLibraryPlaylists(result.playlists.map(playlist => playlist.playlist_path));
         if(complete){closeAutoScan();await runAllSystemsCompletion();}
     }catch(error){autoScanState.previewId=null;document.getElementById('auto-scan-apply').hidden=true;document.getElementById('auto-scan-start').hidden=false;document.getElementById('auto-scan-manual').hidden=false;document.getElementById('auto-scan-status').textContent=error.message+workbenchText('；已完成的导入会保留，请重新扫描核对。','; completed imports are kept. Scan again to review.');}

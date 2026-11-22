@@ -34,16 +34,46 @@ SYSTEMS = {
     'Sega - Saturn': ('mednafen_saturn', 'Beetle Saturn（需验证掌机性能）', 'cue chd m3u ccd toc'),
     'FBNeo - Arcade Games': ('fbneo', 'FinalBurn Neo（需匹配 ROM 集）', 'zip 7z'),
     'MAME': ('mame2003_plus', 'MAME 2003-Plus（仅适用于匹配的 ROM 集）', 'zip 7z'),
+    'Nintendo - Nintendo 64': ('mupen64plus_next', 'Mupen64Plus-Next', 'n64 z64 v64 zip 7z'),
+    'Nintendo - Nintendo DS': ('melonds', 'melonDS', 'nds zip 7z'),
+    'Nintendo - GameCube': ('dolphin', 'Dolphin（需较强掌机性能）', 'gcm iso gcz ciso rvz'),
+    'Nintendo - Wii': ('dolphin', 'Dolphin（需较强掌机性能）', 'iso gcz rvz wbfs'),
+    'Nintendo - Virtual Boy': ('mednafen_vb', 'Beetle VB', 'vb vboy zip 7z'),
+    'NEC - PC Engine - TurboGrafx 16': ('mednafen_pce_fast', 'Beetle PCE Fast', 'pce zip 7z'),
+    'NEC - PC Engine CD - TurboGrafx-CD': ('mednafen_pce', 'Beetle PCE（需验证掌机性能）', 'cue chd ccd toc m3u'),
+    'NEC - PC-FX': ('mednafen_pcfx', 'Beetle PC-FX（需验证掌机性能）', 'cue chd ccd toc m3u'),
+    'Sega - Dreamcast': ('flycast', 'Flycast（需较强掌机性能）', 'cdi gdi chd cue m3u'),
+    'Sega - Mega-CD - Sega CD': ('genesis_plus_gx', 'Genesis Plus GX', 'cue chd iso ccd m3u'),
+    'Sega - 32X': ('picodrive', 'PicoDrive', '32x zip 7z'),
+    'Sega - Game Gear': ('genesis_plus_gx', 'Genesis Plus GX', 'gg zip 7z'),
+    'Sega - Master System - Mark III': ('genesis_plus_gx', 'Genesis Plus GX', 'sms zip 7z'),
+    'Sony - PlayStation Portable': ('ppsspp', 'PPSSPP（需较强掌机性能）', 'iso cso pbp chd'),
+    'SNK - Neo Geo Pocket': ('mednafen_ngp', 'Beetle NeoPop', 'ngp zip 7z'),
+    'SNK - Neo Geo Pocket - Color': ('mednafen_ngp', 'Beetle NeoPop', 'ngp ngc ngpc zip 7z'),
+    'SNK - Neo Geo CD': ('neocd', 'NeoCD', 'cue chd ccd m3u'),
+    'Bandai - WonderSwan': ('mednafen_wswan', 'Beetle WonderSwan', 'ws zip 7z'),
+    'Bandai - WonderSwan - Color': ('mednafen_wswan', 'Beetle WonderSwan', 'ws wsc zip 7z'),
+    'Atari - Lynx': ('handy', 'Handy', 'lnx zip 7z'),
+    'Atari - 7800': ('prosystem', 'ProSystem', 'a78 zip 7z'),
+    'Atari - 2600': ('stella2014', 'Stella 2014', 'a26 bin zip 7z'),
 }
 CORE_NAMES = {value[0]: value[1] for value in SYSTEMS.values()}
 CORE_NAMES.update({'mesen': 'Mesen', 'fceumm': 'FCEUmm', 'sameboy': 'SameBoy',
                    'gpsp': 'gpSP', 'swanstation': 'SwanStation', 'yabause': 'Yabause',
-                   'mamearcade': 'MAME（当前版，需匹配 ROM 集）', 'mame2010': 'MAME 2010'})
+                   'mamearcade': 'MAME（当前版，需匹配 ROM 集）', 'mame2010': 'MAME 2010',
+                   'parallel_n64': 'ParaLLEl N64', 'desmume': 'DeSmuME',
+                   'mednafen_supergrafx': 'Beetle SuperGrafx', 'race': 'RACE',
+                   'smsplus': 'SMS Plus GX', 'stella': 'Stella', 'yabasanshiro': 'YabaSanshiro'})
 ALTERNATIVES = {
     'nestopia': ['nestopia', 'mesen', 'fceumm'], 'gambatte': ['gambatte', 'sameboy'],
     'mgba': ['mgba', 'gpsp'], 'pcsx_rearmed': ['pcsx_rearmed', 'swanstation'],
-    'mednafen_saturn': ['mednafen_saturn', 'yabause'],
+    'mednafen_saturn': ['mednafen_saturn', 'yabause', 'yabasanshiro'],
     'mame2003_plus': ['mame2003_plus', 'mame2010', 'mamearcade'],
+    'mupen64plus_next': ['mupen64plus_next', 'parallel_n64'],
+    'melonds': ['melonds', 'desmume'],
+    'mednafen_pce_fast': ['mednafen_pce_fast', 'mednafen_pce', 'mednafen_supergrafx'],
+    'mednafen_ngp': ['mednafen_ngp', 'race'],
+    'stella2014': ['stella2014', 'stella'],
 }
 
 

@@ -9,11 +9,42 @@ ALIASES = {
     'nes': 'Nintendo - Nintendo Entertainment System', 'fc': 'Nintendo - Nintendo Entertainment System',
     'snes': 'Nintendo - Super Nintendo Entertainment System', 'sfc': 'Nintendo - Super Nintendo Entertainment System',
     'gb': 'Nintendo - Game Boy', 'gbc': 'Nintendo - Game Boy Color', 'gba': 'Nintendo - Game Boy Advance',
-    'md': 'Sega - Mega Drive - Genesis', 'genesis': 'Sega - Mega Drive - Genesis',
+    'md': 'Sega - Mega Drive - Genesis', 'genesis': 'Sega - Mega Drive - Genesis', 'megadrive': 'Sega - Mega Drive - Genesis',
     'ss': 'Sega - Saturn', 'saturn': 'Sega - Saturn', 'ps': 'Sony - PlayStation', 'ps1': 'Sony - PlayStation', 'psx': 'Sony - PlayStation',
     'fbneo': 'FBNeo - Arcade Games', 'mame': 'MAME',
+    'n64': 'Nintendo - Nintendo 64', 'nintendo64': 'Nintendo - Nintendo 64',
+    'nds': 'Nintendo - Nintendo DS', 'ds': 'Nintendo - Nintendo DS',
+    'gc': 'Nintendo - GameCube', 'ngc': 'Nintendo - GameCube', 'gamecube': 'Nintendo - GameCube',
+    'wii': 'Nintendo - Wii',
+    'vb': 'Nintendo - Virtual Boy', 'virtualboy': 'Nintendo - Virtual Boy',
+    'pce': 'NEC - PC Engine - TurboGrafx 16', 'pcengine': 'NEC - PC Engine - TurboGrafx 16', 'tg16': 'NEC - PC Engine - TurboGrafx 16',
+    'pce-cd': 'NEC - PC Engine CD - TurboGrafx-CD', 'pcecd': 'NEC - PC Engine CD - TurboGrafx-CD',
+    'tgcd': 'NEC - PC Engine CD - TurboGrafx-CD', 'tg-cd': 'NEC - PC Engine CD - TurboGrafx-CD',
+    'pcfx': 'NEC - PC-FX',
+    'dc': 'Sega - Dreamcast', 'dreamcast': 'Sega - Dreamcast',
+    'segacd': 'Sega - Mega-CD - Sega CD', 'megacd': 'Sega - Mega-CD - Sega CD', 'mega-cd': 'Sega - Mega-CD - Sega CD',
+    'sega-cd': 'Sega - Mega-CD - Sega CD', 'scd': 'Sega - Mega-CD - Sega CD',
+    '32x': 'Sega - 32X', 'sega32x': 'Sega - 32X',
+    'gg': 'Sega - Game Gear', 'gamegear': 'Sega - Game Gear',
+    'sms': 'Sega - Master System - Mark III', 'mastersystem': 'Sega - Master System - Mark III',
+    'psp': 'Sony - PlayStation Portable',
+    'ngp': 'SNK - Neo Geo Pocket', 'ngpc': 'SNK - Neo Geo Pocket - Color', 'neogeopocket': 'SNK - Neo Geo Pocket - Color',
+    'neogeocd': 'SNK - Neo Geo CD', 'ngcd': 'SNK - Neo Geo CD',
+    'ws': 'Bandai - WonderSwan', 'wsc': 'Bandai - WonderSwan - Color', 'wswan': 'Bandai - WonderSwan - Color', 'wonderswan': 'Bandai - WonderSwan - Color',
+    'lynx': 'Atari - Lynx', 'atarilynx': 'Atari - Lynx',
+    'a7800': 'Atari - 7800', '7800': 'Atari - 7800', 'atari7800': 'Atari - 7800',
+    'a2600': 'Atari - 2600', '2600': 'Atari - 2600', 'atari2600': 'Atari - 2600', 'vcs': 'Atari - 2600',
+    'fba': 'FBNeo - Arcade Games', 'fbalpha': 'FBNeo - Arcade Games', 'neogeo': 'FBNeo - Arcade Games',
+    'arcade': 'FBNeo - Arcade Games', 'cps1': 'FBNeo - Arcade Games', 'cps2': 'FBNeo - Arcade Games', 'cps3': 'FBNeo - Arcade Games',
 }
 CONTAINERS = {'roms', 'rom', 'games', 'game', 'emulation'}
+# Console folders we can name but no Android RetroArch core can play — tell the
+# user what the folder is instead of an opaque "unidentified" verdict.
+UNSUPPORTED = {
+    'ps2': 'PlayStation 2', 'ps3': 'PlayStation 3', 'vita': 'PlayStation Vita',
+    '3ds': 'Nintendo 3DS', 'switch': 'Nintendo Switch', 'wiiu': 'Wii U', 'wii u': 'Wii U',
+    'xbox': 'Xbox', 'xbox360': 'Xbox 360',
+}
 
 
 def validate(payload):
@@ -48,6 +79,11 @@ def preview(root, sources, progress=lambda *args: None, cancel_check=None):
     all_paths = [item.get('path', '') for doc in documents.values() for item in doc.get('items', [])]
     plans, unclassified, visited = {}, [], set()
     profiles = scan.profiles().get(root, [])
+    discovered, deferred = [], []
+    # Mount prefixes learned from profiles and, during preparation, from
+    # directories whose Android path is already proven by playlist items. A
+    # sibling folder on the same storage then resolves to mount + its parts.
+    learned = dict(scan.storage_mounts(root))
     def walk(directory, depth=0):
         checkpoint(cancel_check)
         if directory in visited:
@@ -63,12 +99,18 @@ def preview(root, sources, progress=lambda *args: None, cancel_check=None):
                 continue
             system = ALIASES.get(name) or next((s for s in scan.SYSTEMS if s.casefold() == name), None)
             if system:
-                prepare(path, system)
+                discovered.append((path, system))
             elif name in CONTAINERS and depth < 3:
                 walk(path, depth + 1)
             elif depth:
-                unclassified.append({'directory': path, 'reason': '目录名称未识别，可使用手动添加指定主机'})
-    def prepare(directory, system):
+                label = UNSUPPORTED.get(name)
+                if label:
+                    unclassified.append({'directory': path, 'kind': 'unsupported', 'label': label,
+                                         'reason': label + ' 暂无 Android RetroArch 核心，建议使用专用模拟器'})
+                else:
+                    unclassified.append({'directory': path, 'kind': 'unknown',
+                                         'reason': '目录名称未识别，可使用手动添加指定主机'})
+    def prepare(directory, system, deferred_ok=True):
         checkpoint(cancel_check)
         profile = next((p for p in profiles if p['directory'] == directory and p['system'] == system), None)
         if profile:
@@ -84,15 +126,31 @@ def preview(root, sources, progress=lambda *args: None, cancel_check=None):
         core = scan.SYSTEMS[system][0]
         android = ''
         if mtp.is_mtp(directory):
-            suffix = '/' + '/'.join(mtp.parse(directory)[2]) + '/'
-            candidates = {p.split(suffix, 1)[0] + suffix[:-1] for p in all_paths if p.startswith(('/storage/', '/sdcard/')) and p.count(suffix) == 1}
+            storage, parts = mtp.parse(directory)[1:]
+            suffix = '/' + '/'.join(parts)
+            candidates = {p.split(suffix + '/', 1)[0] + suffix for p in all_paths
+                          if p.startswith(('/storage/', '/sdcard/')) and p.count(suffix + '/') == 1}
             android = profile['android_directory'] if profile else next(iter(candidates)) if len(candidates) == 1 else ''
-            if not android:
-                unclassified.append({'directory': directory, 'reason': '需要确认掌机实际启动路径；请通过手动添加设置一次'})
-                return
+            if android and android.endswith(suffix):
+                learned.setdefault(storage, android[:-len(suffix)])
+            elif not android:
+                mount = learned.get(storage)
+                if mount:
+                    android = mount + suffix
+                elif deferred_ok:
+                    deferred.append((directory, system))
+                    return
+                else:
+                    unclassified.append({'directory': directory, 'kind': 'android_path',
+                                         'reason': '需要确认掌机实际启动路径；请通过手动添加设置一次'})
+                    return
         config = dict(profile) if profile else dict(root=root, directory=directory, system=system, core_id=core,
             core_path=old.get('default_core_path') or 'DETECT', extensions=scan.SYSTEMS[system][2], recursive=True,
-            dat_path='', dat_filter=False, android_directory=android, abi='', playlist_name=filename)
+            dat_path='', dat_filter=False, android_directory=android, abi=abi, playlist_name=filename)
+        # Suggested = fresh console folder with neither a saved profile nor an
+        # existing playlist — the flag must be recomputed each scan, never
+        # persisted via the profile saved by scan.apply.
+        config['suggested'] = profile is None and not old
         plan = scan.preview(config, progress, cancel_check)
         for field in ('default_core_path', 'default_core_name'):
             plan['document'][field] = old.get(field) or 'DETECT'
@@ -110,9 +168,16 @@ def preview(root, sources, progress=lambda *args: None, cancel_check=None):
     for source in sources:
         name = (mtp.parse(source)[2][-1] if mtp.is_mtp(source) and mtp.parse(source)[2] else Path(source).name).casefold()
         if name in ALIASES:
-            prepare(source, ALIASES[name])
+            discovered.append((source, ALIASES[name]))
         else:
             walk(source)
+    # Mounts proven while preparing early directories unblock their siblings,
+    # so deferred directories are prepared once every mount is known.
+    abi = next((p.get('abi') for p in profiles if p.get('abi')), 'arm64-v8a')
+    for directory, system in discovered:
+        prepare(directory, system)
+    for directory, system in deferred:
+        prepare(directory, system, deferred_ok=False)
     return {'plans': plans, 'unclassified': unclassified}
 
 
@@ -145,7 +210,9 @@ def infer(root, directory):
 
 def public_result(result):
     return {'rows': [{'system': plan['config']['system'], 'added': len(plan['added']),
-                      'retained': plan['retained'], 'skipped': plan['skipped'], 'target': target}
+                      'retained': plan['retained'], 'skipped': plan['skipped'], 'target': target,
+                      'suggested': bool(plan['config'].get('suggested')),
+                      'core': scan.CORE_NAMES.get(plan['config']['core_id'], plan['config']['core_id'])}
                      for target, plan in result['plans'].items()], 'unclassified': result['unclassified']}
 
 
@@ -157,4 +224,53 @@ def apply(result, targets, progress=lambda *args: None, cancel_check=None):
         if plan['can_apply']:
             progress(index, len(targets), '导入：' + plan['config']['playlist_name'])
             completed.append(scan.apply(plan))
-    return {'playlists': completed, 'added': sum(p['added'] for p in completed)}
+    outcome = {'playlists': completed, 'added': sum(p['added'] for p in completed)}
+    cores = stage_cores(result, targets, progress, cancel_check)
+    if cores:
+        outcome['cores'] = cores
+    return outcome
+
+
+def stage_cores(result, targets, progress, cancel_check):
+    """Freshly suggested systems get their recommended core staged on the
+    handheld (Download/RetroArchAssistant-cores) so RetroArch's installer can
+    pick it up. Staging is best-effort — a download failure never fails the
+    import. Existing systems keep their own configured cores."""
+    roots = {result['plans'][target]['config']['root'] for target in targets}
+    root = next(iter(roots), '')
+    if not mtp.is_mtp(root):
+        return []
+    needed = []
+    for target in targets:
+        config = result['plans'][target]['config']
+        if config.get('suggested') and config['core_id'] not in needed:
+            needed.append(config['core_id'])
+    if not needed:
+        return []
+    import core_catalog
+    abi = next((p.get('abi') for p in scan.profiles().get(root, []) if p.get('abi')), 'arm64-v8a')
+    serial, storage, _ = mtp.parse(root)
+    try:
+        staged_dir = mtp.uri(serial, storage, 'Download/RetroArchAssistant-cores')
+        present = {entry['name'] for entry in scan.folders(staged_dir)}
+    except Exception:
+        present = set()
+    cores = []
+    for core in needed:
+        checkpoint(cancel_check)
+        name = scan.CORE_NAMES.get(core, core).split('（')[0]
+        filename = core + '_libretro_android.so'
+        if filename in present:
+            cores.append({'core_id': core, 'name': name, 'status': 'present',
+                          'message': '核心文件已在掌机，RetroArch 中可直接安装'})
+            continue
+        progress(0, 0, '传输推荐核心：' + name)
+        try:
+            if not core_catalog.cached(core, abi):
+                core_catalog.download(core, abi)
+            outcome = core_catalog.transfer(core, abi, root)
+            present.add(filename)
+            cores.append({'core_id': core, 'name': name, 'status': 'staged', 'message': outcome['message']})
+        except Exception as error:
+            cores.append({'core_id': core, 'name': name, 'status': 'failed', 'message': str(error)})
+    return cores

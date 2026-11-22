@@ -51,6 +51,13 @@ def info(core):
     return {'source': url, 'extensions': found[1].split('|')}
 
 
+def cached(core, abi):
+    """A cached manifest means the official core was downloaded before;
+    transfer re-verifies its checksum, so presence alone is enough to skip
+    another download."""
+    return (app_paths.cache_dir() / 'official-cores' / abi / core / 'manifest.json').is_file()
+
+
 def download(core, abi):
     validate(core, abi)
     filename = core + '_libretro_android.so'
