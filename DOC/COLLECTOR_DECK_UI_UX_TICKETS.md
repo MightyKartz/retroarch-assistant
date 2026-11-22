@@ -126,9 +126,11 @@
 - `tests/browser_smoke.cjs`（更新桌面视口打开详情后返回/切换条目的可见性断言）
 
 **验收标准**
-- [ ] `1440×900` 下点击游戏 A 打开右侧抽屉，滚动左侧网格再点击游戏 B，抽屉内容与顶部主机氛围光平滑切换至游戏 B，左侧滚动条不归零；按关闭按钮 `#inspector-close` 后焦点准确回到当前游戏卡片。
-- [ ] `780×900` 紧凑窗口下自动采用全宽详情模式，关闭后恢复原滚动高度。
-- [ ] 勾选多款游戏时，`.game-selection-toolbar` 浮动选择栏在封面视图与列表视图间完全同步。
+- [x] `1440×900` 下点击游戏 A 打开右侧抽屉，滚动左侧网格再点击游戏 B，抽屉内容与顶部主机氛围光平滑切换至游戏 B，左侧滚动条不归零；按关闭按钮 `#inspector-close` 后焦点准确回到当前游戏卡片。（≥1100px 双栏抽屉，`compactGameDetails()` 守卫滚动归零仅作用于紧凑模式；冒烟断言 `.game-library-main` 保持可见且 `.inspected` 唯一标记）
+- [x] `780×900` 紧凑窗口下自动采用全宽详情模式，关闭后恢复原滚动高度。（`@media (max-width:1099px)` 保留原详情页规则与 `‹ 返回游戏列表` 返回链接，滚动恢复断言沿用）
+- [x] 勾选多款游戏时，`.game-selection-toolbar` 浮动选择栏在封面视图与列表视图间完全同步。（共用 `gameLibrary.selection` 未改动，冒烟覆盖）
+
+**实际结果（CD-04）**：`.game-details-page` 全部规则按 1100px 断点分域——宽屏 `minmax(0,1fr) 348px` 双栏 + sticky 独立滚动抽屉（bevel+浮起阴影），紧凑屏保留全宽详情与滚动恢复；封面卡片叠加 `game-card-ext` 磨砂 mono 扩展名标签（`aria-hidden`，白名单制）；检视器按 GAME_DETAILS_UX_REFINEMENT 落地：「更多操作」上移标题行右端（向下展开）、封面上右角 `inspector-art-action` 与 `wbCoverFrameRatio` 框、当前/建议核心合并为「运行核心（推荐）」条件行、「大小/关联文件总大小」合并为「游戏占用」（复合取 `total_size`）+ 折叠「文件明细」、等宽启动路径盒内嵌 `#inspector-copy-path` 与 `#inspector-locate-file`（`inspector-footer`/`action-menu-up` 死代码同步移除）；docked 图片编辑器 sticky 偏移按抽屉 16px padding 校准。727 pytest + node 全绿，冒烟实拍两视口验证。
 
 ---
 

@@ -446,7 +446,13 @@ async function main() {
         return Math.abs(card.width / card.height - 2/3)<0.01;
     }));
     assert.equal(await evaluate(()=>document.querySelectorAll('#game-library-grid .game-cover-card').length),1);
-    assert.equal(await evaluate(()=>document.querySelector('#game-library-grid .game-card-art').textContent),'缺封面');
+    assert.equal(await evaluate(()=>{
+        const art = document.querySelector('#game-library-grid .game-card-art').cloneNode(true);
+        art.querySelector('.game-card-ext')?.remove();
+        return art.textContent;
+    }),'缺封面');
+    assert.equal(await evaluate(()=>document.querySelector('#game-library-grid .game-card-ext').textContent),'SFC');
+    assert.equal(await evaluate(()=>document.querySelector('#game-library-grid .game-card-ext').getAttribute('aria-hidden')),'true');
     assert.equal(await evaluate(()=>document.querySelector('#workspace-title .workspace-count').textContent),'1 个游戏');
     assert.equal(await evaluate(() => document.querySelector('.completion-entry').hidden), true);
     assert.equal(await evaluate(() => document.querySelector('#game-selection-toolbar').hidden), false);
@@ -490,9 +496,10 @@ async function main() {
 
     await click('#game-library-grid .game-card-open');
     await waitFor(()=>gameInspector.details,'inspector metadata loaded');
-    assert.equal(await evaluate(visible,'.game-library-main'),false);
+    assert.equal(await evaluate(visible,'.game-library-main'),true);
+    assert.equal(await evaluate(()=>document.querySelectorAll('#game-library-grid .game-cover-card.inspected').length),1);
     const detailFields = await evaluate(()=>Array.from(document.querySelectorAll('.inspector-info > dl dt'),node=>node.textContent));
-    for (const label of ['文件名称','英文名称','中文名称','主机平台','当前核心','建议核心','大小']) assert.ok(detailFields.includes(label), label);
+    for (const label of ['文件名称','英文名称','中文名称','主机平台','当前核心','建议核心','游戏占用','启动路径']) assert.ok(detailFields.includes(label), label);
     assert.equal(await evaluate(visible,'#game-inspector'),true);
     assert.equal(await evaluate(()=>document.querySelectorAll('dialog[open]').length),0);
     assert.equal(await evaluate(()=>Boolean(document.querySelector('#inspector-more'))&&!document.querySelector('#inspector-more').open),true);

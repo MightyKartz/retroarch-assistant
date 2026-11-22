@@ -377,7 +377,7 @@ def test_system_page_uses_minimal_concept():
     assert 'inspector-actions-menu' in html
     assert 'inspector-artwork-folder' in html
     assert 'inspector-copy-path' in html
-    assert 'inspector-footer' in html
+    assert 'inspector-launch-path' in html
     assert '在游戏文件中查看' in html
     assert 'preview_job_id:preview.id' in html
     assert 'sr-only' in html
