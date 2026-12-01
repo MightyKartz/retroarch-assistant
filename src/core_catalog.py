@@ -46,7 +46,17 @@ def info(core):
     if core not in scan.CORE_NAMES:
         raise ValueError('不支持的核心')
     url = 'https://raw.githubusercontent.com/libretro/libretro-core-info/master/' + core + '_libretro.info'
-    raw = official_get(url)
+    # Metadata GET is safe to retry once; core binary downloads keep their existing policy.
+    for attempt in range(2):
+        try:
+            raw = official_get(url)
+            break
+        except (requests.ConnectionError, requests.Timeout):
+            if attempt:
+                raise
+        except requests.HTTPError as error:
+            if attempt or error.response is None or error.response.status_code not in {429, 500, 502, 503, 504}:
+                raise
     text = raw.decode('utf-8-sig')
     found = re.search(r'^supported_extensions\s*=\s*"([^"\n]*)"', text, re.M)
     if not found:

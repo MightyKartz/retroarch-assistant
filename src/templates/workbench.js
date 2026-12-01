@@ -20,7 +20,8 @@ function renderLibraryRead() {
     document.getElementById('library-read-title').textContent = title;
     document.getElementById('library-read-message').textContent = message;
     document.getElementById('library-read-spinner').hidden = failed;
-    document.getElementById('library-read-actions').hidden = !failed;
+    document.getElementById('library-read-actions').hidden = false;
+    document.getElementById('library-read-retry').hidden = !failed;
     document.getElementById('library-read-note').textContent = workbenchText(failed ? '检查掌机连接后重试，或选择其他游戏库。' : '首次读取掌机可能需要一些时间，请保持连接。', failed ? 'Check the connection and retry, or choose another library.' : 'The first read may take a moment. Keep your device connected.');
     for (const [id,zh,en,icon] of [['library-read-retry','重新读取','Retry','refresh'],['library-read-switch','切换设备','Switch device','device-gamepad']]) wbIconButton(document.getElementById(id), icon, workbenchText(zh,en));
     document.getElementById('library-read-banner-retry').textContent = workbenchText('重试','Retry');

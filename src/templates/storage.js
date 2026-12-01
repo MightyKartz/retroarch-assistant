@@ -84,8 +84,13 @@ async function analyzeStorage(){
             const line=document.createElement('p');line.textContent=text;detail.appendChild(line);
         }
         const rows=storageField('rows');rows.replaceChildren();
+        const skipped = result.rows.filter(row => !['cue', 'chd', 'm3u'].includes(row.format));
+        const other = document.createElement('details');
+        const skippedTitle = document.createElement('summary');
+        skippedTitle.textContent = workbenchText(`其他格式（${skipped.length} 项，不转换）`, `Other formats (${skipped.length}, not converted)`);
+        other.append(skippedTitle);
         for(const row of result.rows){
-            const article=document.createElement('article');article.className='storage-row';rows.appendChild(article);
+            const article=document.createElement('article');article.className='storage-row';(skipped.includes(row) ? other : rows).appendChild(article);
             const label=document.createElement('label'),check=document.createElement('input');check.type='checkbox';check.checked=row.eligible;check.disabled=!row.eligible;
             if(row.eligible)storageTask.selected.add(row.id);
             check.onchange=()=>{if(check.checked)storageTask.selected.add(row.id);else storageTask.selected.delete(row.id);updateStorageSelection();};
@@ -93,9 +98,10 @@ async function analyzeStorage(){
             for(const text of [row.format.toUpperCase()+(row.eligible?' → CHD':' · 不转换')+' · '+storageBytes(row.source_bytes??row.size),...(row.eligible?['输出文件：'+row.output_name]:[]),...row.issues,...row.shared_sources.map(path=>'多个光盘共享源文件，按唯一文件统计且不清理：'+path),
                 ...row.core.map(core=>(core.declares_chd?'官方声明支持 CHD':'CHD 支持未知')+' · '+core.path+'；安装版本和运行未验证'),
                 '直接列表引用 '+row.references.length+' 项；原文件与引用始终保留']){
-                const line=document.createElement('p');line.textContent=text;article.appendChild(line);
+                const line=document.createElement('p');line.textContent=text.replace('文件未就绪：unmapped', workbenchText('未配置设备路径映射，请在游戏详情中配置路径映射后重新分析。', 'Device path mapping is missing. Configure it in game details, then analyze again.'));article.appendChild(line);
             }
         }
+        if (skipped.length) rows.append(other);
         updateStorageSelection();
     }catch(error){storageField('status').textContent=error.message;}
 }

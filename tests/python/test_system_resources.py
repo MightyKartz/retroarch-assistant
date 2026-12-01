@@ -56,3 +56,16 @@ def test_mtp_summary_counts_only_games(monkeypatch):
     result = mtp.scan(root)
     assert result['playlists'][0]['item_count'] == 1
     assert result['totals']['items'] == 1
+
+
+def test_appledouble_is_excluded_without_changing_playlist_indices(tmp_path):
+    playlist = tmp_path / 'DOS.lpl'
+    playlist.write_text(json.dumps({'items': [
+        {'path': '/Roms/DOS/._Game.zip', 'label': '._Game'},
+        {'path': '/Roms/DOS/Game.zip', 'label': 'Game'}]}))
+    before = playlist.read_bytes()
+    assert [row['index'] for row in read_playlist(str(playlist), 'DOS')['items']] == [1]
+    assert _read_playlist_summary(playlist)['item_count'] == 1
+    assert playlist.read_bytes() == before
+    assert is_system_resource({'path': 'mtp://device/00010001/%2E_Game.zip'}, 'DOS')
+    assert not is_system_resource({'path': '/roms/Game.zip'}, 'DOS')

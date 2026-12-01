@@ -2,6 +2,7 @@
 import content_scan as scan
 import core_catalog
 import automatic_scan
+import requests
 from api_common import reply, background
 
 
@@ -81,7 +82,15 @@ def infer(handler, context, payload):
 
 
 def core_info(handler, context, query):
-    reply(handler, core_catalog.info(query.get('core_id', [''])[0]))
+    try:
+        result = core_catalog.info(query.get('core_id', [''])[0])
+    except requests.Timeout:
+        reply(handler, {'error': '官方核心格式资料请求超时，请稍后重试；当前可继续使用主机预设格式。'}, 504)
+        return
+    except requests.RequestException:
+        reply(handler, {'error': '暂时无法读取官方核心格式资料，请检查网络后重试；当前可继续使用主机预设格式。'}, 502)
+        return
+    reply(handler, result)
 
 
 def core_status(handler, context, payload):

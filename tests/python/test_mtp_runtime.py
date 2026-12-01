@@ -160,7 +160,7 @@ def test_reviewed_transport_uses_snapshot_digest_and_remote_results(tmp_path, mo
     assert len(pushes) == 2
 
 
-def test_discovery_detects_mtp_without_adb_and_skips_local_history(monkeypatch):
+def test_discovery_detects_mtp_without_adb_and_retains_local_history(monkeypatch):
     import library_sources
     root = mtp.uri('device', 65537)
     monkeypatch.setattr(mtp, 'devices', lambda: [{'path':root, 'serial':'device', 'label':'内部存储', 'transport':'mtp'}])
@@ -171,7 +171,7 @@ def test_discovery_detects_mtp_without_adb_and_skips_local_history(monkeypatch):
     result = library_sources.discover()
     assert result['sources'][0]['status'] == 'ready'
     assert result['sources'][0]['transport'] == 'mtp'
-    assert result['recent'] == []
+    assert result['recent'] == [{'path':'/Users/test/Desktop/lpl', 'status':'missing', 'transport':'local'}]
 
 
 def test_single_image_preview_and_confirm_never_write_playlist(tmp_path, monkeypatch):

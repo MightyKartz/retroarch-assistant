@@ -202,7 +202,20 @@ function renderGameInspector() {
     } else emptyArt();
     layout.append(art, info);
     const details = gameInspector.details;
-    if (details && details.file_status !== 'present') info.append(wbElement('p', 'inspector-warning', workbenchText('文件未找到或路径尚未映射，请检查设备连接与扫描配置。', 'File missing or path not mapped. Check the connection and scan configuration.')));
+    if (details && details.file_status !== 'present') {
+        const messages = {
+            unmapped: ['尚未配置设备路径映射，未检查文件是否存在。请指定游戏目录和 Android 启动目录，预览确认后保存扫描配置。', 'Device path mapping is not configured; file existence has not been checked. Choose the game folder and Android launch folder, then review and save the scan configuration.'],
+            missing: ['游戏文件不存在，请检查启动路径。', 'Game file not found. Check the launch path.'],
+            unreadable: ['无法读取游戏文件，请检查设备连接与访问权限。', 'Cannot read the game file. Check the connection and permissions.'],
+            invalid: ['启动路径指向目录，请选择游戏文件。', 'The launch path points to a folder. Choose a game file.']
+        };
+        info.append(wbElement('p', 'inspector-warning', workbenchText(...(messages[details.file_status] || messages.unreadable))));
+        if (details.file_status === 'unmapped') {
+            const mapping = gmButton('配置路径映射', 'Configure path mapping', () => openContentScan());
+            mapping.disabled = busy;
+            info.append(mapping);
+        }
+    }
     const meta = wbElement('dl', 'inspector-metadata');
     const storage = {local:workbenchText('本地', 'Local'), internal:workbenchText('内部存储', 'Internal storage'), card:workbenchText('存储卡', 'Storage card')}[wbStorageKind(item.rom_path)];
     const core = details?.core_name && details.core_name !== 'DETECT' ? details.core_name : details?.core_path && details.core_path !== 'DETECT' ? details.core_path.replaceAll('\\', '/').split('/').pop() : details ? workbenchText('由 RetroArch 选择', 'Choose in RetroArch') : '…';

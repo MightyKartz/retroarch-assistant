@@ -253,3 +253,35 @@ def test_scan_skips_app_retained_originals(library):
     assert not any('.plcn-old-' + 'ab' * 16 in name for name in names)
     assert not any('.plcn-' + 'cd' * 16 in name for name in names)
     assert any('plcn-old-notes' in name for name in names)
+
+
+@pytest.mark.parametrize('failure', ['connection', 'timeout', '503'])
+def test_core_info_retries_transient_failure_once(monkeypatch, failure):
+    import requests
+    calls = []
+    def get(url):
+        calls.append(url)
+        if len(calls) == 1:
+            if failure == 'connection': raise requests.ConnectionError('offline')
+            if failure == 'timeout': raise requests.Timeout('timeout')
+            response = requests.Response(); response.status_code = 503
+            raise requests.HTTPError(response=response)
+        return b'supported_extensions = "ccd|chd|cue|toc|m3u|zip"\n'
+    monkeypatch.setattr(core_catalog, 'official_get', get)
+    result = core_catalog.info('mednafen_saturn')
+    assert result['extensions'] == ['ccd', 'chd', 'cue', 'toc', 'm3u', 'zip']
+    assert len(calls) == 2 and calls[0] == calls[1] == result['source']
+
+
+def test_core_info_does_not_retry_permanent_error_or_bad_data(monkeypatch):
+    import requests
+    calls = []
+    def get(url):
+        calls.append(url)
+        response = requests.Response(); response.status_code = 404
+        raise requests.HTTPError(response=response)
+    monkeypatch.setattr(core_catalog, 'official_get', get)
+    with pytest.raises(requests.HTTPError): core_catalog.info('mednafen_saturn')
+    assert len(calls) == 1
+    monkeypatch.setattr(core_catalog, 'official_get', lambda url: b'<html>Unavailable</html>')
+    with pytest.raises(ValueError, match='缺少支持格式'): core_catalog.info('mednafen_saturn')

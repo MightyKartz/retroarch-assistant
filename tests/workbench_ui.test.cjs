@@ -42,3 +42,13 @@ test('overview refresh reuses unchanged rows and fetches only changed playlists'
     assert.equal(state.data.playlists[1].updated,true);
     assert.equal(state.data.playlists.length,2);
 });
+
+
+test('initial blocking read offers device switching while retry remains failure-only',()=>{
+ const {beginLibraryRead,finishLibraryRead,elements}=runtime();
+ beginLibraryRead('overview','Reading','root');
+ assert.equal(elements.get('library-read-actions').hidden,false);
+ assert.equal(elements.get('library-read-retry').hidden,true);
+ finishLibraryRead('overview','Connection lost');
+ assert.equal(elements.get('library-read-retry').hidden,false);
+});

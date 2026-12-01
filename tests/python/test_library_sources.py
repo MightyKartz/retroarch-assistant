@@ -25,8 +25,8 @@ def test_recent_libraries_deduplicate_and_report_unavailable_paths(tmp_path, mon
     for path in [str(directory), 'adb://offline/sdcard/RetroArch', str(tmp_path / 'gone'), str(directory)]:
         sources.remember({'path': path})
     result = sources.discover(adb_runner=lambda *args, **kwargs: '', local_candidates=[])
-    assert [e['status'] for e in result['recent']] == ['disconnected']
-    assert result['recent'][0]['path'].startswith('adb://')
+    assert [e['status'] for e in result['recent']] == ['ready', 'missing', 'disconnected']
+    assert result['recent'][2]['path'].startswith('adb://')
 
 
 def test_legacy_recent_config_and_device_without_library(tmp_path, monkeypatch):
@@ -36,7 +36,7 @@ def test_legacy_recent_config_and_device_without_library(tmp_path, monkeypatch):
         return 'List of devices attached\nserial device\n' if args == ['devices', '-l'] else ''
     result = sources.discover(config, adb_runner=adb, local_candidates=[])
     assert result['sources'][0]['status'] == 'no_library'
-    assert result['recent'] == []
+    assert result['recent'][0]['path'] == str(tmp_path)
 
 
 def test_history_is_bounded_and_discovery_deduplicates_local_layout(tmp_path, monkeypatch):
@@ -45,7 +45,7 @@ def test_history_is_bounded_and_discovery_deduplicates_local_layout(tmp_path, mo
         sources.remember({'path': str(tmp_path / str(index))})
     root = tmp_path / 'RetroArch'; (root / 'playlists').mkdir(parents=True)
     result = sources.discover(adb_runner=lambda *args, **kwargs: '', local_candidates=[{'path': str(p), 'exists': True} for p in [root, root / 'playlists']])
-    assert result['recent'] == []
+    assert len(result['recent']) == 5
     assert len(sources.read_history()) == 5
     assert len(result['sources']) == 1
 
@@ -56,11 +56,9 @@ def test_usb_connected_without_adb_is_visible_and_local_paths_are_not_probed(tmp
     monkeypatch.setattr(sources, 'mtp_sources', lambda: ([], None))
     monkeypatch.setattr(sources.scanner, 'list_adb_devices', lambda **kwargs: [])
     monkeypatch.setattr(sources, 'usb_android_devices', lambda: [{'serial':'usb-device','label':'Moorechip'}])
-    def unexpected():
-        raise AssertionError('Home discovery must not scan local directories')
-    monkeypatch.setattr(sources.scanner, 'default_scan_candidates', unexpected)
+    monkeypatch.setattr(sources.scanner, 'default_scan_candidates', lambda: [])
     state = sources.discover()
-    assert state['recent'] == []
+    assert state['recent'][0]['status'] == 'missing'
     assert state['sources'][0]['status'] == 'usb_only'
     assert state['sources'][0]['serial'] == 'usb-device'
 

@@ -83,7 +83,7 @@ def discover(config_path=None, adb_runner=None, local_candidates=None):
                 sources.append({'path': '', 'serial': device['serial'], 'label': device['label'],
                                 'transport': 'adb', 'status': 'usb_only', 'error': mtp_error})
     seen = set()
-    candidates = local_candidates or []
+    candidates = scanner.default_scan_candidates() if local_candidates is None else local_candidates
     for candidate in candidates:
         if not candidate.get('exists'):
             continue
@@ -101,8 +101,6 @@ def discover(config_path=None, adb_runner=None, local_candidates=None):
         if path.startswith('mtp://'):
             source = next((entry for entry in mtp_devices if entry['path'] == path), None)
             recent.append({**entry, 'transport':'mtp', 'status':'ready' if source else 'disconnected'})
-            continue
-        if not scanner.is_adb_uri(path):
             continue
         if scanner.is_adb_uri(path):
             serial, _ = scanner.parse_adb_uri(path)

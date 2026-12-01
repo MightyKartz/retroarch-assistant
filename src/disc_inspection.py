@@ -12,6 +12,7 @@ import re
 from urllib.parse import unquote, urlsplit
 
 import mtp_runtime as mtp
+from system_resources import is_system_resource
 from content_scan import profiles, folders, read, join
 from library_model import OPTICAL_SYSTEMS, DISC_FORMATS, build_library_model, disc_groups, _source_path
 from rom_paths import rom_title
@@ -195,6 +196,8 @@ def inspect_discs(playlist, system):
             entry_total = len(items)
         model = build_library_model(path, system if path == playlist else Path(path).stem, items)
         for index, item in enumerate(items):
+            if is_system_resource(item, system if path == playlist else Path(path).stem):
+                continue
             raw = item['path'].replace('\\','/')
             if not raw or raw == 'DETECT':
                 if path == playlist:
