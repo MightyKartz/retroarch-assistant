@@ -71,7 +71,7 @@ def prepare(payload,cancelled=lambda: None,progress=lambda message: None):
             sources[key]={'path':key,'size':expected['size'],'sha256':expected['sha256'],'object_id':io.object_id(path)}
     roots=sorted({path.rsplit('/',1)[0] for path in sources}|{io.key(record['playlist']).rsplit('/',1)[0]})
     roots=[root for root in roots if not any(root.startswith(other+'/') for other in roots if root!=other)]
-    checked=references.scope(roots,record['playlist'],cancelled)
+    checked=references.scope(roots,record['playlist'],cancelled,allow_unmapped_cartridges=mode=='switch')
     writes,after_refs,cores=references.edits(checked,selections)
     if mode!='copy':
         issues.extend(checked['errors'])
@@ -108,7 +108,7 @@ def prepare(payload,cancelled=lambda: None,progress=lambda message: None):
     metadata['dependencies']=guards
     return {'id':operation,'conversion_id':ident,'playlist':record['playlist'],'system':system,'mode':mode,
             'copies':copies,'sources':list(sources.values()),'deletions':deletions,'retained':retained,
-            'roots':roots,'scope_snapshot':snapshot,'scope_errors':checked['errors'],'runtime':{'cores':sorted(cores),'version':runtime.get('version',''),'confirmed':runtime.get('confirmed') is True,'source':'user_reported'},
+            'roots':roots,'scope_snapshot':snapshot,'scope_errors':checked['errors'],'warnings':checked.get('warnings',[]),'runtime':{'cores':sorted(cores),'version':runtime.get('version',''),'confirmed':runtime.get('confirmed') is True,'source':'user_reported'},
             'metadata_plan':metadata,'capacity':capacity,'temporary_required':temp_required,
             'reference_changes':[{'path':write['path'],'bytes':len(write['content'])} for write in metadata['writes']],
             'image_delta_bytes':sum(file['size'] for file in deletions)-sum(item['size'] for item in copies if item['created']),

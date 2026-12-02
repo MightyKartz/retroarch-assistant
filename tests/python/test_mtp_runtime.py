@@ -370,6 +370,30 @@ def test_mtp_replaces_only_reviewed_old_artwork_hashes_and_keeps_playlist(tmp_pa
     assert not (app_paths.user_data_dir() / 'artwork-backups').exists()
 
 
+def test_failed_directory_read_releases_session_before_the_next_operation(monkeypatch):
+    stale, fresh = object(), object()
+    monkeypatch.setattr(mtp, '_sessions', {'test': stale})
+    released = []
+    def close():
+        released.extend(mtp._sessions.values())
+        mtp._sessions.clear()
+    def devices():
+        mtp._sessions['test'] = fresh
+        return []
+    def children(handle, storage, parent):
+        if handle is stale:
+            raise RuntimeError('无法读取 MTP 目录')
+        assert handle is fresh
+        return [{'name': 'game.gb'}]
+    monkeypatch.setattr(mtp, 'close', close)
+    monkeypatch.setattr(mtp, 'devices', devices)
+    monkeypatch.setattr(mtp, 'children', children)
+    with pytest.raises(RuntimeError, match='无法读取'):
+        mtp.listing('mtp://test/00010001/')
+    assert released == [stale]
+    assert mtp.listing('mtp://test/00010001/') == [{'name': 'game.gb'}]
+
+
 def test_locked_cached_session_is_released_and_unlock_can_open_a_new_session(monkeypatch):
     locked = [True]
     released = []

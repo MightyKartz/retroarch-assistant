@@ -60,7 +60,7 @@ async function previewChdDeployment(){
             ...result.copies.map(item=>'回传并回读：'+item.source+' → '+item.target+(item.created?'':'（已有相同目标，保留）')),
             ...result.reference_changes.map(item=>'更新引用：'+item.path),...result.deletions.map(item=>'校验后移除：'+item.path),
             ...result.retained.map(item=>'保留共享源：'+item.path+'；引用：'+item.consumers.join('、')),
-            ...result.roots.map(path=>'递归引用检查目录：'+path),...result.scope_errors,
+            ...result.roots.map(path=>'递归引用检查目录：'+path),...result.scope_errors,...(result.warnings||[]),
             ...result.capacity.map(item=>'空间检查：'+item.path+' · 需要 '+storageBytes(item.required)+'／可用 '+storageBytes(item.free)),
             ...result.runtime.cores.map(core=>'受影响核心：'+core),'核心版本报告：'+(result.runtime.version||'未提供')+'；记录来源为用户报告，不等于软件已验证安装',...result.issues]){
             const line=document.createElement('li');line.textContent=text;details.appendChild(line);

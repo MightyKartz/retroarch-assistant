@@ -3,6 +3,11 @@ const assert = require('node:assert/strict');
 const {deriveWorkbenchState} = require('../src/templates/workflow.js');
 const {downloadTaskOutcome} = require('../src/templates/workflow.js');
 const {repairActionStatus} = require('../src/templates/workflow.js');
+test('confirmed display names do not authorize unidentified artwork', () => {
+    const game = {name_confirmed:true,new_label:'1944',original_item_label:'1944',identity:{requires_review:true}};
+    assert.equal(repairActionStatus(game, 'names'), 'ready');
+    assert.equal(repairActionStatus(game, 'both'), 'incomplete');
+});
 test('identified review and duplicate rows need no individual confirmation', () => {
     const game = {match_status:'review',needs_review:true,new_label:'游戏',original_item_label:'游戏',thumbnail_source:'Game (Japan)'};
     assert.equal(repairActionStatus(game), 'download');

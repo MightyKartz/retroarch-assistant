@@ -25,7 +25,7 @@ def playlist_overview(playlist, thumbnails):
         kind = storage_kind(item['rom_path'])
         location = locations.setdefault(kind, {'count': 0, 'covers': [], 'missing': 0, 'non_chinese_names': 0})
         location['count'] += 1
-        if not re.search(r'[\u3400-\u4dbf\u4e00-\u9fff\U00020000-\U000323af]', item['label']):
+        if not item.get('name_confirmed') and not re.search(r'[\u3400-\u4dbf\u4e00-\u9fff\U00020000-\U000323af]', item['label']):
             location['non_chinese_names'] += 1
         if item['image_url'] and item['artwork_status'].get('Named_Boxarts') == 'exists':
             covers = location['covers']

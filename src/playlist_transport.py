@@ -14,6 +14,12 @@ from safe_io import file_lock
 
 
 def apply_playlist(path, changes, thumbnails, *, options, progress, cancel_check, expected_digest=None):
+    from name_confirmation import confirmed_names
+    confirmations = confirmed_names()
+    for change in changes:
+        if (confirmations.get(change.get('game_id')) == change.get('original_item_label')
+                and change.get('original_item_label') and change.get('new_label') != change['original_item_label']):
+            raise ValueError('名称已确认保留，请重新预览；如需自动改名，请先取消名称确认')
     options = dict(options)
     if changes and all('original_item_label' in change and change.get('new_label') == change['original_item_label'] for change in changes):
         options['write_names'] = False

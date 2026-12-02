@@ -28,6 +28,11 @@ def details(handler, context, payload):
     reply(handler, games.details(payload))
 
 
+def confirm_name(handler, context, payload):
+    reply(handler, {'job_id': background(context.job_manager, '保存名称确认状态',
+                                       lambda jid: games.confirm_name(payload))})
+
+
 def apply(handler, context, payload):
     ident = payload.get('preview_job_id')
     if not isinstance(ident, str): raise ValueError('请先完成预览')

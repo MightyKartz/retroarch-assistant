@@ -162,6 +162,13 @@ function renderGameInspector() {
     menu.append(menuSummary, menuList);
     titleRow.append(menu);
     info.append(titleRow);
+    const confirmation = gmButton(item.name_confirmed ? '取消名称确认' : '保留当前名称',
+        item.name_confirmed ? 'Allow automatic renaming' : 'Keep current name', toggleNameConfirmation);
+    confirmation.id = 'inspector-confirm-name'; confirmation.disabled = busy;
+    confirmation.setAttribute('aria-pressed', String(Boolean(item.name_confirmed)));
+    confirmation.title = workbenchText('确认后不再提示缺少中文名，自动补全保留此名称；仍可手动编辑。',
+        'Confirmed names are kept by auto-completion and excluded from missing-name counts. Manual editing remains available.');
+    info.append(confirmation);
     pane.append(header, layout);
     if (gameInspector.editing) {
         const label = wbElement('label', 'inspector-edit-label', workbenchText('显示名称', 'Display name'));
@@ -357,6 +364,20 @@ async function saveGameName() {
         gameInspector.editing = false;
         retryGameLibrary(item.index); refreshWorkbenchOverview();
         showGameLibraryToast(workbenchText('名称已保存。', 'Name saved.'));
+    } catch (error) {gameInspector.status = gmError(error); renderGameInspector();}
+}
+
+async function toggleNameConfirmation() {
+    const item = inspectorItem(); if (!item) return;
+    try {
+        const {result} = await inspectorJob('/api/games/name-confirmation', {
+            playlist:gameLibraryInput()[0], expected:gameLibrary.data.expected, index:item.index,
+            system:gameLibraryInput()[1], confirmed:!item.name_confirmed
+        });
+        retryGameLibrary(item.index); refreshWorkbenchOverview();
+        showGameLibraryToast(result.name_confirmed
+            ? workbenchText('已确认保留当前名称。', 'Current name confirmed.')
+            : workbenchText('已取消确认，可重新自动补全名称。', 'Name confirmation removed; automatic renaming is enabled.'));
     } catch (error) {gameInspector.status = gmError(error); renderGameInspector();}
 }
 

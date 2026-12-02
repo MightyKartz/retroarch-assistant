@@ -872,6 +872,15 @@ def analyze_playlist(playlist_path, system_name, rom_name_cn_path, thumbnails_di
                 and all(row.get('match_source') != 'manual_override' for row in group)):
             for row in group:
                 row['new_label'] += '（' + rom_title(row['path']) + '）'
+    from library_model import build_library_model
+    from name_confirmation import confirmed_names
+    model = build_library_model(source_playlist_path or str(playlist_path), playlist_system, items)
+    confirmations = confirmed_names()
+    for proposal in proposed_changes:
+        game_id = model['entries'][proposal['index']]['game_id']
+        proposal['name_confirmed'] = confirmations.get(game_id) == proposal['original_item_label']
+        if proposal['name_confirmed']:
+            proposal['new_label'] = proposal['original_item_label']
     if verify_artwork and thumbnails_dir:
         from playlist_browser import open_artwork_reader, artwork_statuses
         from playlist_artwork import cover_preview_url
@@ -902,9 +911,7 @@ def analyze_playlist(playlist_path, system_name, rom_name_cn_path, thumbnails_di
     for translator in translators.values():
         if hasattr(translator.db, 'close'):
             translator.db.close()
-    from library_model import build_library_model
     from preview_identity import identity_state
-    model = build_library_model(source_playlist_path or str(playlist_path), playlist_system, items)
     bindings = model['entries']
     for proposal in proposed_changes:
         binding = bindings[proposal['index']]

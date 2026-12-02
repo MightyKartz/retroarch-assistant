@@ -19,6 +19,7 @@ import uuid
 
 from PIL import Image, ImageOps
 import requests
+from libretro_gallery import get_image
 
 import app_paths
 from artwork_resolver import THUMBNAIL_TYPES, sanitize_filename, validate_system, valid_png, repair_png_metadata
@@ -61,7 +62,7 @@ def requested_kinds(payload):
 
 def download(url, allow_missing=False):
     try:
-        with requests.get(url, timeout=(8, 25), stream=True) as response:
+        with get_image(requests.get, url, timeout=(8, 25), stream=True) as response:
             if response.status_code == 404:
                 if allow_missing:
                     return None
@@ -95,8 +96,29 @@ def catalog_names(system, kind):
     if cache.exists() and time.time() - cache.stat().st_mtime < 3600:
         return json.loads(cache.read_text(encoding='utf-8'))
     parser = ImageLinks()
-    parser.feed(download(f'{BASE}/{quote(system, safe="")}/{kind}/').decode('utf-8'))
-    names = sorted(parser.names)
+    content = download(f'{BASE}/{quote(system, safe="")}/{kind}/', allow_missing=True)
+    if content is not None:
+        parser.feed(content.decode('utf-8'))
+        names = sorted(parser.names)
+    else:
+        repo = quote(system.replace(' ', '_'), safe='')
+        raw = download(f'https://api.github.com/repos/libretro-thumbnails/{repo}/git/trees/master:{kind}', allow_missing=True)
+        if raw is None:
+            raise RuntimeError('此平台的官方图库索引暂不可用，请稍后重试或导入本地图片')
+        try:
+            tree = json.loads(raw)
+        except (ValueError, UnicodeError) as error:
+            raise RuntimeError('官方图库索引返回了无效数据，请稍后重试') from error
+        if not isinstance(tree, dict) or tree.get('truncated') or not isinstance(tree.get('tree'), list):
+            raise RuntimeError('官方图库索引不完整，请稍后重试')
+        names = []
+        for entry in tree['tree']:
+            if not isinstance(entry, dict) or not isinstance(entry.get('path'), str):
+                raise RuntimeError('官方图库索引返回了无效条目')
+            name = entry['path']
+            if entry.get('type') == 'blob' and name.lower().endswith('.png') and '/' not in name and '\\' not in name:
+                names.append(name[:-4])
+        names.sort()
     atomic_write_json(cache, names)
     return names
 

@@ -113,6 +113,23 @@ def edit_preview(payload):
             'artwork_copies': copies, 'can_apply': label != before}
 
 
+def confirm_name(payload):
+    from artwork_resolver import validate_system
+    from library_model import build_library_model
+    from name_confirmation import set_confirmation
+    confirmed = payload.get('confirmed')
+    if not isinstance(confirmed, bool):
+        raise ValueError('请选择是否保留当前名称')
+    path, _, data, index = selected_item(payload)
+    system = validate_system(payload.get('system', ''))
+    game_id = build_library_model(path, system, data['items'])['entries'][index]['game_id']
+    label = data['items'][index].get('label')
+    if not game_id or not label:
+        raise ValueError('该条目没有有效的游戏路径或名称')
+    set_confirmation(game_id, label, confirmed)
+    return {'game_id': game_id, 'label': label, 'name_confirmed': confirmed}
+
+
 def details(payload):
     from disc_inspection import Reader, game_content_files, reference_path
     from rom_paths import rom_filename, split_archive

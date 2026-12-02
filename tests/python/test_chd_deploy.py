@@ -105,6 +105,30 @@ def test_unsupported_descriptor_blocks_cleanup_but_copy_remains_available(prepar
     payload['mode']='copy';assert deploy.prepare(payload)['can_apply']
 
 
+def test_switch_ignores_only_unmapped_direct_cartridges_but_cleanup_stays_strict(remote):
+    files,original,calls,payload,cue,track=remote
+    other=next(path for path in files if path.endswith('.lpl')).rsplit('/',1)[0]+'/GB.lpl'
+    raw=json.dumps({'items':[{'path':'/unmapped/game.gb','label':'GB'}]}).encode()
+    files[other]=raw
+    assert not deploy.prepare(payload)['can_apply']
+    payload['mode']='switch'
+    plan=deploy.prepare(payload)
+    assert plan['can_apply'],plan['issues']
+    assert plan['warnings'] and not plan['deletions']
+    result=deploy.start(plan)
+    assert result['status']=='completed',result.get('error')
+    assert files[other]==raw and files[cue]==original[cue] and files[track]==original[track]
+
+
+def test_switch_still_blocks_unmapped_optical_or_archive_references(remote):
+    files,_,_,payload,_,_=remote
+    other=next(path for path in files if path.endswith('.lpl')).rsplit('/',1)[0]+'/Unknown.lpl'
+    payload['mode']='switch'
+    for suffix in ['cue','chd','m3u','zip','bin']:
+        files[other]=json.dumps({'items':[{'path':'/unmapped/game.'+suffix}]}).encode()
+        assert not deploy.prepare(payload)['can_apply'],suffix
+
+
 @pytest.fixture
 def remote(tmp_path,monkeypatch):
     import ctypes

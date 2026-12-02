@@ -285,3 +285,19 @@ def test_core_info_does_not_retry_permanent_error_or_bad_data(monkeypatch):
     assert len(calls) == 1
     monkeypatch.setattr(core_catalog, 'official_get', lambda url: b'<html>Unavailable</html>')
     with pytest.raises(ValueError, match='缺少支持格式'): core_catalog.info('mednafen_saturn')
+
+
+def test_arm64_n64_download_uses_official_gles3_artifact_and_preserves_playlist_filename(tmp_path,monkeypatch):
+    monkeypatch.setenv('RETROARCH_ASSISTANT_HOME',str(tmp_path))
+    _,binary=core_archive()
+    data=io.BytesIO()
+    with zipfile.ZipFile(data,'w') as archive:archive.writestr('mupen64plus_next_gles3_libretro_android.so',binary)
+    urls=[]
+    def get(url,on_bytes=None):
+        urls.append(url)
+        return data.getvalue() if url.endswith('.zip') else b'supported_extensions = "n64|z64|v64"'
+    monkeypatch.setattr(core_catalog,'official_get',get)
+    result=core_catalog.download('mupen64plus_next','arm64-v8a')
+    assert urls[0].endswith('/mupen64plus_next_gles3_libretro_android.so.zip')
+    assert result['filename']=='mupen64plus_next_libretro_android.so'
+    assert next(tmp_path.rglob(result['filename'])).read_bytes()==binary

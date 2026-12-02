@@ -194,7 +194,13 @@ def session(value):
             devices()
         if serial not in _sessions:
             raise RuntimeError('MTP 掌机未连接')
-        yield _sessions[serial], storage, parts
+        try:
+            yield _sessions[serial], storage, parts
+        except RuntimeError:
+            # A failed MTP operation can leave a stale USB handle after locking
+            # or re-enumeration. Release it; never replay a write automatically.
+            close()
+            raise
 
 
 def listing(value):

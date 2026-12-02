@@ -51,6 +51,7 @@ POST_ROUTES = {
     '/api/games/mapping': api_games.save_mapping,
     '/api/games/preview': api_games.preview,
     '/api/games/details': api_games.details,
+    '/api/games/name-confirmation': api_games.confirm_name,
     '/api/games/apply': api_games.apply,
     '/api/content/auto-preview': api_content.auto_preview,
     '/api/content/auto-apply': api_content.auto_apply,

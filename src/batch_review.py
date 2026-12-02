@@ -39,7 +39,7 @@ def classify_change(change, options, thumbnails_dir='', system='', readers=None)
     label = (change.get('new_label') or '').strip()
     artwork = change.get('artwork') or {}
     missing = any(image['status'] != 'exists' for image in artwork.values()) if artwork else not change.get('cover_exists')
-    needs_name = options['write_names'] and not HAN.search(current)
+    needs_name = options['write_names'] and not change.get('name_confirmed') and not HAN.search(current)
     needs_artwork = options['download_thumbnails'] and missing
     if change.get('identity', {}).get('requires_review') or not label:
         reasons = ['identity']
@@ -54,7 +54,7 @@ def classify_change(change, options, thumbnails_dir='', system='', readers=None)
         or not change.get('thumbnail_source'))
     if artwork_missing:
         change['thumbnail_source'] = None
-    rename = bool(options['write_names'] and label != current)
+    rename = bool(options['write_names'] and not change.get('name_confirmed') and label != current)
     images = bool(needs_artwork and not artwork_missing)
     reasons = []
     if needs_name and not HAN.search(label):

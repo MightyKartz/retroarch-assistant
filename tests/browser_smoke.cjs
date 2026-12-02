@@ -547,12 +547,22 @@ async function main() {
     await click('#inspector-close');
     await click('#game-view-list');
     assert.ok(await evaluate(visible, '#game-library-table'));
+    await click('#inspector-confirm-name');
+    await waitFor(()=>gameLibrary.data?.items[0]?.name_confirmed===true,'name confirmation read back');
+    await waitFor(()=>document.querySelector('#inspector-confirm-name')?.getAttribute('aria-pressed')==='true','confirmed name projected in inspector');
+    await click('#inspector-confirm-name');
+    await waitFor(()=>gameLibrary.data?.items[0]?.name_confirmed===false,'name confirmation revoked');
+    await waitFor(()=>!document.querySelector('#inspector-confirm-name')?.disabled,'confirmation button enabled');
+    await click('#inspector-confirm-name');
+    await waitFor(()=>gameLibrary.data?.items[0]?.name_confirmed===true,'name confirmation restored');
+    await waitFor(()=>!document.querySelector('#inspector-edit-name')?.disabled,'name editor enabled');
     assert.deepEqual(await evaluate(() => Array.from(document.querySelectorAll('#game-library-table th'), th => th.textContent)), ['', '封面', '游戏名称']);
     assert.deepEqual(await evaluate(() => Array.from(document.querySelector('#game-library-rows tr').cells, td => td.textContent)), ['', '', 'My Shadowrun']);
     assert.equal(await evaluate(() => document.querySelectorAll('#game-library-rows :is(button, input, summary)').length), 2);
     await screenshot('02-compact-game-list');
     await click('#game-library-rows [data-game-details="0"]');
     await waitFor(visible, 'game details opened from list', '#game-inspector');
+    assert.equal(await evaluate(()=>gameLibrary.data.items[0].name_confirmed),false);
     await click('#inspector-close');
     assert.equal(await evaluate(() => document.activeElement.dataset.gameDetails), '0');
 

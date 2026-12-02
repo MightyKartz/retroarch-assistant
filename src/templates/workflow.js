@@ -2,6 +2,7 @@
 function repairActionStatus(change, mode = 'both') {
     const unfinished = Object.values(change.artwork || {}).some(image => image.status !== 'exists');
     if ((change.applied || change.match_status === 'applied') && (mode === 'names' || !unfinished)) return 'applied';
+    if (mode === 'names' && change.name_confirmed && change.new_label === change.original_item_label) return 'ready';
     if (change.identity?.requires_review && !change.identity_name_edited) return 'incomplete';
     if (mode !== 'names' && ['not_found','unavailable'].includes(change.artwork_gallery_status) && !change.artwork_source_confirmed) return 'incomplete';
     if (change.artwork_blocked && mode !== 'names') return 'incomplete';

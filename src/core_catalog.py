@@ -74,10 +74,14 @@ def cached(core, abi):
 def download(core, abi, on_bytes=None):
     validate(core, abi)
     filename = core + '_libretro_android.so'
-    url = BASE + abi + '/' + filename + '.zip'
+    # Android arm64 publishes this core as the GLES3 build. Keep the installed
+    # filename stable for existing playlist paths and its matching info file.
+    artifact = 'mupen64plus_next_gles3' if (core, abi) == ('mupen64plus_next', 'arm64-v8a') else core
+    archive_filename = artifact + '_libretro_android.so'
+    url = BASE + abi + '/' + archive_filename + '.zip'
     archive = official_get(url, on_bytes)
     with zipfile.ZipFile(io.BytesIO(archive)) as zipped:
-        entries = [entry for entry in zipped.infolist() if Path(entry.filename).name == filename]
+        entries = [entry for entry in zipped.infolist() if Path(entry.filename).name == archive_filename]
         if len(entries) != 1 or entries[0].file_size > 512 * 1024 * 1024:
             raise ValueError('官方压缩包的核心文件无效')
         binary = zipped.read(entries[0])
