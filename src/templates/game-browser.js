@@ -109,7 +109,12 @@ function renderGameInspector() {
     if (entering) gameDetailsReturnTop = panel.scrollTop;
     panel.classList.toggle('game-details-page', page);
     if (entering && compactGameDetails()) panel.scrollTop = 0;
-    if (pane.hidden) return;
+    if (pane.hidden) {
+        // A pending response can still populate the cache after this view closes.
+        // Reopening must read that cache or start a new request for the same key.
+        if (!gameInspector.details) gameInspector.key = '';
+        return;
+    }
 
     const backFocused = document.activeElement?.id === 'inspector-close';
     const header = wbElement('header', 'inspector-header');
