@@ -1,33 +1,70 @@
 /* Discovery updates the home screen only; opening a library is always explicit. */
-const libraryHome = {generation: 0, loading: true, data: null, error: '', openError: '', opening: '', device: null};
+const libraryHome = {generation: 0, loading: true, data: null, error: '', openError: '', opening: '', device: null, reconnecting: false};
 let libraryDiscoveryRetry = null;
 const homeText = (zh, en) => workbenchText(zh, en);
+/* Recovery steps escalate with the server-side failure history. Unlocking the
+   screen cannot revive a wedged USB gadget, so that step is skipped for it. */
+function homeMtpGuidance() {
+    const level = libraryHome.data?.mtp?.level;
+    return ({
+        unlock: ['请解锁掌机并选择「文件传输」。', 'Unlock the handheld and select file transfer.'],
+        replug: ['掌机的 USB 连接没有响应，请重新插拔数据线，或换一个 USB 接口。', 'The handheld is not responding over USB. Replug the cable or try another port.'],
+        restart: ['掌机的 USB 连接已卡死，重新插拔也无效；请重启掌机后再试。', 'The handheld USB connection is wedged and replugging did not help. Restart the handheld.']
+    })[level] || null;
+}
 function homeStatus(source) {
     const labels = {
         usb_only: source.error
-            ? ['USB 已连接，掌机存储暂不可用；请解锁掌机，稍后自动重试。', 'USB is connected, but storage is unavailable. Unlock the handheld; detection will retry automatically.']
+            ? (homeMtpGuidance() || ['USB 已连接，掌机存储暂不可用；请解锁掌机，稍后自动重试。', 'USB is connected, but storage is unavailable. Unlock the handheld; detection will retry automatically.'])
             : ['解锁掌机并选择 USB 文件传输。', 'Unlock the handheld and select USB file transfer.'],
-        ready: source.transport !== 'local' ? ['设备已连接', 'Device connected'] : ['目录可用', 'Available'],
+        ready: ['已识别游戏库', 'Game library found'],
         unauthorized: ['等待设备授权 · 请在设备上允许 USB 调试', 'Authorization required · Allow USB debugging on the device'],
         offline: ['设备离线 · 请重新连接 USB', 'Device offline · Reconnect USB'],
         disconnected: ['设备未连接', 'Device disconnected'],
         missing: ['目录不存在或磁盘未挂载', 'Folder missing or drive not mounted'],
         no_library: source.transport === 'mtp'
-            ? ['此存储的默认位置未找到游戏列表', 'No playlist found in this storage’s default location']
-            : ['设备已连接，未找到游戏目录', 'Connected; game folder not found']
+            ? ['存储可读取，未找到游戏库', 'Storage is readable; no game library found']
+            : ['设备已连接，未找到游戏库', 'Device connected; no game library found']
     };
     return homeText(...(labels[source.status] || ['无法读取', 'Unavailable']));
+}
+function homeReconnectAction(busy) {
+    const actions = document.createElement('div');
+    actions.className = 'home-source-actions';
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn btn-muted';
+    button.disabled = busy || libraryHome.reconnecting;
+    if (typeof wbIcon === 'function') button.append(wbIcon('refresh'));
+    const label = document.createElement('span');
+    label.textContent = libraryHome.reconnecting ? homeText('正在重新连接…', 'Reconnecting…') : homeText('重新连接', 'Reconnect');
+    button.append(label);
+    button.onclick = () => reconnectDevice();
+    actions.append(button);
+    return actions;
+}
+async function reconnectDevice() {
+    if (workbench.operation || libraryHome.reconnecting) return;
+    libraryHome.reconnecting = true; libraryHome.openError = '';
+    renderLibraryHome();
+    try {
+        await desktopRequest('/api/device/reconnect', {});
+    } catch (error) {
+        libraryHome.openError = error.message;
+    } finally {
+        libraryHome.reconnecting = false;
+        await refreshLibrarySources();
+    }
 }
 function renderLibraryHome() {
     const panel = document.getElementById('library-onboarding');
     if (!panel) return;
     const busy = Boolean(workbench.operation);
     const text = (id, zh, en) => { document.getElementById(id).textContent = homeText(zh, en); };
-    text('home-title', '选择设备', 'Choose a device');
+    text('home-title', '连接掌机', 'Connect handheld');
     text('home-back', '切换设备', 'Switch device');
-    text('home-description', '打开掌机或本地游戏库。', 'Open a handheld or local game library.');
-    text('home-devices-title', '可用设备与目录', 'Devices and folders');
-    text('home-recent-title', '最近使用', 'Recent libraries');
+    text('home-description', '通过 USB 连接掌机，读取并管理掌机上的游戏库。', 'Connect your handheld via USB to read and manage its game library.');
+    text('home-devices-title', '掌机连接状态', 'Handheld connection');
     const refresh = document.getElementById('scan-default-btn');
     refresh.title = libraryHome.loading ? homeText('检测中…', 'Detecting…') : homeText('重新检测', 'Refresh devices');
     refresh.setAttribute('aria-label', refresh.title);
@@ -36,48 +73,89 @@ function renderLibraryHome() {
     const message = document.getElementById('home-message');
     message.textContent = libraryHome.openError || libraryHome.error;
     message.hidden = !message.textContent;
-    for (const [id, entries, recent] of [['home-devices', homeDeviceSources(libraryHome.data?.sources || []), false], ['home-recent', libraryHome.data?.recent || [], true]]) {
-        const list = document.getElementById(id);
-        list.replaceChildren();
-        if (!entries.length) {
+    const connected = homeDeviceSources(libraryHome.data?.sources || []);
+    const renderSourceRow = source => {
+        const row = document.createElement('div');
+        row.className = 'home-source';
+        row.dataset.status = source.status;
+        row.dataset.tone = libraryHome.loading ? 'muted' : source.status === 'ready' ? 'ready'
+            : (source.status === 'usb_only' || source.status === 'unauthorized') ? 'warn' : 'muted';
+        if (source.status === 'usb_only' && source.error) row.dataset.retrying = 'true';
+        const icon = document.createElement('span');
+        icon.className = 'home-source-icon';
+        icon.setAttribute('aria-hidden', 'true');
+        if (typeof wbIcon === 'function') icon.append(wbIcon(source.transport !== 'local' ? 'device-gamepad' : 'folder'));
+        else icon.textContent = source.transport !== 'local' ? 'USB' : homeText('目录', 'DIR');
+        const body = document.createElement('div'); body.className = 'home-source-body';
+        const title = document.createElement('strong'); title.textContent = source.label;
+        const path = document.createElement('p'); path.className = 'home-source-path';
+        path.textContent = source.transport !== 'local' ? decodeURIComponent(source.path.replace(/^mtp:\/\/[^/]+\/[^/]+|^adb:\/\/[^/]+/, '')) || homeText('设备存储', 'Device storage') : source.path;
+        if (source.storages) path.textContent = homeText(`${source.storages.length} 个存储空间`, `${source.storages.length} storage locations`);
+        if (source.transport === 'local') path.title = source.path;
+        const state = document.createElement('p'); state.className = 'home-source-state';
+        state.textContent = libraryHome.loading ? homeText('正在重新检测连接…', 'Checking the connection…') : homeStatus(source);
+        body.append(title);
+        const canOpen = ['ready', 'no_library'].includes(source.status);
+        if (canOpen) body.append(path);
+        body.append(state);
+        row.append(icon, body);
+        if (!canOpen) {
+            if (source.status === 'usb_only' && source.error) row.append(homeReconnectAction(busy));
+            return row;
+        }
+        const actions = document.createElement('div');
+        actions.className = 'home-source-actions';
+        const button = document.createElement('button'); button.type = 'button';
+        button.className = 'btn' + (source.status !== 'ready' ? ' btn-muted' : '');
+        button.textContent = libraryHome.opening && libraryHome.opening === source.path ? homeText('正在打开…', 'Opening…')
+            : source.status === 'no_library' ? homeText('选择掌机中的游戏目录', 'Choose a folder on handheld')
+            : homeText('进入游戏库', 'Enter game library');
+        button.setAttribute('aria-label', button.textContent + ' · ' + source.label);
+        button.disabled = busy || libraryHome.loading;
+        button.onclick = () => source.status === 'no_library' ? openHandheldDirectory(source) : openLibrarySource(source);
+        actions.append(button);
+        row.append(actions);
+        return row;
+    };
+
+    const devicesEl = document.getElementById('home-devices');
+    devicesEl.replaceChildren();
+    if (!connected.length) {
+        if (!libraryHome.loading) {
+            const guide = document.createElement('div');
+            guide.className = libraryHome.error ? 'home-empty home-empty-error' : 'home-empty-guide';
+            const heading = document.createElement('p');
+            heading.className = 'home-empty-title';
+            heading.textContent = libraryHome.error
+                ? homeText('未能完成设备检测，请检查连接后重新检测。', 'Could not detect devices. Check the connection and retry.')
+                : homeText('等待连接掌机', 'Waiting for handheld');
+            guide.append(heading);
+            if (!libraryHome.error) {
+                const desc = document.createElement('p');
+                desc.className = 'home-empty-desc';
+                desc.textContent = homeText('使用 USB 数据线连接掌机，解锁屏幕并选择「文件传输」，然后点击「重新检测」。', 'Connect the handheld with a USB data cable, unlock it and select file transfer, then refresh detection.');
+                guide.append(desc);
+            }
+            const actions = document.createElement('div');
+            actions.className = 'home-empty-actions';
+            const retry = document.createElement('button');
+            retry.type = 'button'; retry.className = 'btn btn-muted'; retry.disabled = busy;
+            if (typeof wbIcon === 'function') retry.append(wbIcon('refresh'));
+            const label = document.createElement('span'); label.textContent = homeText('重新检测', 'Refresh devices');
+            retry.append(label); retry.onclick = () => refreshLibrarySources();
+            actions.append(retry);
+            guide.append(actions);
+            devicesEl.append(guide);
+        } else {
             const empty = document.createElement('p');
             empty.className = 'home-empty';
-            empty.textContent = libraryHome.loading ? homeText('正在检查设备与目录…', 'Checking devices and folders…')
-                : recent ? (libraryHome.data?.sources?.some(source => source.status === 'ready')
-                    ? homeText('已连接的游戏库已在上方显示。', 'Connected libraries are shown above.')
-                    : homeText('打开游戏库后，会在这里保留最近使用记录。', 'Libraries you open will appear here.'))
-                : libraryHome.error ? homeText('检测未完成，请重新检测。', 'Discovery failed. Please retry.')
-                : homeText('请通过 USB 连接掌机，再重新检测。', 'Connect your handheld via USB, then refresh.');
-            list.appendChild(empty);
+            empty.textContent = homeText('正在检测掌机连接…', 'Checking handheld connections…');
+            devicesEl.append(empty);
         }
-        for (const source of entries) {
-            const row = document.createElement('div'); row.className = 'home-source'; row.dataset.status = source.status;
-            const icon = document.createElement('span'); icon.className = 'home-source-icon'; icon.textContent = source.transport !== 'local' ? 'USB' : homeText('目录', 'DIR'); icon.setAttribute('aria-hidden', 'true');
-            const body = document.createElement('div'); body.className = 'home-source-body';
-            const title = document.createElement('strong'); title.textContent = source.label;
-            const path = document.createElement('p'); path.className = 'home-source-path';
-            path.textContent = source.transport !== 'local' ? decodeURIComponent(source.path.replace(/^mtp:\/\/[^/]+\/[^/]+|^adb:\/\/[^/]+/, '')) || homeText('设备存储', 'Device storage') : source.path;
-            if (source.storages) path.textContent = homeText(`${source.storages.length} 个存储空间`, `${source.storages.length} storage locations`);
-            path.title = source.path;
-            const state = document.createElement('p'); state.className = 'home-source-state'; state.textContent = homeStatus(source);
-            if (source.storages) state.textContent = homeText('设备已连接', 'Device connected');
-            body.append(title);
-            const canOpen = ['ready', 'no_library'].includes(source.status);
-            if (canOpen) body.append(path);
-            body.append(state);
-            row.append(icon, body);
-            list.append(row);
-            if (!canOpen) continue;
-            const button = document.createElement('button'); button.type = 'button';
-            button.className = 'btn' + (source.status !== 'ready' ? ' btn-muted' : '');
-            button.textContent = libraryHome.opening && libraryHome.opening === source.path ? homeText('正在打开…', 'Opening…')
-                : source.storages ? homeText('进入设备', 'Open device') : homeText('打开游戏库', 'Open library');
-            button.setAttribute('aria-label', button.textContent + ' · ' + source.label);
-            button.disabled = busy || libraryHome.loading;
-            button.onclick = () => openLibrarySource(source);
-            row.append(button);
-        }
+    } else {
+        for (const source of connected) devicesEl.append(renderSourceRow(source));
     }
+
 }
 async function refreshLibrarySources() {
     if (workbench.operation) return;
@@ -117,24 +195,28 @@ async function openLibrarySource(source) {
     try { await scanDevice(false); }
     finally { libraryHome.opening = ''; renderLibraryHome(); }
 }
-function enterLibraryPath(path) {
-    if (workbench.operation) return;
-    closeGameFiles();
-    if (path) document.getElementById('retroarch_root').value = path;
-    openPathSettings();
-    document.getElementById('retroarch_root').focus();
+function handheldStorageRoot(path) {
+    const mtp = String(path).match(/^(mtp:\/\/[^/]+\/[^/]+)/);
+    if (mtp) return mtp[1] + '/';
+    const adb = String(path).match(/^(adb:\/\/[^/]+)/);
+    return adb ? adb[1] + '/storage' : '';
 }
-async function rememberOpenedLibrary(scan) {
-    if (!scan.connected || !scan.playlists?.length) return;
-    const path = scan.root_path || scan.target_path;
-    const source = libraryHome.data?.sources?.find(source => source.path === path);
-    const entry = {path, label: source?.label || scan.device?.model?.replaceAll('_', ' ') || shortPath(path)};
-    try { await desktopRequest('/api/library/recent', entry); }
-    catch (error) { console.warn('Could not save recent library:', error.message); }
+function openHandheldDirectory(source) {
+    if (workbench.operation || libraryHome.loading) return;
+    const root = handheldStorageRoot(source.path);
+    if (!root) return;
+    libraryHome.device = source.storages ? source : null;
+    builtInFilePicker('retroarch_root', true, document.activeElement,
+        {root, initial: root, storages: source.storages || []});
+}
+function changeHandheldPickerStorage(root) {
+    filePickerRoot = root;
+    loadFileList(root);
 }
 function showLibraryHome() {
     if (workbench.operation) return;
     closeGameFiles();
+    if (typeof invalidateGameLibraryCache === 'function') invalidateGameLibraryCache();
     overviewReturn = null;
     libraryHome.device = null;
     currentDeviceScan = null;
@@ -145,20 +227,58 @@ function showLibraryHome() {
 }
 
 
+function homeSourceSerial(source) {
+    if (!source) return '';
+    if (source.serial) return String(source.serial).trim().toLowerCase();
+    const path = String(source.path || '');
+    const mtpMatch = path.match(/^mtp:\/\/([^/]+)/);
+    if (mtpMatch) return decodeURIComponent(mtpMatch[1]).trim().toLowerCase();
+    const adbMatch = path.match(/^adb:\/\/([^/]+)/);
+    return adbMatch ? decodeURIComponent(adbMatch[1]).trim().toLowerCase() : '';
+}
+
+function homeSourceLabelKey(source) {
+    return String(source?.device_name || source?.label || '').trim().toLowerCase();
+}
+
 function homeDeviceSources(sources) {
     const devices = [], grouped = new Map();
     for (const source of sources) {
-        if (source.transport !== 'mtp') { devices.push(source); continue; }
-        const key = source.serial || source.path.split('/')[2];
+        if (source.transport !== 'mtp') continue;
+        const key = homeSourceSerial(source);
         let device = grouped.get(key);
         if (!device) {
-            device = {...source, label: source.device_name || homeText('Android 掌机', 'Android handheld'), storages: []};
+            device = {...source, serial: key, label: source.device_name || homeText('Android USB 设备', 'Android USB device'), storages: []};
             grouped.set(key, device); devices.push(device);
         }
         device.storages.push(source);
         if (source.status === 'ready' && device.status !== 'ready') {
             device.path = source.path; device.status = source.status;
         }
+    }
+    const labelCounts = new Map();
+    const byUniqueLabel = new Map();
+    for (const device of grouped.values()) {
+        if (!['ready', 'no_library'].includes(device.status)) continue;
+        const labelKey = homeSourceLabelKey(device);
+        if (!labelKey) continue;
+        labelCounts.set(labelKey, (labelCounts.get(labelKey) || 0) + 1);
+        byUniqueLabel.set(labelKey, device);
+    }
+    for (const [labelKey, count] of labelCounts) {
+        if (count > 1) byUniqueLabel.delete(labelKey);
+    }
+    for (const source of sources) {
+        if (source.transport !== 'adb') continue;
+        const key = homeSourceSerial(source);
+        const mtpDevice = source.transport === 'adb'
+            ? ((key && grouped.get(key)) || byUniqueLabel.get(homeSourceLabelKey(source)) || null)
+            : null;
+        if (mtpDevice && ['ready', 'no_library'].includes(mtpDevice.status)) {
+            if (source.status === 'ready' && !mtpDevice.alternate) mtpDevice.alternate = source;
+            continue;
+        }
+        devices.push(source);
     }
     return devices;
 }

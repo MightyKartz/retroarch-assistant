@@ -528,6 +528,7 @@ async function confirmArtwork() {
                     gameLibrary.notice = item.label + '：' + item.artwork_result;
                     // Read the same authoritative image selection used on page reload.
                     // A screenshot update must not temporarily replace the row's box art.
+                    if (typeof gameInspectorDetailsCache !== 'undefined') gameInspectorDetailsCache.clear();
                     await loadGameLibrary(gameLibraryInput(), state.key);
                 }
                 state.candidate = null;

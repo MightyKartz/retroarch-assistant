@@ -67,7 +67,7 @@ function gmRenderFiles() {
         ? gameManagement.analysisFiles.map(file => ({name:file.name, size:gameSize(file.size), state:file.state}))
         : sources.map(path => ({name:path.replaceAll('\\', '/').split('/').pop(), path, dir:gameManagement.sourceKind === 'directory'}));
     for (const file of rows.slice(0, 6)) {
-        const row = wbElement('div', 'gm-file-row'); if (file.path) row.title = file.path;
+        const row = wbElement('div', 'gm-file-row'); if (file.path && !/^(mtp|adb):\/\//.test(file.path)) row.title = file.path;
         row.append(wbIcon(file.dir ? 'layout-grid' : 'device-gamepad'), wbElement('span', 'gm-file-name', file.name));
         if (file.state === 'existing') row.append(wbElement('span', 'gm-file-tag', workbenchText('已存在', 'Already there')));
         else if (file.state === 'conflict') row.append(wbElement('span', 'gm-file-tag gm-file-conflict', workbenchText('冲突', 'Conflict')));
@@ -129,7 +129,7 @@ function closeGameManagement({returnToLibrary = false} = {}) {
     if (returnToLibrary) closeGameFiles();
     else if (typeof gameFilesView !== 'undefined') gameFilesView?.refresh();
     (document.getElementById('game-files-workspace')?.hidden === false
-        ? document.getElementById('game-files-add') : document.getElementById('game-files-button'))?.focus();
+        ? document.getElementById('game-files-add') : document.getElementById('overview-files-entry'))?.focus();
 }
 function gmInput(form, id, zh, en, value = '') {
     const label = wbElement('label', 'gm-field', workbenchText(zh, en));
@@ -370,6 +370,7 @@ async function applyGameManagement() {
             results.replaceChildren();
         }
         const playlistPath = gameManagement.mode === 'import' ? result.playlist_path : previousPlaylist;
+        if (typeof invalidateGameLibraryCache === 'function') invalidateGameLibraryCache();
         resetGameLibrary();
         await refreshLibraryPlaylists([playlistPath]);
         const selected = currentDeviceScan?.playlists.findIndex(playlist => playlist.path === playlistPath);
@@ -399,15 +400,19 @@ function renderGameSelection(visible) {
     const hasSelection = Boolean(gameLibrary.selection.size) && Boolean(gameLibrary.data?.items.length);
     const items = (gameLibrary.data?.items || []).filter(item => typeof workbenchOverview === 'undefined'
         || workbenchOverview.scope === 'all' || wbStorageKind(item.rom_path) === workbenchOverview.scope);
-    const missingCount = hasSelection ? 0 : items.filter(item => gameMatchesImageFilter(item, 'missing')).length;
+    const missingSummary = hasSelection ? { total: 0, bannerText: '' }
+        : typeof describeMissingArtwork === 'function' ? describeMissingArtwork(items)
+        : { total: items.filter(item => gameMatchesImageFilter(item, 'missing')).length, bannerText: '' };
+    const missingCount = missingSummary.total;
     toolbar.hidden = !hasSelection && !missingCount;
     if (toolbar.hidden) return;
     if (!hasSelection) {
         toolbar.classList.add('has-status');
         const complete = gmButton('补全当前列表', 'Complete this list', () => startCompletion());
         complete.id = 'games-complete-button'; complete.disabled = document.getElementById('preview-button').disabled;
+        const statusText = missingSummary.bannerText || workbenchText(`${missingCount} 款游戏的图片待补全`, `${missingCount} ${missingCount === 1 ? 'game' : 'games'} missing artwork`);
         toolbar.append(wbIcon('photo'),
-            wbElement('span', 'overview-status-text', workbenchText(`${missingCount} 款游戏的图片待补全`, `${missingCount} ${missingCount === 1 ? 'game' : 'games'} missing artwork`)),
+            wbElement('span', 'overview-status-text', statusText),
             complete);
         return;
     }

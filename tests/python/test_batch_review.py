@@ -198,31 +198,31 @@ def base_change(**overrides):
 @pytest.mark.parametrize('change,names,images,expected', [
     # Trusted rename, no artwork source: rename applies, artwork gap is manual.
     (base_change(thumbnail_source=None, artwork_gallery_status='not_found'), True, True,
-     {'rename': True, 'artwork': False, 'manual': True}),
+     {'rename': True, 'artwork': False, 'manual': True, 'reasons': ['artwork']}),
     (base_change(thumbnail_source=None, artwork_gallery_status='unavailable'), True, True,
-     {'rename': True, 'artwork': False, 'manual': True}),
+     {'rename': True, 'artwork': False, 'manual': True, 'reasons': ['artwork']}),
     # Complete game, gallery empty: nothing to do, nothing manual.
     (base_change(original_item_label='游戏', thumbnail_source=None, artwork_gallery_status='not_found',
                  cover_exists=True, artwork={'Named_Boxarts': {'status': 'exists'}}), True, True,
-     {'rename': False, 'artwork': False, 'manual': False}),
+     {'rename': False, 'artwork': False, 'manual': False, 'reasons': []}),
     # Untranslatable English name, artwork complete: manual name gap only.
     (base_change(new_label='Game', cover_exists=True,
                  artwork={'Named_Boxarts': {'status': 'exists'}}), True, True,
-     {'rename': False, 'artwork': False, 'manual': True}),
+     {'rename': False, 'artwork': False, 'manual': True, 'reasons': ['name']}),
     # Untranslatable English name and no artwork source: one manual entry.
     (base_change(new_label='Game', thumbnail_source=None, artwork_gallery_status='not_found'), True, True,
-     {'rename': False, 'artwork': False, 'manual': True}),
+     {'rename': False, 'artwork': False, 'manual': True, 'reasons': ['name', 'artwork']}),
     # Conflicting identity blocks auto-apply but stays manual.
     (base_change(identity={'requires_review': True}, thumbnail_source=None,
                  artwork_gallery_status='not_found'), True, True,
-     {'rename': False, 'artwork': False, 'manual': True}),
+     {'rename': False, 'artwork': False, 'manual': True, 'reasons': ['identity', 'name', 'artwork']}),
     # Names-only run: rename applies, artwork never counted.
     (base_change(thumbnail_source=None, artwork_gallery_status='unavailable'), True, False,
-     {'rename': True, 'artwork': False, 'manual': False}),
+     {'rename': True, 'artwork': False, 'manual': False, 'reasons': []}),
     # Artwork-only run on a complete, untranslatable game: nothing to do.
     (base_change(new_label='Game', cover_exists=True,
                  artwork={'Named_Boxarts': {'status': 'exists'}}), False, True,
-     {'rename': False, 'artwork': False, 'manual': False}),
+     {'rename': False, 'artwork': False, 'manual': False, 'reasons': []}),
 ], ids=['rename-gallery-not-found', 'rename-gallery-unavailable', 'complete-game',
         'untranslatable-complete', 'untranslatable-no-source', 'identity-conflict',
         'names-only-rename', 'images-only-complete'])
@@ -251,4 +251,4 @@ def test_classify_change_artwork_only_uses_current_label_for_missing_images(tmp_
                               str(tmp_path), 'NES', {})
     assert checked == ['Game']
     assert change['new_label'] == 'Game'
-    assert verdict == {'rename': False, 'artwork': False, 'manual': False}
+    assert verdict == {'rename': False, 'artwork': False, 'manual': False, 'reasons': []}

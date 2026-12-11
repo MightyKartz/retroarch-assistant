@@ -1,8 +1,19 @@
 /* Local-copy storage workflow: source/library/input changes invalidate the server analysis. */
+const OPTICAL_SYSTEMS=new Set(['Sega - Saturn','Sony - PlayStation','NEC - PC Engine CD - TurboGrafx-CD']);
+const STORAGE_SYSTEMS=new Set([...OPTICAL_SYSTEMS,'Nintendo - Nintendo Entertainment System','Nintendo - Super Nintendo Entertainment System','Nintendo - Game Boy','Nintendo - Game Boy Color','Nintendo - Game Boy Advance','Sega - Mega Drive - Genesis']);
+const STORAGE_ALIASES={NES:'Nintendo - Nintendo Entertainment System',SNES:'Nintendo - Super Nintendo Entertainment System',GB:'Nintendo - Game Boy',GBC:'Nintendo - Game Boy Color',GBA:'Nintendo - Game Boy Advance',MD:'Sega - Mega Drive - Genesis',SS:'Sega - Saturn',PS1:'Sony - PlayStation'};
+function storagePlaylist(opticalOnly){
+    const wanted=opticalOnly?OPTICAL_SYSTEMS:STORAGE_SYSTEMS;
+    const sysOf=system=>STORAGE_ALIASES[system]||system||'';
+    const path=document.getElementById('playlist_path').value,system=document.getElementById('system_name').value;
+    if(path&&wanted.has(sysOf(system)))return {playlist_path:path,system};
+    const hit=((typeof currentDeviceScan!=='undefined'?currentDeviceScan:null)?.playlists||[]).find(p=>p.valid!==false&&wanted.has(sysOf(p.system)));
+    return hit?{playlist_path:hit.path,system:hit.system||''}:{playlist_path:path,system};
+}
 const storageTask={busy:false,job:null,analysis:null,key:null,revision:0,report:null,selected:new Set()};
 const storageField=name=>document.getElementById('storage-'+name);
 const storageBytes=value=>value==null?'未知':value<1024?value+' B':value<1024*1024?(value/1024).toFixed(2)+' KiB':(value/1024/1024).toFixed(2)+' MiB';
-function storagePayload(){return {playlist_path:document.getElementById('playlist_path').value,system:document.getElementById('system_name').value,
+function storagePayload(){return {...storagePlaylist(true),
     workspace:storageField('workspace').value.trim(),tool:storageField('tool').value.trim()};}
 function storageKey(){return JSON.stringify(storagePayload());}
 function invalidateStoragePlan(){storageTask.revision++;storageTask.analysis=null;storageTask.key=null;storageTask.report=null;storageTask.selected.clear();storageField('analysis').hidden=true;storageField('convert').disabled=true;}
@@ -73,18 +84,23 @@ async function analyzeStorage(){
             const line=document.createElement('p');line.textContent=text;detail.appendChild(line);
         }
         const rows=storageField('rows');rows.replaceChildren();
+        const skipped = result.rows.filter(row => !['cue', 'chd', 'm3u'].includes(row.format));
+        const other = document.createElement('details');
+        const skippedTitle = document.createElement('summary');
+        skippedTitle.textContent = workbenchText(`其他格式（${skipped.length} 项，不转换）`, `Other formats (${skipped.length}, not converted)`);
+        other.append(skippedTitle);
         for(const row of result.rows){
-            const article=document.createElement('article');article.className='storage-row';rows.appendChild(article);
-            const label=document.createElement('label'),check=document.createElement('input');check.type='checkbox';check.checked=row.eligible;check.disabled=!row.eligible;
-            if(row.eligible)storageTask.selected.add(row.id);
+            const article=document.createElement('article');article.className='storage-row';(skipped.includes(row) ? other : rows).appendChild(article);
+            const label=document.createElement('label'),check=document.createElement('input');check.type='checkbox';check.checked=false;check.disabled=!row.eligible;
             check.onchange=()=>{if(check.checked)storageTask.selected.add(row.id);else storageTask.selected.delete(row.id);updateStorageSelection();};
             label.appendChild(check);const title=document.createElement('strong');title.textContent=row.path;label.appendChild(title);article.appendChild(label);
             for(const text of [row.format.toUpperCase()+(row.eligible?' → CHD':' · 不转换')+' · '+storageBytes(row.source_bytes??row.size),...(row.eligible?['输出文件：'+row.output_name]:[]),...row.issues,...row.shared_sources.map(path=>'多个光盘共享源文件，按唯一文件统计且不清理：'+path),
                 ...row.core.map(core=>(core.declares_chd?'官方声明支持 CHD':'CHD 支持未知')+' · '+core.path+'；安装版本和运行未验证'),
                 '直接列表引用 '+row.references.length+' 项；原文件与引用始终保留']){
-                const line=document.createElement('p');line.textContent=text;article.appendChild(line);
+                const line=document.createElement('p');line.textContent=text.replace('文件未就绪：unmapped', workbenchText('未配置设备路径映射，请在游戏详情中配置路径映射后重新分析。', 'Device path mapping is missing. Configure it in game details, then analyze again.'));article.appendChild(line);
             }
         }
+        if (skipped.length) rows.append(other);
         updateStorageSelection();
     }catch(error){storageField('status').textContent=error.message;}
 }
@@ -101,7 +117,10 @@ async function convertStorage(){
             '通过 CHD verify 与解压后的逐轨扇区比对；尚未验证核心加载、换盘或存档。列表和原文件未修改。']){
             const line=document.createElement('p');line.textContent=text;panel.appendChild(line);
         }
-        const deploy=document.createElement('button');deploy.type='button';deploy.className='btn btn-muted';wbIconButton(deploy,'upload',workbenchText('预览回传／替换方案','Preview transfer or replacement'));deploy.onclick=()=>{closeStorageOptimization();openChdDeployment(result);};panel.appendChild(deploy);
+        const deploy=document.createElement('button');deploy.type='button';deploy.className='btn btn-muted';
+        const deployLabel=workbenchText('预览回传／替换方案','Preview transfer or replacement');
+        deploy.append(wbIcon('upload'),document.createTextNode(deployLabel));deploy.setAttribute('aria-label',deployLabel);
+        deploy.onclick=()=>{closeStorageOptimization();openChdDeployment(result);};panel.appendChild(deploy);
         storageField('status').textContent='已完成。原文件保留；任务记录已保存，可在操作记录查看。';
     }catch(error){storageField('status').textContent=error.message+'；已验证输出与错误记录见操作记录。';}
 }

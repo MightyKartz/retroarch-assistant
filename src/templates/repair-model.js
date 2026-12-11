@@ -323,6 +323,7 @@ function getMatchReasonLabel(info, change) {
     const hasChinese = hasChineseDisplayName(label);
 
     if (info.kind === 'review') {
+        if (change.name_confirmed) return workbenchText('名称已确认保留，图片或 ROM 版本仍需核对', 'Name confirmed; artwork or ROM version still needs review');
         if (info.source === 'backend-missing') return uiText('后端状态缺失');
         if (!hasChinese) return uiText('缺少中文名');
         if (!thumb) return uiText('缺少封面源');
@@ -349,7 +350,7 @@ function getMatchInfo(change) {
         const action = repairActionStatus(change, getRepairMode());
         const actionKind = action === 'incomplete' ? 'review' : action;
         const status = statusMap[actionKind] || statusMap.review;
-        const nameReady = currentMatchesWriteName(change) && hasChineseDisplayName(change.new_label);
+        const nameReady = currentMatchesWriteName(change) && (change.name_confirmed || hasChineseDisplayName(change.new_label));
         const score = Number(change.match_score);
         return {
             kind: status.kind || actionKind,
@@ -410,8 +411,7 @@ function getRemoteCoverUrl(change) {
 }
 
 function buildThumbnailUrl(system, source, kind = 'Named_Boxarts') {
-    const filename = sanitizeFilename(source) + '.png';
-    return `https://thumbnails.libretro.com/${encodeURIComponent(system)}/${encodeURIComponent(kind)}/${encodeURIComponent(filename)}`;
+    return `/api/artwork/thumbnail?system=${encodeURIComponent(system)}&kind=${encodeURIComponent(kind)}&name=${encodeURIComponent(sanitizeFilename(source))}`;
 }
 
 function sanitizeFilename(name) {

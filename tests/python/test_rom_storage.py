@@ -122,8 +122,8 @@ def test_fake_mtp_two_storages_only_download_to_computer(library,monkeypatch):
     monkeypatch.setattr('disc_inspection.profiles',lambda:{remote.rsplit('/',2)[0]:[
         {'android_directory':'/storage/CARD/Roms/GBA','directory':root}]})
     original_digest=chd_io.digest
-    monkeypatch.setattr(chd_io,'digest',lambda path,cancelled=lambda:None:__import__('hashlib').sha256(raw).hexdigest() if path==remote else original_digest(str(rom) if path==source else path,cancelled))
-    def download(path,target,cancelled):
+    monkeypatch.setattr(chd_io,'digest',lambda path,cancelled=lambda:None,on_bytes=None:__import__('hashlib').sha256(raw).hexdigest() if path==remote else original_digest(str(rom) if path==source else path,cancelled))
+    def download(path,target,cancelled,on_bytes=None):
         assert path==source
         with rom.open('rb') as source_file,Path(target).open('xb') as dest:dest.write(source_file.read())
     monkeypatch.setattr(ops.mtp,'download_file',download)

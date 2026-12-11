@@ -1,7 +1,7 @@
 /* Stage 4A owns its plan, selection and directory browser independently of CHD. */
 const romStorage={busy:false,job:null,analysis:null,key:null,revision:0,report:null,selected:new Set(),pickerRevision:0,browsePath:null,parent:null,pickField:null};
 const romField=name=>document.getElementById('rom-storage-'+name);
-function romPayload(){return {playlist_path:document.getElementById('playlist_path').value,system:document.getElementById('system_name').value,
+function romPayload(){return {...storagePlaylist(false),
     source_directory:romField('source').value,target_directory:romField('target').value,workspace:romField('workspace').value.trim()};}
 function romKey(){return JSON.stringify(romPayload());}
 function invalidateRomStorage(){romStorage.revision++;romStorage.analysis=null;romStorage.key=null;romStorage.report=null;romStorage.selected.clear();romField('analysis').hidden=true;romField('convert').disabled=true;romField('relocate').disabled=true;romField('result').hidden=true;}

@@ -273,3 +273,35 @@ def test_task_activity_survives_completion_and_is_bounded_for_settings():
     assert len(snapshot['messages']) == 200
     assert snapshot['messages'][0] == '图片 50'
     assert snapshot['messages'][-1] == '图片 249'
+
+
+def test_webcontent_recovery_reloads_rate_limits_and_is_idempotent(capsys):
+    import desktop_window
+
+    class Delegate:
+        pass
+
+    class WebView:
+        def __init__(self):
+            self.reloads = 0
+        def reload(self):
+            self.reloads += 1
+
+    now = [100.0]
+    assert desktop_window._install_webcontent_recovery(Delegate, max_reloads=3, window_seconds=10.0, clock=lambda: now[0])
+    handler = Delegate.webViewWebContentProcessDidTerminate_
+    webview = WebView()
+    for _ in range(3):
+        handler(object(), webview)
+    assert webview.reloads == 3
+    handler(object(), webview)
+    assert webview.reloads == 3
+    assert '已停止自动重载' in capsys.readouterr().out
+
+    now[0] = 111.0
+    handler(object(), webview)
+    assert webview.reloads == 4
+
+    assert desktop_window._install_webcontent_recovery(Delegate, max_reloads=1, window_seconds=1.0, clock=lambda: 0)
+    assert Delegate.webViewWebContentProcessDidTerminate_ is handler
+    assert Delegate._plcn_webcontent_recovery is True

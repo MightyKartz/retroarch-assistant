@@ -1,5 +1,12 @@
 /* Browsing is read-only; management actions use server-owned review plans. */
 const gameLibrary = { key: null, controller: null, data: null, error: '', loading: false, limit: 100, filter: 'all', notice: '', selection: new Set(), view: 'grid', activeIndex: null };
+const gameLibraryCache = new Map();
+
+function invalidateGameLibraryCache(key = null) {
+    if (key) gameLibraryCache.delete(key);
+    else gameLibraryCache.clear();
+    if (typeof gameInspectorDetailsCache !== 'undefined') gameInspectorDetailsCache.clear();
+}
 
 function gameLibraryInput() {
     return ['playlist_path', 'system_name'].map(id => document.getElementById(id).value.trim()).concat(getThumbnailsDirectory());
@@ -12,7 +19,7 @@ function resetGameLibrary() {
     Object.assign(gameLibrary, { key: null, controller: null, data: null, error: '', loading: false, limit: 100, filter: 'all', notice: '' });
 }
 
-async function loadGameLibrary(input, key) {
+async function loadGameLibrary(input, key, { silent = false } = {}) {
     const controller = new AbortController();
     gameLibrary.controller = controller;
     try {
@@ -20,14 +27,20 @@ async function loadGameLibrary(input, key) {
         const data = await desktopRequest('/api/playlist/items?' + params, undefined, {signal: controller.signal});
         if (data.error) throw new Error(data.error);
         if (gameLibrary.controller !== controller || key !== JSON.stringify(gameLibraryInput())) return;
+        const previous = silent ? JSON.stringify(gameLibrary.data) : '';
         gameLibrary.data = data;
+        if (typeof syncWorkbenchOverviewPlaylist === 'function') syncWorkbenchOverviewPlaylist(data);
+        gameLibraryCache.set(key, data);
+        if (gameLibraryCache.size > 30) gameLibraryCache.delete(gameLibraryCache.keys().next().value);
+        if (silent && previous === JSON.stringify(data)) return;
     } catch (error) {
         if (gameLibrary.controller !== controller || key !== JSON.stringify(gameLibraryInput())) return;
-        if (error.name !== 'AbortError') gameLibrary.error = error.message;
+        if (!silent && error.name !== 'AbortError') gameLibrary.error = error.message;
     } finally {
         if (gameLibrary.controller === controller && key === JSON.stringify(gameLibraryInput())) {
+            const wasLoading = gameLibrary.loading;
             gameLibrary.loading = false;
-            renderWorkbench();
+            if (!silent || wasLoading || gameLibrary.data) renderWorkbench();
         }
     }
 }
@@ -48,9 +61,15 @@ function syncGameLibrary(state) {
     if (key !== gameLibrary.key) {
         resetGameLibrary();
         gameLibrary.key = key;
-        gameLibrary.loading = true;
-        document.getElementById('game-library-search').value = '';
-        loadGameLibrary(input, key);
+        const search = document.getElementById('game-library-search');
+        if (search) search.value = '';
+        if (gameLibraryCache.has(key)) {
+            gameLibrary.data = gameLibraryCache.get(key);
+            loadGameLibrary(input, key, { silent: true });
+        } else {
+            gameLibrary.loading = true;
+            loadGameLibrary(input, key);
+        }
     }
     const discs = document.getElementById('game-library-discs');
     discs.hidden = !['Sega - Saturn','Sony - PlayStation','SS','PS1'].includes(input[1]);
@@ -60,9 +79,9 @@ function syncGameLibrary(state) {
     const title = document.getElementById('workspace-title');
     title.textContent = name;
     if (data && typeof title.append === 'function') {
-        title.append(wbElement('span', 'workspace-count', formatGameCount(data.items.length)));
+        title.append(' ', wbElement('span', 'workspace-count', formatGameCount(data.items.length)));
     }
-    title.title = input[0];
+    title.title = '';
     renderGameLibrary();
 }
 
@@ -113,10 +132,43 @@ function showGameLibraryToast(message) {
     if (message) gameLibraryToastTimer = setTimeout(() => { toast.hidden = true; }, 6000);
 }
 
+function describeMissingArtwork(items) {
+    const missingItems = items.filter(item => gameMatchesImageFilter(item, 'missing'));
+    const total = missingItems.length;
+    if (!total) return { total: 0, boxart: 0, snap: 0, title: 0, filterLabel: ['缺图', 'Missing artwork'], bannerText: '' };
+    let boxart = 0, snap = 0, title = 0;
+    for (const item of missingItems) {
+        if (!item.artwork_status) {
+            if (item.image_status === 'missing') boxart += 1;
+            continue;
+        }
+        const kinds = missingArtworkKinds(item);
+        if (kinds.includes('Named_Boxarts')) boxart += 1;
+        if (kinds.includes('Named_Snaps')) snap += 1;
+        if (kinds.includes('Named_Titles')) title += 1;
+    }
+    const extraZh = snap && title ? '截图/标题图' : snap ? '游戏截图' : '标题图';
+    const extraEn = snap && title ? 'screenshots/titles' : snap ? 'screenshots' : 'title screens';
+    const hasExtra = snap > 0 || title > 0;
+    const filterLabel = boxart === 0
+        ? (snap && title ? ['缺截图/标题图', 'Missing snaps/titles'] : snap ? ['缺截图', 'Missing snaps'] : ['缺标题图', 'Missing titles'])
+        : hasExtra ? ['缺封面/配图', 'Incomplete artwork'] : ['缺封面', 'Missing box art'];
+    const gamesEn = count => `${count} ${count === 1 ? 'game' : 'games'}`;
+    const bannerText = boxart === 0
+        ? workbenchText(`${total} 款游戏缺少${extraZh}（封面已齐）`, `${gamesEn(total)} missing ${extraEn} (box art ready)`)
+        : !hasExtra
+            ? workbenchText(`${total} 款游戏缺少封面`, `${gamesEn(total)} missing box art`)
+            : boxart === total
+                ? workbenchText(`${total} 款游戏缺少封面与${extraZh}`, `${gamesEn(total)} missing box art & ${extraEn}`)
+                : workbenchText(`${boxart} 款缺封面，另 ${total - boxart} 款缺${extraZh}`, `${boxart} missing box art, ${total - boxart} missing ${extraEn}`);
+    return { total, boxart, snap, title, filterLabel, bannerText };
+}
+
 function renderGameLibraryFilters(items) {
-    for (const [filter, zh, en] of [['all', '全部', 'All'], ['missing', '图片待补全', 'Missing artwork'], ['problem', '需检查', 'Check']]) {
+    const missingSummary = describeMissingArtwork(items);
+    for (const [filter, zh, en] of [['all', '全部', 'All'], ['missing', ...missingSummary.filterLabel], ['problem', '需检查', 'Check']]) {
         const button = document.getElementById('game-library-filter-' + filter);
-        const count = items.filter(item => gameMatchesImageFilter(item, filter)).length;
+        const count = filter === 'missing' ? missingSummary.total : items.filter(item => gameMatchesImageFilter(item, filter)).length;
         button.textContent = workbenchText(zh, en) + ' ' + count;
         button.setAttribute('aria-pressed', String(gameLibrary.filter === filter));
         button.disabled = gameLibrary.loading;
@@ -136,13 +188,15 @@ function renderGameLibrary() {
     panel.setAttribute('aria-busy', String(gameLibrary.loading));
     panel.setAttribute('aria-label', text('当前游戏列表', 'Current games'));
     const search = document.getElementById('game-library-search');
-    const systemName = gameLibraryInput()[1];
-    const systemAbbreviation = systemName ? getSystemAbbreviation(systemName) : '';
-    search.placeholder = systemAbbreviation
-        ? text(`搜索 ${systemAbbreviation} 游戏`, `Search ${systemAbbreviation} games`)
-        : text('搜索游戏或 ROM', 'Search games or ROMs');
-    search.setAttribute('aria-label', search.placeholder);
-    search.disabled = gameLibrary.loading || !gameLibrary.data;
+    if (search) {
+        const systemName = gameLibraryInput()[1];
+        const systemAbbreviation = systemName ? getSystemAbbreviation(systemName) : '';
+        search.placeholder = systemAbbreviation
+            ? text(`搜索 ${systemAbbreviation} 游戏`, `Search ${systemAbbreviation} games`)
+            : text('搜索游戏或 ROM', 'Search games or ROMs');
+        search.setAttribute('aria-label', search.placeholder);
+        search.disabled = gameLibrary.loading || !gameLibrary.data;
+    }
     const hasImageDirectory = Boolean(gameLibraryInput()[2]);
     document.getElementById('image-directory-notice').hidden = hasImageDirectory;
     document.getElementById('image-directory-message').textContent = text('尚未指定图片目录，设置后可检查和补全游戏图片。', 'Choose an artwork folder to check and fill in game images.');
@@ -153,11 +207,13 @@ function renderGameLibrary() {
     retry.hidden = !gameLibrary.error;
     const items = (gameLibrary.data?.items || []).filter(item => typeof workbenchOverview === 'undefined'
         || workbenchOverview.scope === 'all' || wbStorageKind(item.rom_path) === workbenchOverview.scope);
+    const filters = document.getElementById('game-library-filters');
+    if (filters) filters.hidden = gameLibrary.loading && !items.length;
     renderGameLibraryFilters(items);
 
-    const query = search.value.trim().toLowerCase();
+    const query = (search?.value || '').trim().toLowerCase();
     const filtered = items.filter(item => gameMatchesImageFilter(item, gameLibrary.filter)
-        && [item.label, item.rom_name].some(value => value.toLowerCase().includes(query)));
+        && (!query || [item.label, item.rom_name].some(value => value.toLowerCase().includes(query))));
     status.textContent = gameLibrary.loading ? text('正在读取游戏列表…', 'Loading games…')
         : gameLibrary.error ? text('读取失败：', 'Could not read list: ') + gameLibrary.error
         : !items.length ? text('此列表没有游戏。', 'This list has no games.')
@@ -170,7 +226,7 @@ function renderGameLibrary() {
     }
     const tbody = document.getElementById('game-library-rows');
     tbody.replaceChildren();
-    for (const item of filtered.slice(0, gameLibrary.limit)) {
+    for (const item of gameLibrary.view === 'list' ? filtered.slice(0, gameLibrary.limit) : []) {
         const row = document.createElement('tr');
         row.dataset.gameRow = item.index;
         row.classList.toggle('selected', gameLibrary.selection.has(item.index));
@@ -244,6 +300,7 @@ function retryGameLibrary(activeIndex = null) {
     const key = JSON.stringify(input);
     const filter = key === gameLibrary.key ? gameLibrary.filter : 'all';
     const limit = key === gameLibrary.key ? gameLibrary.limit : 100;
+    invalidateGameLibraryCache(key);
     resetGameLibrary();
     Object.assign(gameLibrary, {key, loading:true, activeIndex, filter, limit});
     loadGameLibrary(input, key);

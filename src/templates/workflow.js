@@ -2,6 +2,7 @@
 function repairActionStatus(change, mode = 'both') {
     const unfinished = Object.values(change.artwork || {}).some(image => image.status !== 'exists');
     if ((change.applied || change.match_status === 'applied') && (mode === 'names' || !unfinished)) return 'applied';
+    if (mode === 'names' && change.name_confirmed && change.new_label === change.original_item_label) return 'ready';
     if (change.identity?.requires_review && !change.identity_name_edited) return 'incomplete';
     if (mode !== 'names' && ['not_found','unavailable'].includes(change.artwork_gallery_status) && !change.artwork_source_confirmed) return 'incomplete';
     if (change.artwork_blocked && mode !== 'names') return 'incomplete';
@@ -175,7 +176,10 @@ function renderWorkbench() {
     const backToSystems = document.getElementById('back-to-systems');
     backToSystems.hidden = !playlistPath || !state.hasLibrary || state.previewValid;
     backToSystems.disabled = state.busy;
-    backToSystems.textContent = workbenchText('全部主机', 'All systems');
+    const backLabel = workbenchText('返回全部主机', 'Back to all systems');
+    backToSystems.title = backLabel;
+    backToSystems.setAttribute('aria-label', backLabel);
+    if (typeof wbIcon === 'function' && !backToSystems.querySelector?.('.icon')) backToSystems.replaceChildren(wbIcon('arrow-left'));
     renderLibraryOverview(showOverview);
     document.getElementById('workspace-empty').hidden = showOverview || state.previewValid
         || Boolean(playlistPath && workbench.operation !== 'preview');
@@ -204,7 +208,7 @@ function renderWorkbench() {
         ? (libraryRoot.startsWith('mtp://') ? 'MTP · ' : libraryRoot.startsWith('adb://') ? 'ADB · ' : workbenchText('本地 · ', 'Local · ')) + shortPath(libraryRoot)
         : workbenchText('手动选择的列表', 'Manually selected list');
     renderDeviceStorage();
-    document.getElementById('library-location').title = document.getElementById('retroarch_root').value;
+    document.getElementById('library-location').title = /^(mtp|adb):\/\//.test(libraryRoot) ? '' : libraryRoot;
     document.querySelectorAll('[data-input-control], #scanned-playlists button').forEach(control => {
         control.disabled = state.busy;
     });

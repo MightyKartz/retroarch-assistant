@@ -20,7 +20,8 @@ function renderLibraryRead() {
     document.getElementById('library-read-title').textContent = title;
     document.getElementById('library-read-message').textContent = message;
     document.getElementById('library-read-spinner').hidden = failed;
-    document.getElementById('library-read-actions').hidden = !failed;
+    document.getElementById('library-read-actions').hidden = false;
+    document.getElementById('library-read-retry').hidden = !failed;
     document.getElementById('library-read-note').textContent = workbenchText(failed ? '检查掌机连接后重试，或选择其他游戏库。' : '首次读取掌机可能需要一些时间，请保持连接。', failed ? 'Check the connection and retry, or choose another library.' : 'The first read may take a moment. Keep your device connected.');
     for (const [id,zh,en,icon] of [['library-read-retry','重新读取','Retry','refresh'],['library-read-switch','切换设备','Switch device','device-gamepad']]) wbIconButton(document.getElementById(id), icon, workbenchText(zh,en));
     document.getElementById('library-read-banner-retry').textContent = workbenchText('重试','Retry');
@@ -45,11 +46,33 @@ function retryLibraryRead() {
 function leaveLibraryRead() {
     libraryRead.owner = ''; libraryRead.error = ''; renderLibraryRead(); showLibraryHome();
 }
+let wbIconSpriteReady = false;
+if (typeof window !== 'undefined' && typeof fetch === 'function' && typeof document !== 'undefined') {
+    fetch('/assets/workbench-icons.svg').then(res => res.ok ? res.text() : '').then(markup => {
+        if (!markup || !document.body) return;
+        let host = document.getElementById('wb-icon-sprite');
+        if (!host) {
+            host = document.createElement('div');
+            host.id = 'wb-icon-sprite';
+            host.hidden = true;
+            host.setAttribute('aria-hidden', 'true');
+            document.body.prepend(host);
+        }
+        host.innerHTML = markup;
+        const svg = host.querySelector('svg');
+        if (svg) svg.setAttribute('aria-hidden', 'true');
+        wbIconSpriteReady = true;
+        document.querySelectorAll('svg.icon use').forEach(use => {
+            const href = use.getAttribute('href') || '';
+            if (href.startsWith('/assets/workbench-icons.svg#')) use.setAttribute('href', '#' + href.split('#')[1]);
+        });
+    }).catch(() => {});
+}
 function wbIcon(name) {
     const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     icon.classList.add('icon'); icon.setAttribute('aria-hidden', 'true');
     const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
-    use.setAttribute('href', '/assets/workbench-icons.svg#' + name); icon.append(use); return icon;
+    use.setAttribute('href', (wbIconSpriteReady ? '#' : '/assets/workbench-icons.svg#') + name); icon.append(use); return icon;
 }
 function wbIconButton(button, name, label) {
     button.classList.add('dialog-icon-button');
@@ -62,7 +85,22 @@ function wbSystemIcon(system) {
 }
 function wbElement(tag, className, text) {
     const el = document.createElement(tag); el.className = className;
+    if (tag === 'summary') el.setAttribute('role', 'button');
     if (text !== undefined) el.textContent = text; return el;
+}
+function enhanceDetailsAccessibility(root = document) {
+    const syncDetails = details => {
+        let summary = null;
+        try { summary = details.querySelector?.(':scope > summary') || null; } catch (error) { summary = null; }
+        if (!summary) summary = Array.from(details.children || []).find(child => child.tagName?.toLowerCase() === 'summary') || null;
+        if (!summary) return;
+        if (!summary.getAttribute('role')) summary.setAttribute('role', 'button');
+        summary.setAttribute('aria-expanded', String(Boolean(details.open)));
+    };
+    const tag = root?.tagName?.toLowerCase();
+    if (tag === 'details') syncDetails(root);
+    if (tag === 'summary' && root.parentElement?.tagName?.toLowerCase() === 'details') syncDetails(root.parentElement);
+    if (root?.querySelectorAll) for (const details of root.querySelectorAll('details')) syncDetails(details);
 }
 /* <dialog>.showModal() focuses the first control when no [autofocus] element
    claims it — a prompt selects no button by default, so focus lands on the
@@ -70,7 +108,24 @@ function wbElement(tag, className, text) {
    tabindex="-1" autofocus on their heading). Callers that want a specific
    control focused do so right after. */
 function showModal(dialog) {
+    dialog.setAttribute('aria-modal', 'true');
+    dialog.removeAttribute?.('role');
+    if (typeof dialog.addEventListener === 'function' && !dialog._axRoleResetBound) {
+        dialog._axRoleResetBound = true;
+        dialog.addEventListener('close', () => dialog.removeAttribute?.('role'));
+    }
     dialog.showModal();
+    // macOS WKWebView can collapse AXWebArea to 0 children when showModal()
+    // opens on a populated page; setting role="dialog" after modal layout
+    // settles forces WebKit to rebuild the dialog's accessibility subtree.
+    if (typeof setTimeout === 'function') {
+        clearTimeout(dialog._axRoleTimer);
+        dialog._axRoleTimer = setTimeout(() => {
+            if (dialog.open) dialog.setAttribute?.('role', 'dialog');
+        }, 60);
+    } else {
+        dialog.setAttribute?.('role', 'dialog');
+    }
     const active = document.activeElement;
     if (!active || !dialog.contains(active)
         || !active.matches('button, input, select, textarea, a[href]')) return;
@@ -101,6 +156,36 @@ function wbCoverFrameRatio(system) {
 
 function wbStorageKind(path) {
     return /^\/(?:storage\/(?:emulated|self)|sdcard)\//.test(path) ? 'internal' : path.startsWith('/storage/') ? 'card' : 'local';
+}
+function buildPlaylistOverviewFromItems(playlistPath, system, items) {
+    const locations = {};
+    const pending = [];
+    const chinese = /[\u3400-\u4dbf\u4e00-\u9fff\u{20000}-\u{323af}]/u;
+    for (const item of items) {
+        const kind = wbStorageKind(item.rom_path || '');
+        const location = locations[kind] ||= {count:0, covers:[], missing:0, non_chinese_names:0};
+        location.count++;
+        const hasChinese = chinese.test(item.label || '');
+        if (!item.name_confirmed && !hasChinese) location.non_chinese_names++;
+        if (item.image_url && item.artwork_status?.Named_Boxarts === 'exists' && location.covers.length < 5
+                && !location.covers.some(cover => cover.url === item.image_url))
+            location.covers.push({url:item.image_url, label:item.label});
+        const missing = item.artwork_status ? item.artwork_status.Named_Boxarts !== 'exists' : !item.image_url;
+        if (missing) location.missing++;
+        if (item.index != null && (missing || (!item.name_confirmed && !hasChinese)))
+            pending.push({index:item.index, path:item.rom_path, kind, label:item.label});
+    }
+    return {system, path:playlistPath, locations, pending_entries:pending};
+}
+function syncWorkbenchOverviewPlaylist(data) {
+    if (!data?.playlist_path || !Array.isArray(data.items) || !workbenchOverview.data?.playlists) return;
+    const overview = buildPlaylistOverviewFromItems(data.playlist_path, data.system, data.items);
+    const index = workbenchOverview.data.playlists.findIndex(playlist => playlist.path === data.playlist_path);
+    if (index >= 0) workbenchOverview.data.playlists[index] = overview;
+    else workbenchOverview.data.playlists.push(overview);
+    searchPalette.indexKey = '';
+    renderWorkbenchOverview(!document.getElementById('library-overview').hidden);
+    renderWorkbenchChrome(workbenchSnapshot());
 }
 function setStorageScope(scope) {
     workbenchOverview.scope = scope;
@@ -164,6 +249,8 @@ async function loadWorkbenchOverview(key, root) {
 }
 function refreshWorkbenchOverview() {
     workbenchOverview.key = workbenchOverview.loadedKey = '';
+    searchPalette.indexKey = '';
+    if (typeof invalidateGameLibraryCache === 'function') invalidateGameLibraryCache();
     renderWorkbench();
 }
 // Reuse decoded images when the surrounding overview is redrawn for the same library read.
@@ -220,7 +307,16 @@ function renderPlatformFan(group, data) {
 
     showCovers([]);
     if (covers.length) {
-        const images = covers.map((cover, index) => new Promise(resolve => {
+        const loaded = [];
+        const showLoaded = () => {
+            const distance = cover => Math.abs(Math.log(cover.ratio / preferredRatio));
+            const chosen = loaded.slice()
+                .sort((a, b) => distance(a) - distance(b))
+                .slice(0, 3)
+                .sort((a, b) => a.index - b.index);
+            showCovers(chosen);
+        };
+        covers.forEach((cover, index) => {
             const image = document.createElement('img');
             image.alt = '';
             image.loading = 'lazy';
@@ -228,22 +324,14 @@ function renderPlatformFan(group, data) {
             image.onload = () => {
                 image.remove();
                 image.classList.remove('platform-cover-probe');
-                resolve({label: cover.label, image, ratio: image.naturalWidth / image.naturalHeight, index});
+                loaded.push({label: cover.label, image, ratio: image.naturalWidth / image.naturalHeight, index});
+                showLoaded();
             };
             image.onerror = () => {
                 image.remove();
-                resolve(null);
             };
             image.src = cover.url;
             art.append(image);
-        }));
-        Promise.all(images).then(loaded => {
-            const distance = cover => Math.abs(Math.log(cover.ratio / preferredRatio));
-            const chosen = loaded.filter(Boolean)
-                .sort((a, b) => distance(a) - distance(b))
-                .slice(0, 3)
-                .sort((a, b) => a.index - b.index);
-            showCovers(chosen);
         });
     }
     return art;
@@ -266,23 +354,92 @@ function renderWorkbenchOverview(visible) {
     }
     panel.replaceChildren();
     const actual = workbenchOverview.data;
-    const groups = actual ? workbenchGroups(actual, workbenchOverview.scope) : [...new Set(currentDeviceScan.playlists.map(p => p.system))].map(system => ({system,count:currentDeviceScan.playlists.filter(p => p.system === system).reduce((n,p)=>n+p.item_count,0),covers:[],locations:new Set()}));
+    const groups = (actual ? workbenchGroups(actual, workbenchOverview.scope) : [...new Set(currentDeviceScan.playlists.map(p => p.system))].map(system => ({system,count:currentDeviceScan.playlists.filter(p => p.system === system).reduce((n,p)=>n+p.item_count,0),covers:[],locations:new Set(),missing:null})))
+        .slice()
+        .sort((a, b) => getSystemAbbreviation(a.system).localeCompare(getSystemAbbreviation(b.system), 'en', {numeric: true, sensitivity: 'base'}));
     const total = actual ? groups.reduce((n,g)=>n+g.count,0) : currentDeviceScan.totals?.items || 0;
     const missing = actual ? groups.reduce((n,g)=>n+g.missing,0) : 0;
-    const subtitle = wbElement('p','overview-subtitle',workbenchText(`${total} 个游戏 · ${groups.length} 个主机`,`${total} games · ${groups.length} systems`));
-    if (autoScanState.plan?.unclassified.length) subtitle.textContent += workbenchText(` · ${autoScanState.plan.unclassified.length} 项待分类`,` · ${autoScanState.plan.unclassified.length} unclassified`);
-    panel.append(subtitle);
     const nonChineseNames = actual ? groups.reduce((n,g)=>n+g.nonChineseNames,0) : 0;
+    const completePct = actual && total ? Math.max(0, Math.floor((total - missing) / total * 100)) : null;
+
+    const telemetry = wbElement('section', 'overview-telemetry');
+    telemetry.setAttribute('aria-label', workbenchText('收藏库健康度', 'Library health'));
+    const stats = wbElement('div', 'telemetry-stats');
+    for (const [value, zh, en] of [
+            [total, '收录游戏', 'games'],
+            [groups.length, '主机平台', 'systems'],
+            [completePct == null ? '—' : `${completePct}%`, '盒封完整', 'artwork complete']]) {
+        const stat = wbElement('div', 'telemetry-stat');
+        if (zh === '盒封完整') stat.title = workbenchText('仅统计图片文件是否存在，不代表作品或版本已经核对。', 'Counts image files only; game and edition matching still need verification.');
+        stat.append(wbElement('span', 'telemetry-value', String(value)), wbElement('span', 'telemetry-label', workbenchText(zh, en)));
+        stats.append(stat);
+    }
+    telemetry.append(stats);
+    if (actual && total > 0) {
+        const readyCount = Math.max(0, total - missing - nonChineseNames);
+        const readyPct = readyCount / total * 100;
+        const missingPct = missing / total * 100;
+        const renamePct = nonChineseNames / total * 100;
+        const meter = wbElement('div', 'telemetry-meter');
+        meter.setAttribute('role', 'img');
+        meter.setAttribute('aria-label', workbenchText(`已就绪 ${readyCount}，缺少封面 ${missing}，待中文名 ${nonChineseNames}`, `${readyCount} ready, ${missing} missing cover, ${nonChineseNames} without Chinese names`));
+        for (const [cls, pct] of [['telemetry-meter-ready', readyPct], ['telemetry-meter-missing', missingPct], ['telemetry-meter-rename', renamePct]]) {
+            if (pct <= 0) continue;
+            const seg = wbElement('span', cls);
+            seg.style.width = `${pct.toFixed(2)}%`;
+            meter.append(seg);
+        }
+        telemetry.append(meter);
+    }
+    if (autoScanState.plan?.unclassified.length) {
+        telemetry.append(wbElement('p', 'overview-subtitle', workbenchText(`${autoScanState.plan.unclassified.length} 项待分类`, `${autoScanState.plan.unclassified.length} unclassified`)));
+    }
     if (missing > 0 || nonChineseNames > 0) {
         const bar = wbElement('div','overview-status'); bar.id = 'overview-status';
-        const complete = wbElement('button','btn btn-muted',workbenchText('一键补全','Complete all'));
-        wbIconButton(complete, 'circle-check', complete.textContent);
+        const pending = missing + nonChineseNames;
+        const complete = wbElement('button','btn btn-muted',workbenchText(`一键补全 · ${pending} 项`,`Complete all · ${pending}`));
         complete.type='button'; complete.id='overview-complete-button'; complete.onclick=()=>startCompletion();
         complete.title = workbenchText('自动补全中文名与封面；补全后仍提示的项目需手动处理','Auto-fills Chinese names and boxart; anything still flagged afterwards needs manual attention');
         complete.disabled=document.getElementById('preview-button').disabled;
-        bar.append(wbIcon('photo'),wbElement('span','overview-status-text',[missing ? workbenchText(`${missing} 个游戏缺少封面`,`${missing} games missing cover`) : '', nonChineseNames ? workbenchText(`${nonChineseNames} 个游戏尚未使用中文名`,`${nonChineseNames} games without Chinese names`) : ''].filter(Boolean).join(' · ')),complete);
-        panel.append(bar);
+        bar.append(wbIcon(missing > 0 ? 'photo' : 'world'),wbElement('span','overview-status-text',[missing ? workbenchText(`${missing} 个游戏缺少封面`,`${missing} games missing cover`) : '', nonChineseNames ? workbenchText(`${nonChineseNames} 个游戏尚未使用中文名`,`${nonChineseNames} games without Chinese names`) : ''].filter(Boolean).join(' · ')),complete);
+        const review = wbElement('button','btn btn-muted',workbenchText('查看待处理','Review pending'));
+        review.type='button';review.disabled=complete.disabled;
+        review.onclick=()=>{
+            for(const playlist of workbenchOverview.data?.playlists||[]){
+                const entry=playlist.pending_entries?.find(item=>workbenchOverview.scope==='all'||item.kind===workbenchOverview.scope);
+                if(entry){openSearchResult({playlist:playlist.path,index:entry.index,label:entry.label,kind:'game'});return;}
+            }
+        };
+        bar.append(review);
+        telemetry.append(bar);
     }
+    const localLibrary = currentDeviceScan?.transport === 'local';
+    const buildToolRow = ([rowId, iconName, zhTitle, enTitle, zhDesc, enDesc, action]) => {
+        const row = wbElement('button', 'tool-row');
+        row.type = 'button';
+        row.id = rowId;
+        row.disabled = Boolean(workbench.operation);
+        row.setAttribute('data-input-control', '');
+        row.onclick = () => action(row);
+        row.setAttribute('aria-label', workbenchText(zhTitle, enTitle));
+        const rowBody = wbElement('span', 'tool-row-body');
+        rowBody.append(wbElement('strong', '', workbenchText(zhTitle, enTitle)), wbElement('span', '', workbenchText(zhDesc, enDesc)));
+        row.append(wbIcon(iconName), rowBody, wbElement('span', 'overview-system-arrow', '›'));
+        return row;
+    };
+    const actions = wbElement('div', 'overview-actions');
+    actions.setAttribute('aria-label', workbenchText('游戏库管理', 'Library management'));
+    for (const config of [
+            ['overview-scan-entry', 'scan',
+                localLibrary ? '扫描新增游戏' : '扫描掌机游戏', localLibrary ? 'Scan for new games' : 'Scan handheld games',
+                localLibrary ? '自动识别新增游戏' : '自动识别新增游戏', localLibrary ? 'Detect new games' : 'Detect new games',
+                openAutoScan],
+            ['overview-files-entry', 'folder', '游戏文件', 'Game files', '浏览与管理游戏文件', 'Browse & manage files', openGameFiles],
+            ['overview-rom-entry', 'archive', '目录整理与 ROM 压缩', 'Organise & compress ROMs', '归类目录与压缩文件', 'Organise & compress', openRomStorage],
+            ['overview-chd-entry', 'disc', '光盘 CHD 转换', 'Convert discs to CHD', '光盘镜像转 CHD', 'Convert discs to CHD', openStorageOptimization]])
+        actions.append(buildToolRow(config));
+    panel.append(telemetry, actions);
+
     const grid = wbElement('div','overview-system-grid workbench-cards');
     const showLocations=workbenchOverview.scope==='all'&&new Set(groups.flatMap(group=>[...group.locations])).size>1;
     for (const group of groups) {
@@ -293,9 +450,11 @@ function renderWorkbenchOverview(visible) {
         card.type = 'button';
         card.disabled = Boolean(workbench.operation);
         card.dataset.system = group.system;
+        card.dataset.era = abbreviation.toLowerCase().replace(/[^a-z0-9]+/g, '');
         card.setAttribute('aria-label', `${displayName} · ${count}`);
-        const badge = wbElement('span', 'overview-system-badge', abbreviation);
+        const badge = wbElement('span', 'overview-system-badge');
         badge.setAttribute('aria-hidden', 'true');
+        badge.append(wbIcon(wbSystemIcon(group.system)));
         const heading = wbElement('div', 'platform-heading');
         const details = wbElement('div', 'overview-system-details');
         details.append(wbElement('strong', '', displayName), wbElement('span', '', count));
@@ -310,6 +469,16 @@ function renderWorkbenchOverview(visible) {
         arrow.setAttribute('aria-hidden', 'true');
         heading.append(badge, details, arrow);
         card.append(heading, renderPlatformFan(group, actual));
+        if (typeof group.missing === 'number') {
+            const foot = wbElement('div', 'platform-foot');
+            const pill = wbElement('span', 'platform-completeness' + (group.missing ? '' : ' is-complete'));
+            pill.append(wbIcon(group.missing ? 'photo' : 'circle-check'),
+                wbElement('span', '', group.missing
+                    ? workbenchText(`${group.missing} 款缺少封面`, `${group.missing} missing covers`)
+                    : workbenchText('盒封完整', 'Artwork complete')));
+            foot.append(pill);
+            card.append(foot);
+        }
         card.onclick = () => browseLibrarySystem(group.system);
         grid.append(card);
     }
@@ -322,20 +491,15 @@ function renderWorkbenchOverview(visible) {
     if (workbenchOverview.error) {const retry=wbElement('button','btn btn-muted',workbenchText('重新读取','Retry'));retry.onclick=refreshWorkbenchOverview;panel.append(retry);}
 }
 function renderWorkbenchChrome(state) {
-    const localLibrary = currentDeviceScan?.transport === 'local';
-    const scanButton = document.getElementById('manual-scan-button');
-    const scanLabel = localLibrary ? workbenchText('扫描新增游戏', 'Scan for new games')
-        : workbenchText('扫描掌机游戏', 'Scan handheld games');
-    scanButton.title = scanLabel;
-    scanButton.setAttribute('aria-label', scanLabel);
     for (const [selector,zh,en] of [
-        ['.tools-menu summary','工具','Tools'],['#device-switch-button','切换设备','Switch device']]) {
+        ['#device-switch-button','切换设备','Switch device']]) {
         const button=document.querySelector(selector);
         if(button?.lastChild?.nodeType===3)button.lastChild.textContent=workbenchText(zh,en);
     }
-    document.getElementById('workbench-device').setAttribute('aria-label',workbenchText('设备详情','Device details'));
-    document.getElementById('workbench-device').title=workbenchText('查看设备详情与切换游戏库','Device details and switch library');
-    document.getElementById('workbench-device').textContent=!currentDeviceScan?.connected ? workbenchText('设备与游戏库','Device & library') : currentDeviceScan.transport==='local' ? workbenchText('本地游戏库','Local library') : currentDeviceScan.device?.model?.replaceAll('_',' ') || workbenchText('当前掌机','Handheld');
+    document.getElementById('workbench-device').setAttribute('aria-label',currentDeviceScan?.connected ? workbenchText('设备详情','Device details') : workbenchText('连接掌机','Connect handheld'));
+    document.getElementById('workbench-device').title=currentDeviceScan?.connected ? workbenchText('查看设备详情与切换游戏库','Device details and switch library') : workbenchText('检测与连接掌机','Detect and connect handheld');
+    const deviceName=!currentDeviceScan?.connected ? workbenchText('连接掌机','Connect handheld') : currentDeviceScan.transport==='local' ? workbenchText('本地游戏库','Local library') : currentDeviceScan.device?.model?.replaceAll('_',' ') || workbenchText('当前掌机','Handheld');
+    document.getElementById('topbar-device-name').textContent=deviceName;
     const connection=document.getElementById('workbench-connection');connection.textContent=currentDeviceScan?.connected ? workbenchText('已连接','Connected') : workbenchText('未连接','Disconnected');connection.classList.toggle('connected',Boolean(currentDeviceScan?.connected));
     const hasDevicePaths=workbenchOverview.data?.playlists.some(p=>p.locations.internal||p.locations.card);
     document.getElementById('storage-scope').hidden=!currentDeviceScan?.connected || (currentDeviceScan.transport==='local'&&!hasDevicePaths);
@@ -346,8 +510,6 @@ function renderWorkbenchChrome(state) {
         :document.getElementById('playlist_path').value?workbenchText('补全整个列表','Complete entire playlist'):workbenchText('补全全部存储','Complete all storage');
     document.getElementById('preview-button').title=workbenchText('补全当前列表；未选择主机时补全全部存储中的列表','Complete the selected playlist, or all storage locations when no system is selected');
     if (!document.getElementById('playlist_path').value && currentDeviceScan?.connected) document.getElementById('workspace-title').textContent=workbenchText('游戏库','Game library');
-    document.getElementById('game-files-button').hidden=state.previewValid;
-    document.getElementById('manual-scan-button').hidden=state.previewValid;
     if(workbenchOverview.data){
         const groups=workbenchGroups(workbenchOverview.data,workbenchOverview.scope);
         document.querySelectorAll('.playlist-system-tab').forEach(button=>{
@@ -355,8 +517,199 @@ function renderWorkbenchChrome(state) {
             if(count)count.textContent=button.id==='library-all-systems'?groups.length:groups.find(g=>g.system===button.title)?.count||0;
         });
     }
+    syncCapacity();
 }
-document.addEventListener('DOMContentLoaded',()=>{document.querySelectorAll('[data-ui-icon]').forEach(el=>el.replaceWith(wbIcon(el.dataset.uiIcon)));});
+function syncCapacity() {
+    const dock = document.getElementById('dock-capacity');
+    if (!dock) return;
+    const capacities = Array.isArray(currentDeviceScan?.storage_capacity)
+        ? currentDeviceScan.storage_capacity : [];
+    let rendered = false;
+    for (const scope of ['internal', 'card']) {
+        const info = capacities.find(item => item.scope === scope && item.total > 0);
+        const fill = document.getElementById(`dock-capacity-${scope}`);
+        const text = document.getElementById(`dock-capacity-${scope}-text`);
+        const row = fill?.closest('.dock-capacity-row');
+        if (row) row.hidden = !info;
+        if (!info) continue;
+        rendered = true;
+        const used = Math.max(0, Math.min(info.used ?? info.total, info.total));
+        fill.style.width = `${Math.round(used / info.total * 100)}%`;
+        text.textContent = `${gameSize(used)} / ${gameSize(info.total)}`;
+    }
+    dock.hidden = !rendered;
+}
+const searchPalette = {active:0, matched:[], returnFocus:null, indexKey:'', index:[]};
+function searchScopePlaylists() {
+    const scope = workbenchOverview.scope;
+    return (currentDeviceScan?.playlists || [])
+        .filter(playlist => playlist.valid && (scope === 'all' || !playlist.locations || playlist.locations[scope]));
+}
+async function ensureSearchIndex() {
+    const playlists = searchScopePlaylists();
+    const key = JSON.stringify(playlists.map(playlist =>
+        [playlist.path, playlist.revision || playlist.item_count || playlist.modified_at]));
+    if (searchPalette.indexKey === key) return;
+    searchPalette.indexKey = key;
+    searchPalette.index = [];
+    const thumbnails = getThumbnailsDirectory();
+    const rows = [];
+    await Promise.all(playlists.map(async playlist => {
+        try {
+            const data = await desktopRequest('/api/playlist/items?' + new URLSearchParams({path:playlist.path, system:playlist.system || '', thumbnails}));
+            for (const item of data.items || [])
+                rows.push({kind:'game', index:item.index, label:item.label || item.rom_name || '', rom:item.rom_name || '', system:playlist.system || '', playlist:playlist.path});
+        } catch (error) {}
+    }));
+    if (searchPalette.indexKey !== key) return;
+    searchPalette.index = rows;
+    const input = document.getElementById('search-palette-input');
+    if (document.getElementById('search-palette-dialog')?.open) renderSearchPalette(input?.value || '');
+}
+function searchSystemRows() {
+    return (workbenchOverview.data ? workbenchGroups(workbenchOverview.data, workbenchOverview.scope) : [])
+        .map(group => ({kind:'system', system:group.system, count:group.count}));
+}
+function renderSearchPalette(query) {
+    const list = document.getElementById('search-palette-list');
+    if (!list) return;
+    const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const matchAll = text => terms.every(term => text.includes(term));
+    const matched = [];
+    for (const row of searchSystemRows()) {
+        if (!terms.length || matchAll(`${row.system} ${wbSystemName(row.system)} ${getSystemAbbreviation(row.system)}`.toLowerCase()))
+            matched.push(row);
+    }
+    if (terms.length) {
+        for (const row of searchPalette.index) {
+            if (matched.length >= 12) break;
+            if (matchAll(`${row.label} ${row.rom} ${row.system} ${wbSystemName(row.system)} ${getSystemAbbreviation(row.system)}`.toLowerCase()))
+                matched.push(row);
+        }
+    }
+    searchPalette.matched = matched.slice(0, 12);
+    if (searchPalette.active >= searchPalette.matched.length) searchPalette.active = 0;
+    list.replaceChildren(...searchPalette.matched.map((entry, index) => {
+        const li = document.createElement('li');
+        li.className = 'palette-item';
+        li.setAttribute('role', 'option');
+        li.setAttribute('aria-selected', String(index === searchPalette.active));
+        if (index === searchPalette.active) li.classList.add('active');
+        const row = wbElement('button', 'palette-item-button');
+        row.type = 'button';
+        row.tabIndex = -1;
+        if (entry.kind === 'system') {
+            row.append(wbIcon(wbSystemIcon(entry.system)),
+                wbElement('span', 'palette-item-label', wbSystemName(entry.system)),
+                wbElement('span', 'palette-item-count', formatGameCount(entry.count)));
+        } else {
+            const label = wbElement('span', 'palette-item-label');
+            label.append(wbElement('span', 'palette-item-name', entry.label), wbElement('span', 'palette-item-rom', entry.rom));
+            row.append(wbIcon('disc'), label, wbElement('span', 'palette-item-system', getSystemAbbreviation(entry.system)));
+        }
+        row.onclick = () => runSearchResult(index);
+        li.onmousemove = () => { if (searchPalette.active !== index) { searchPalette.active = index; renderSearchPalette(document.getElementById('search-palette-input').value); } };
+        li.append(row);
+        return li;
+    }));
+    if (!searchPalette.matched.length) {
+        const empty = document.createElement('li');
+        empty.className = 'palette-empty';
+        empty.textContent = searchScopePlaylists().length
+            ? workbenchText('没有匹配的游戏或主机', 'No matching games or systems')
+            : workbenchText('打开游戏库后可搜索游戏与主机', 'Open a library to search games and systems');
+        list.append(empty);
+    }
+}
+function runSearchResult(index) {
+    const entry = searchPalette.matched?.[index];
+    if (!entry) return;
+    openSearchResult(entry);
+}
+async function openSearchResult(entry) {
+    document.getElementById('search-palette-dialog')?.close();
+    if (typeof gameFilesView !== 'undefined' && gameFilesView) closeGameFiles();
+    if (entry.kind === 'system') { browseLibrarySystem(entry.system); return; }
+    const playlistIndex = (currentDeviceScan?.playlists || []).findIndex(playlist => playlist.path === entry.playlist);
+    if (playlistIndex < 0) return;
+    await selectScannedPlaylist(playlistIndex);
+    const key = JSON.stringify(gameLibraryInput());
+    for (let i = 0; i < 40 && !(gameLibrary.data && gameLibrary.key === key); i++)
+        await new Promise(resolve => setTimeout(resolve, 50));
+    if (gameLibrary.data?.items?.some(item => item.index === entry.index)) {
+        inspectGame(entry.index);
+    } else {
+        const search = document.getElementById('game-library-search');
+        if (search) { search.value = entry.label; search.dispatchEvent(new Event('input', {bubbles:true})); }
+    }
+}
+function openSearchPalette() {
+    const dialog = document.getElementById('search-palette-dialog');
+    if (!dialog || dialog.open) return;
+    searchPalette.returnFocus = document.activeElement;
+    searchPalette.active = 0;
+    showModal(dialog);
+    const input = document.getElementById('search-palette-input');
+    input.value = '';
+    renderSearchPalette('');
+    ensureSearchIndex();
+    input.oninput = () => { searchPalette.active = 0; renderSearchPalette(input.value); };
+    input.onkeydown = event => {
+        const count = searchPalette.matched?.length || 0;
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            if (count) searchPalette.active = (searchPalette.active + (event.key === 'ArrowDown' ? 1 : count - 1)) % count;
+            renderSearchPalette(input.value);
+        } else if (event.key === 'Enter') {
+            event.preventDefault();
+            runSearchResult(searchPalette.active);
+        }
+    };
+    dialog.onclose = () => searchPalette.returnFocus?.focus?.({preventScroll: true});
+    input.focus();
+}
+document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !event.defaultPrevented && !event.isComposing) {
+        const openDialogs = [...document.querySelectorAll('dialog[open]')];
+        const top = openDialogs[openDialogs.length - 1];
+        if (top && (!top.matches || top.matches(':modal'))) {
+            event.preventDefault();
+            if (top.dispatchEvent(new Event('cancel', {cancelable: true})) && top.open) top.close();
+            return;
+        }
+    }
+    const key = event.key.toLowerCase();
+    if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
+    if (key === 'k') {
+        event.preventDefault();
+        const palette = document.getElementById('search-palette-dialog');
+        if (palette?.open) palette.close();
+        else if (!document.querySelector('dialog[open]')) openSearchPalette();
+        return;
+    }
+});
+document.addEventListener('DOMContentLoaded',()=>{
+    enhanceDetailsAccessibility(document);
+    document.addEventListener('toggle', event => {
+        if (event.target?.tagName?.toLowerCase() === 'details') enhanceDetailsAccessibility(event.target);
+    }, true);
+    if (typeof MutationObserver === 'function' && document.body) {
+        new MutationObserver(mutations => {
+            for (const mutation of mutations) {
+                if (mutation.type === 'attributes') enhanceDetailsAccessibility(mutation.target);
+                if (mutation.type === 'childList') for (const node of mutation.addedNodes || []) {
+                    if (node.nodeType !== 1) continue;
+                    enhanceDetailsAccessibility(node);
+                    if (node.parentElement?.tagName?.toLowerCase() === 'details') enhanceDetailsAccessibility(node.parentElement);
+                }
+            }
+        }).observe(document.body, {childList: true, subtree: true, attributes: true, attributeFilter: ['open']});
+    }
+    document.querySelectorAll('[data-ui-icon]').forEach(el=>el.replaceWith(wbIcon(el.dataset.uiIcon)));
+    const shortcutPrefix = /mac/i.test(navigator.platform || navigator.userAgent) ? '⌘' : 'Ctrl+';
+    const commandKey = document.getElementById('topbar-search-key');
+    if (commandKey) commandKey.textContent = `${shortcutPrefix}K`;
+});
 
 const autoScanState={busy:false,job:null,previewId:null,plan:null,root:'',generation:0};
 async function openAutoScan(){
@@ -364,7 +717,7 @@ async function openAutoScan(){
     const root=document.getElementById('retroarch_root').value;
     if(!root){showStatus(uiText('请先打开一个游戏库'),'error');return;}
     const generation=++autoScanState.generation;autoScanState.root=root;autoScanState.previewId=null;autoScanState.plan=null;
-    document.getElementById('auto-scan-results').replaceChildren();document.getElementById('auto-scan-apply').hidden=true;
+    document.getElementById('auto-scan-results').replaceChildren();document.getElementById('auto-scan-apply').hidden=true;document.getElementById('auto-scan-start').hidden=false;document.getElementById('auto-scan-manual').hidden=false;
     document.getElementById('auto-scan-status').textContent=uiText('选择需要扫描的存储。扫描只读取目录，确认后才生成游戏列表。');
     const roots=document.getElementById('auto-scan-roots');roots.replaceChildren();document.getElementById('auto-scan-start').disabled=true;
     showModal(document.getElementById('auto-scan-dialog'));
@@ -374,7 +727,7 @@ async function openAutoScan(){
         const sources=serial?data.sources.filter(s=>s.transport==='mtp'&&s.path.split('/')[2]===serial):[{path:root.replace(/[\\/][^\\/]+[\\/]?$/,''),label:uiText('本地游戏目录（游戏库同级）')}];
         const unique=new Set();
         for(const source of sources){const path=serial?source.path.split('/').slice(0,4).join('/')+'/':source.path;if(unique.has(path))continue;unique.add(path);
-            const label=wbElement('label','auto-scan-root');const input=document.createElement('input');input.type='checkbox';input.value=path;input.checked=true;input.onchange=()=>{autoScanState.previewId=null;document.getElementById('auto-scan-apply').hidden=true;};label.append(input,wbElement('span','',source.label||uiText('设备存储')));roots.append(label);
+            const label=wbElement('label','auto-scan-root');const input=document.createElement('input');input.type='checkbox';input.value=path;input.checked=true;input.onchange=()=>{autoScanState.previewId=null;document.getElementById('auto-scan-apply').hidden=true;document.getElementById('auto-scan-start').hidden=false;document.getElementById('auto-scan-manual').hidden=false;document.getElementById('auto-scan-results').replaceChildren();};label.append(input,wbElement('span','',source.label||uiText('设备存储')));roots.append(label);
         }
         if(!sources.length)throw new Error(uiText('没有可扫描的存储，请确认掌机已选择文件传输。'));
         document.getElementById('auto-scan-start').disabled=false;
@@ -385,57 +738,115 @@ async function autoScanJob(route,payload){
     if(!beginWorkbenchOperation('auto-scan'))throw new Error(uiText('请等待当前任务完成'));autoScanState.busy=true;
     document.getElementById('auto-scan-start').disabled=true;document.getElementById('auto-scan-apply').disabled=true;
     document.querySelectorAll('#auto-scan-roots input, #auto-scan-results input').forEach(input=>input.disabled=true);
+    document.getElementById('auto-scan-progress-text').textContent=workbenchText('正在处理，请稍候…','Working, please wait…');
+    document.getElementById('auto-scan-dialog').classList.add('scan-running');
     try{
-        const started=await desktopRequest(route,payload);autoScanState.job=started.job_id;document.getElementById('auto-scan-cancel').hidden=false;
-        const result=await new Promise((resolve,reject)=>{const events=new EventSource('/api/progress?job_id='+started.job_id);events.onmessage=e=>{const job=JSON.parse(e.data);document.getElementById('auto-scan-status').textContent=currentUILanguage==='en'?`Analyzing… ${job.total?job.progress+' / '+job.total:''}`:job.message||uiText('正在分析…');if(job.status==='completed'){events.close();resolve(job.result);}else if(job.error||['failed','cancelled'].includes(job.status)){events.close();reject(new Error(job.error||uiText('任务已取消')));}};events.onerror=()=>{document.getElementById('auto-scan-status').textContent=uiText('进度连接中断，正在重连；任务不会重复提交。');};});
+        const started=await desktopRequest(route,payload);autoScanState.job=started.job_id;
+        const result=await new Promise((resolve,reject)=>{const events=new EventSource('/api/progress?job_id='+started.job_id);events.onmessage=e=>{const job=JSON.parse(e.data);const progressText=document.getElementById('auto-scan-progress-text');progressText.textContent=(job.total?`${job.progress} / ${job.total} · `:'')+(job.message||workbenchText('正在分析…','Analyzing…'));if(job.status==='completed'){events.close();resolve(job.result);}else if(job.error||['failed','cancelled'].includes(job.status)){events.close();reject(new Error(job.error||uiText('任务已取消')));}};events.onerror=()=>{document.getElementById('auto-scan-progress-text').textContent=uiText('进度连接中断，正在重连；任务不会重复提交。');};});
         return {id:started.job_id,result};
-    }finally{document.getElementById('auto-scan-cancel').hidden=true;autoScanState.busy=false;autoScanState.job=null;document.getElementById('auto-scan-start').disabled=false;document.getElementById('auto-scan-apply').disabled=false;document.querySelectorAll('#auto-scan-roots input, #auto-scan-results input').forEach(input=>input.disabled=false);endWorkbenchOperation();}
+    }finally{document.getElementById('auto-scan-dialog').classList.remove('scan-running');autoScanState.busy=false;autoScanState.job=null;document.getElementById('auto-scan-start').disabled=false;document.getElementById('auto-scan-apply').disabled=false;document.querySelectorAll('#auto-scan-roots input, #auto-scan-results input').forEach(input=>input.disabled=false);endWorkbenchOperation();}
+}
+function updateAutoScanApplyVisibility() {
+    const added = [...document.querySelectorAll('#auto-scan-results input:checked:not([data-replace-target])')].length;
+    const replacements = document.querySelector('#auto-scan-results [data-replace-target]:checked');
+    document.getElementById('auto-scan-apply').hidden = !(added > 0 || replacements);
 }
 async function previewAutoScan(){
     const sources=[...document.querySelectorAll('#auto-scan-roots input:checked')].map(input=>input.value);
-    autoScanState.previewId=null;autoScanState.plan=null;document.getElementById('auto-scan-results').replaceChildren();document.getElementById('auto-scan-apply').hidden=true;
+    autoScanState.previewId=null;autoScanState.plan=null;document.getElementById('auto-scan-results').replaceChildren();document.getElementById('auto-scan-apply').hidden=true;document.getElementById('auto-scan-start').hidden=false;document.getElementById('auto-scan-manual').hidden=false;
     try{
         const {id,result}=await autoScanJob('/api/content/auto-preview',{root:autoScanState.root,sources});autoScanState.previewId=id;autoScanState.plan=result;
         const rows=document.getElementById('auto-scan-results');
-        for (const row of result.rows) {
-            const article = wbElement('label', 'auto-scan-result');
-            const input = document.createElement('input');
-            input.type = 'checkbox';
-            input.value = row.target;
-            input.checked = row.added > 0;
-            input.disabled = !row.added;
-            const details = wbElement('div', '');
-            details.append(
-                wbElement('strong', '', wbSystemName(row.system)),
-                wbElement('small', '', row.target.split(/[\\/]/).pop()),
-                wbElement('small', '', workbenchText(`新增 ${row.added} · 已有 ${row.retained} · 跳过 ${row.skipped}`, `New ${row.added} · Existing ${row.retained} · Skipped ${row.skipped}`))
-            );
-            article.append(input, details);
-            rows.append(article);
+        const fresh=result.rows.filter(row=>row.added>0);
+        const resultRow=row=>{
+            const article=wbElement('label','auto-scan-result');
+            const input=document.createElement('input');
+            input.type='checkbox';input.value=row.target;input.checked=row.added>0;input.disabled=!row.added;input.onchange=updateAutoScanApplyVisibility;
+            const details=wbElement('div','');
+            details.append(wbElement('strong','',wbSystemName(row.system)),
+                wbElement('small','',workbenchText(`新增 ${row.added} 个游戏`,`${row.added} new games`)));
+            if(row.suggested)details.append(wbElement('small','auto-scan-suggested',workbenchText(`建议核心：${row.core}`,`Suggested core: ${row.core}`)));
+            article.append(input,details);
+            return article;
+        };
+        for(const row of fresh)rows.append(resultRow(row));
+        const duplicates=result.rows.flatMap(row=>(row.format_duplicates||[]).map(dup=>({target:row.target,system:row.system,dup})));
+        if(duplicates.length){
+            const section=wbElement('details','auto-scan-more auto-scan-duplicates');section.open=true;
+            section.append(wbElement('summary','',workbenchText(`发现 ${duplicates.length} 个已有其他格式的游戏（默认跳过，避免重复）`,`${duplicates.length} games already exist in another format (skipped by default)`)));
+            for(const {target,dup} of duplicates){
+                if(dup.replaceable){
+                    const article=wbElement('label','auto-scan-result');
+                    const input=document.createElement('input');
+                    input.type='checkbox';input.dataset.replaceTarget=target;input.value=dup.path;input.onchange=updateAutoScanApplyVisibility;
+                    const details=wbElement('div','');
+                    details.append(wbElement('strong','',dup.existing_label),
+                        wbElement('small','',workbenchText(`已有 ${dup.existing_format}，发现 ${dup.new_format} · 勾选以替换为 ${dup.new_format}（保留原名称与核心配置）`,`Existing ${dup.existing_format}, found ${dup.new_format} · check to replace with ${dup.new_format} (keeps original name & core config)`)));
+                    article.append(input,details);section.append(article);
+                }else{
+                    const article=wbElement('div','auto-scan-result');const details=wbElement('div','');
+                    details.append(wbElement('strong','',dup.label),
+                        wbElement('small','',workbenchText(`本次扫描同目录已有 ${dup.existing_format}，已跳过 ${dup.new_format} 以避免重复`,`Same folder already has ${dup.existing_format}; skipped ${dup.new_format} to avoid duplicates`)));
+                    article.append(details);section.append(article);
+                }
+            }
+            rows.append(section);
         }
-        for(const row of result.unclassified){const article=wbElement('div','auto-scan-result');const details=wbElement('div','');details.append(wbElement('strong','',uiText('待配置')),wbElement('small','',row.directory),wbElement('small','',uiText(row.reason)));article.append(details);rows.append(article);}
-        const count=result.rows.reduce((n,r)=>n+r.added,0);document.getElementById('auto-scan-status').textContent=workbenchText(`扫描完成：${count} 个新游戏，${result.unclassified.length} 个目录待配置。未配置核心的列表由 RetroArch 选择核心；已有核心设置保留。`,`Scan complete: ${count} new games; ${result.unclassified.length} folders need setup. RetroArch selects unassigned cores; existing core settings are preserved.`);
-        document.getElementById('auto-scan-apply').hidden=!count;
+        /* Playlists with no additions are unchanged and carry no decision —
+           they simply do not appear. Unidentified folders stay behind one
+           expandable line, worded so a new user understands what it means. */
+        if(result.unclassified.length){
+            const more=wbElement('details','auto-scan-more');
+            more.append(wbElement('summary','',workbenchText(`${result.unclassified.length} 个目录无法识别主机`,`${result.unclassified.length} folders could not be identified`)));
+            for(const row of result.unclassified){
+                const article=wbElement('div','auto-scan-result');const details=wbElement('div','');
+                const leaf=row.directory.split(/[\\/]/).filter(Boolean).pop()||row.directory;
+                const reason=row.kind==='unsupported'
+                    ?workbenchText(`${row.label||leaf} 没有可用的 Android RetroArch 核心，建议使用专用模拟器`,`${row.label||leaf} has no Android RetroArch core — a dedicated emulator app is needed`)
+                    :row.kind==='android_path'
+                    ?workbenchText('系统已识别，但无法确定掌机中的实际路径；可关闭对话框后用「手动指定目录」添加一次','System recognized, but the on-device path could not be resolved — add it once via “Choose folder manually”')
+                    :workbenchText('目录名称未识别，可关闭对话框后用「手动指定目录」添加','Folder name not recognized — add it via “Choose folder manually”');
+                details.append(wbElement('strong','',leaf),wbElement('small','',reason));
+                article.append(details);more.append(article);
+            }
+            rows.append(more);
+        }
+        const count=fresh.reduce((n,r)=>n+r.added,0);document.getElementById('auto-scan-status').textContent=workbenchText(`扫描完成：新增 ${count} 个游戏`+(duplicates.length?`；${duplicates.length} 个已有其他格式（默认跳过）`:'')+(result.unclassified.length?`；${result.unclassified.length} 个目录无法识别主机`:''),`Scan complete: ${count} new games`+(duplicates.length?`; ${duplicates.length} already exist in another format (skipped)`:'' )+(result.unclassified.length?`; ${result.unclassified.length} folders could not be identified`:''));
+        updateAutoScanApplyVisibility();
+        /* With importable results the only action is 确认导入 — re-scan and the
+           manual-directory escape come back if the storage checkboxes change. */
+        document.getElementById('auto-scan-start').hidden=document.getElementById('auto-scan-manual').hidden=Boolean(count);
     }catch(error){document.getElementById('auto-scan-status').textContent=error.message;}
 }
 async function applyAutoScan(){
-    const targets=[...document.querySelectorAll('#auto-scan-results input:checked')].map(input=>input.value);
-    if (!targets.length) {
+    const targets=[...document.querySelectorAll('#auto-scan-results input:checked:not([data-replace-target])')].map(input=>input.value);
+    const replace_duplicates={};
+    for(const input of document.querySelectorAll('#auto-scan-results [data-replace-target]:checked')){
+        (replace_duplicates[input.dataset.replaceTarget] ||= []).push(input.value);
+        if(!targets.includes(input.dataset.replaceTarget))targets.push(input.dataset.replaceTarget);
+    }
+    if (!targets.length && !Object.values(replace_duplicates).some(paths=>paths.length)) {
         document.getElementById('auto-scan-status').textContent = workbenchText('请选择至少一个有新增游戏的列表。', 'Choose at least one playlist with new games.');
         return;
     }
     const complete=document.getElementById('auto-scan-complete').checked;
-    try{const {result}=await autoScanJob('/api/content/auto-apply',{preview_job_id:autoScanState.previewId,targets});autoScanState.previewId=null;document.getElementById('auto-scan-apply').hidden=true;
-        document.getElementById('auto-scan-status').textContent=workbenchText(`已导入 ${result.added} 个游戏。原始游戏文件保持不变。`,`Imported ${result.added} games. Original game files are unchanged.`);
+    try{const {result}=await autoScanJob('/api/content/auto-apply',{preview_job_id:autoScanState.previewId,targets,replace_duplicates});autoScanState.previewId=null;document.getElementById('auto-scan-apply').hidden=true;document.getElementById('auto-scan-start').hidden=false;document.getElementById('auto-scan-manual').hidden=false;
+        let status=workbenchText(`已导入 ${result.added} 个游戏。原始游戏文件保持不变。`,`Imported ${result.added} games. Original game files are unchanged.`);
+        if(result.replaced>0)status+=workbenchText(`已替换 ${result.replaced} 个格式条目。如确认新版本可用，可手动删除旧格式文件释放空间。`,`Replaced ${result.replaced} format entries. If the new version works as expected, you can manually delete the old format file to free space.`);
+        const cores=result.cores||[];
+        if(cores.some(c=>c.status==='staged'||c.status==='present'))status+=workbenchText('推荐核心已放到掌机 Download/RetroArchAssistant-cores，在 RetroArch「安装或恢复核心」中完成安装即可。','Suggested cores are in Download/RetroArchAssistant-cores on the device — finish installing via RetroArch “Install or Restore Core”.');
+        const failed=cores.filter(c=>c.status==='failed');
+        if(failed.length)status+=workbenchText(`「${failed.map(c=>c.name).join('、')}」核心未能自动下载，可稍后在「手动指定目录」中下载。`,`The ${failed.map(c=>c.name).join(', ')} core(s) could not be downloaded — retry later via “Choose folder manually”.`);
+        document.getElementById('auto-scan-status').textContent=status;
         await refreshLibraryPlaylists(result.playlists.map(playlist => playlist.playlist_path));
-        if(complete){closeAutoScan();await runAllSystemsCompletion();}
-    }catch(error){autoScanState.previewId=null;document.getElementById('auto-scan-apply').hidden=true;document.getElementById('auto-scan-status').textContent=error.message+workbenchText('；已完成的导入会保留，请重新扫描核对。','; completed imports are kept. Scan again to review.');}
+        if(complete && Object.keys(result.completion_scope||{}).length){closeAutoScan();await runAllSystemsCompletion({write_names:true,download_thumbnails:true},result.completion_scope);}
+    }catch(error){autoScanState.previewId=null;document.getElementById('auto-scan-apply').hidden=true;document.getElementById('auto-scan-start').hidden=false;document.getElementById('auto-scan-manual').hidden=false;document.getElementById('auto-scan-status').textContent=error.message+workbenchText('；已完成的导入会保留，请重新扫描核对。','; completed imports are kept. Scan again to review.');}
 }
 document.addEventListener('DOMContentLoaded',()=>{
     document.getElementById('auto-scan-dialog').addEventListener('cancel',event=>{if(autoScanState.busy)event.preventDefault();else ++autoScanState.generation;});
     document.getElementById('library-read-dialog').addEventListener('cancel',event=>{event.preventDefault();if(!libraryRead.owner)leaveLibraryRead();});
 });
-if (typeof module !== 'undefined') module.exports = {workbenchGroups,wbStorageKind,workbenchOverview,loadWorkbenchOverview,libraryRead,beginLibraryRead,finishLibraryRead};
+if (typeof module !== 'undefined') module.exports = {workbenchGroups,wbStorageKind,workbenchOverview,loadWorkbenchOverview,libraryRead,beginLibraryRead,finishLibraryRead,buildPlaylistOverviewFromItems,syncWorkbenchOverviewPlaylist,enhanceDetailsAccessibility};
 
 async function cancelAutoScan(){
     if(!autoScanState.job)return;

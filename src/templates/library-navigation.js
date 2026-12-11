@@ -51,7 +51,7 @@ async function scanDevice(useDefault = false) {
             : (scan.message || '扫描完成');
         showStatus(scanStatusMessage, scan.connected ? 'success' : 'error');
         if (!scan.connected) libraryHome.openError = (targetPath ? shortPath(targetPath) + '：' : '') + scanStatusMessage;
-        else { await rememberOpenedLibrary(scan); await saveConfig(); }
+        else { await saveConfig(); }
 
     } catch (error) {
         currentDeviceScan = null;
@@ -76,8 +76,9 @@ async function refreshLibraryPlaylists(paths) {
         await scanDevice();
         return;
     }
+    const thumbnails = typeof getThumbnailsDirectory === 'function' ? getThumbnailsDirectory() : (scan.directories?.thumbnails || '');
     const changed = await Promise.all(paths.map(async path => {
-        const query = new URLSearchParams({path});
+        const query = new URLSearchParams({path, thumbnails});
         return desktopRequest('/api/library/playlist-summary?' + query);
     }));
     if (currentDeviceScan !== scan) return;
@@ -88,6 +89,21 @@ async function refreshLibraryPlaylists(paths) {
     scan.totals = {playlists:scan.playlists.length,
         items:scan.playlists.reduce((count, playlist) => count + playlist.item_count, 0)};
     scan.status = 'ready';
+    if (typeof workbenchOverview !== 'undefined' && workbenchOverview.data?.playlists) {
+        for (const {overview} of changed) {
+            if (!overview) continue;
+            const index = workbenchOverview.data.playlists.findIndex(playlist => playlist.path === overview.path);
+            if (index >= 0) workbenchOverview.data.playlists[index] = overview;
+            else workbenchOverview.data.playlists.push(overview);
+        }
+        if (workbenchOverview.loadedKey) {
+            try {
+                if (JSON.parse(workbenchOverview.loadedKey)[0] === (scan.root_path || scan.target_path))
+                    workbenchOverview.key = workbenchOverview.loadedKey = libraryOverviewKey(scan);
+            } catch (error) {}
+        }
+    }
+    if (typeof searchPalette !== 'undefined') searchPalette.indexKey = '';
     renderDeviceScan(scan);
     renderWorkbench();
 }
@@ -116,10 +132,25 @@ function getSystemAbbreviation(systemName) {
         [/Nintendo\s*[-–]\s*GameCube/i, 'GC'],
         [/Nintendo\s*[-–]\s*Wii/i, 'Wii'],
         [/Sega\s*[-–]\s*Mega\s*Drive|Genesis/i, 'MD'],
+        [/Sega\s*[-–]\s*Mega\s*[-–]?\s*CD|Sega\s*[-–]?\s*CD/i, 'SCD'],
         [/Sega\s*[-–]\s*Dreamcast/i, 'DC'],
         [/Sega\s*[-–]\s*Saturn/i, 'SS'],
+        [/Sega\s*[-–]\s*32\s*X|Sega\s*[-–]?\s*32X/i, '32X'],
+        [/Sega\s*[-–]\s*Game\s*Gear/i, 'GG'],
+        [/Sega\s*[-–]\s*Master\s*System/i, 'SMS'],
+        [/Sony\s*[-–]\s*PlayStation\s*Portable/i, 'PSP'],
         [/Sony\s*[-–]\s*PlayStation\s*2/i, 'PS2'],
         [/Sony\s*[-–]\s*PlayStation/i, 'PS1'],
+        [/Nintendo\s*[-–]\s*Virtual\s*Boy/i, 'VB'],
+        [/NEC\s*[-–]\s*PC\s*[-–]?\s*FX/i, 'PC-FX'],
+        [/SNK\s*[-–]\s*Neo\s*Geo\s*Pocket\s*[-–]?\s*Color/i, 'NGPC'],
+        [/SNK\s*[-–]\s*Neo\s*Geo\s*Pocket/i, 'NGP'],
+        [/SNK\s*[-–]\s*Neo\s*Geo\s*CD/i, 'NGCD'],
+        [/Bandai\s*[-–]\s*WonderSwan\s*[-–]\s*Color/i, 'WSC'],
+        [/Bandai\s*[-–]\s*WonderSwan/i, 'WS'],
+        [/Atari\s*[-–]\s*Lynx/i, 'Lynx'],
+        [/Atari\s*[-–]\s*7800/i, 'A7800'],
+        [/Atari\s*[-–]\s*2600/i, 'A2600'],
         [/DOS/i, 'DOS'],
         [/Arcade/i, 'Arcade'],
     ];
@@ -263,7 +294,9 @@ function renderLibrarySystemTabs(container, groups) {
     allButton.onclick = selectAllLibrarySystems;
     tabs.appendChild(allButton);
 
-    groups.forEach((items, groupName) => {
+    const sortedGroups = [...groups.entries()].sort((a, b) =>
+        getSystemAbbreviation(a[0]).localeCompare(getSystemAbbreviation(b[0]), 'en', {numeric: true, sensitivity: 'base'}));
+    sortedGroups.forEach(([groupName, items]) => {
         const tabButton = document.createElement('button');
         tabButton.type = 'button';
         tabButton.disabled = Boolean(workbench.operation);

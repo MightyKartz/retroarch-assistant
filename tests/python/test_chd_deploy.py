@@ -105,6 +105,30 @@ def test_unsupported_descriptor_blocks_cleanup_but_copy_remains_available(prepar
     payload['mode']='copy';assert deploy.prepare(payload)['can_apply']
 
 
+def test_switch_ignores_only_unmapped_direct_cartridges_but_cleanup_stays_strict(remote):
+    files,original,calls,payload,cue,track=remote
+    other=next(path for path in files if path.endswith('.lpl')).rsplit('/',1)[0]+'/GB.lpl'
+    raw=json.dumps({'items':[{'path':'/unmapped/game.gb','label':'GB'}]}).encode()
+    files[other]=raw
+    assert not deploy.prepare(payload)['can_apply']
+    payload['mode']='switch'
+    plan=deploy.prepare(payload)
+    assert plan['can_apply'],plan['issues']
+    assert plan['warnings'] and not plan['deletions']
+    result=deploy.start(plan)
+    assert result['status']=='completed',result.get('error')
+    assert files[other]==raw and files[cue]==original[cue] and files[track]==original[track]
+
+
+def test_switch_still_blocks_unmapped_optical_or_archive_references(remote):
+    files,_,_,payload,_,_=remote
+    other=next(path for path in files if path.endswith('.lpl')).rsplit('/',1)[0]+'/Unknown.lpl'
+    payload['mode']='switch'
+    for suffix in ['cue','chd','m3u','zip','bin']:
+        files[other]=json.dumps({'items':[{'path':'/unmapped/game.'+suffix}]}).encode()
+        assert not deploy.prepare(payload)['can_apply'],suffix
+
+
 @pytest.fixture
 def remote(tmp_path,monkeypatch):
     import ctypes
@@ -143,9 +167,9 @@ def remote(tmp_path,monkeypatch):
     def read_small(path):
         if path.endswith(('.bin','.chd')):pytest.fail('Full remote image used buffered read')
         return files.get(path)
-    def download(path,target,cancelled=lambda:None):
+    def download(path,target,cancelled=lambda:None,on_bytes=None):
         cancelled();calls.append(('download',path));Path(target).write_bytes(files[path])
-    def upload(path,source,expected,stage,cancelled=lambda:None):
+    def upload(path,source,expected,stage,cancelled=lambda:None,on_bytes=None):
         cancelled()
         if path in files:
             assert mtp.digest(files[path])==expected;return
@@ -637,9 +661,9 @@ def test_continuation_marks_undownloadable_replacement_unverified(remote,monkeyp
         if entry and value==str(track): entry=dict(entry,id=entry['id']+9000)
         return entry
     real_download=mtp.download_file
-    def download(path,target_path,cancelled=lambda:None):
+    def download(path,target_path,cancelled=lambda:None,on_bytes=None):
         if path==str(track): raise RuntimeError('read error')
-        return real_download(path,target_path,cancelled)
+        return real_download(path,target_path,cancelled,on_bytes)
     monkeypatch.setattr(mtp,'stat_file',stat)
     monkeypatch.setattr(mtp,'download_file',download)
     monkeypatch.setattr(mtp,'remove_file',fixture_remove)

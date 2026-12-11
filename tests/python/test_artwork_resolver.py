@@ -80,7 +80,8 @@ def test_each_artwork_kind_can_resolve_its_own_disc_filename(tmp_path, monkeypat
     assert all(r['status'] == 'success' for r in rows)
     assert rows[2]['gallery_source'] == 'Game (Japan) (Disc 1)'
     assert rows[0]['gallery_source'] == rows[1]['gallery_source'] == 'Game (Japan)'
-    assert len(calls) == 4
+    assert len(calls) == 5
+    assert sum('raw.githubusercontent.com' in url for url in calls) == 1
 
 
 @pytest.mark.parametrize('source,catalog', [
@@ -116,7 +117,8 @@ def test_missing_catalog_spelling_retries_verified_name_and_keeps_target(tmp_pat
         return SimpleNamespace(status_code=200, content=png()) if calls[-1].endswith('/Out Run (Japan).png') else SimpleNamespace(status_code=404)
     downloader.session.get = get
     results = downloader.download_thumbnail('NEC - PC Engine - TurboGrafx 16', 'OutRun (Japan) (En)', '户外大飙车')
-    assert len(calls) == 6
+    assert len(calls) == 9
+    assert sum('raw.githubusercontent.com' in url for url in calls) == 3
     assert all(row['status'] == 'success' and row['gallery_source'] == 'Out Run (Japan)' for row in results)
     assert all(Path(row['path']).name == '户外大飙车.png' and valid_image_file(row['path']) for row in results)
 

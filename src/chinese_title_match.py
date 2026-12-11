@@ -2,6 +2,7 @@
 import json
 import re
 import unicodedata
+from functools import cache
 from pathlib import Path
 
 from rapidfuzz.fuzz import ratio
@@ -22,6 +23,26 @@ def resolve_chinese_titles(proposals, translators):
     catalogs = {}
     replacements = None
     title_aliases = None
+    alias_pattern = None
+    catalog_tags = cache(release_tags)
+    catalog_family = cache(family_key)
+
+    @cache
+    def chinese_key(value):
+        value = unicodedata.normalize('NFKC', base_display_title(value))
+        value = re.sub(r'[\[(](?:汉化(?:版)?|(?:简体|繁体)?中文(?:版)?)[\])]', '', value)
+        value = re.sub(r'(?<![A-Za-z])[IVX]+(?![A-Za-z])', lambda m: ROMAN.get(m[0], m[0]), value)
+        value = re.sub(r'第([一二三四五六七八九十])(?=[次部代])', lambda m: '第' + CHINESE_NUMBERS[m[1]], value)
+        if alias_pattern:
+            value = alias_pattern.sub(lambda m: replacements[m[0]], value)
+        return family_key(value)
+
+    @cache
+    def chinese_title(value):
+        key = chinese_key(value)
+        parts = [chinese_key(part) for part in re.split(r'[-–:：]', value)]
+        return key, re.findall(r'\d+', key), parts
+
     for row in proposals:
         query = rom_title(row['path'])
         if (not has_chinese(query) or row['match_source'] == 'manual_override'
@@ -62,15 +83,6 @@ def resolve_chinese_titles(proposals, translators):
                 replacements.update({a: default for a in aliases if a})
             alias_pattern = re.compile('|'.join(re.escape(a) for a in sorted(replacements, key=len, reverse=True))) if replacements else None
 
-        def chinese_key(value):
-            value = unicodedata.normalize('NFKC', base_display_title(value))
-            value = re.sub(r'[\[(](?:汉化(?:版)?|(?:简体|繁体)?中文(?:版)?)[\])]', '', value)
-            value = re.sub(r'(?<![A-Za-z])[IVX]+(?![A-Za-z])', lambda m: ROMAN.get(m[0], m[0]), value)
-            value = re.sub(r'第([一二三四五六七八九十])(?=[次部代])', lambda m: '第' + CHINESE_NUMBERS[m[1]], value)
-            if alias_pattern:
-                value = alias_pattern.sub(lambda m: replacements[m[0]], value)
-            return family_key(value)
-
         key = chinese_key(query)
         if len(key) < 2:
             continue
@@ -98,6 +110,8 @@ def resolve_chinese_titles(proposals, translators):
             curated_families.update(family_key(n) for n in title_alias.get('english_names', []))
         constraints = release_tags(query) - {'a', 'b', 'chs', 'cht'}
         digits = re.findall(r'\d+', key)
+        latin = re.findall(r'[a-z]+', key)
+        chinese_part = re.sub(r'[a-z]+', '', key)
         checksums = {e['resolved_name'] for e in row.get('match_diagnostics', {}).get('evidence_chain', [])
                      if e.get('source') in {'playlist_crc32', 'local_zip_crc'} and e.get('resolved_name')}
         ranked = {}
@@ -107,22 +121,18 @@ def resolve_chinese_titles(proposals, translators):
             english, chinese = record['english_name'], record['chinese_name']
             if title_alias:
                 chinese = title_alias['chinese_name']
-            if not chinese or not constraints <= release_tags(english) or (checksums and english not in checksums):
+            if not chinese or not constraints <= catalog_tags(english) or (checksums and english not in checksums):
                 continue
-            candidate = chinese_key(chinese)
+            candidate, other_digits, parts = chinese_title(chinese)
             if not candidate:
                 continue
             if curated:
-                if family_key(english) not in curated_families:
+                if catalog_family(english) not in curated_families:
                     continue
                 grade, score = 4, 100
             else:
-                other_digits = re.findall(r'\d+', candidate)
                 if digits != other_digits:
                     continue
-                parts = [chinese_key(part) for part in re.split(r'[-–:：]', chinese)]
-                latin = re.findall(r'[a-z]+', key)
-                chinese_part = re.sub(r'[a-z]+', '', key)
                 if key == candidate:
                     grade, score = 3, 100
                 elif key in parts:

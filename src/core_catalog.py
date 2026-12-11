@@ -22,18 +22,21 @@ def validate(core, abi):
         raise ValueError('请选择受支持的核心及 RetroArch 应用架构')
 
 
-def official_get(url):
+def official_get(url, on_bytes=None):
     response = requests.get(url, timeout=(10, 90), stream=True)
     try:
         response.raise_for_status()
         if not response.url.startswith(url.rsplit('/', 1)[0] + '/'):
             raise ValueError('官方下载发生了非预期跳转')
+        total = int(response.headers.get('content-length') or 0)
         chunks, length = [], 0
         for chunk in response.iter_content(1024 * 1024):
             length += len(chunk)
             if length > 512 * 1024 * 1024:
                 raise ValueError('官方核心文件超过 512 MB 限制')
             chunks.append(chunk)
+            if on_bytes:
+                on_bytes(length, total or None)
         return b''.join(chunks)
     finally:
         response.close()
@@ -43,7 +46,17 @@ def info(core):
     if core not in scan.CORE_NAMES:
         raise ValueError('不支持的核心')
     url = 'https://raw.githubusercontent.com/libretro/libretro-core-info/master/' + core + '_libretro.info'
-    raw = official_get(url)
+    # Metadata GET is safe to retry once; core binary downloads keep their existing policy.
+    for attempt in range(2):
+        try:
+            raw = official_get(url)
+            break
+        except (requests.ConnectionError, requests.Timeout):
+            if attempt:
+                raise
+        except requests.HTTPError as error:
+            if attempt or error.response is None or error.response.status_code not in {429, 500, 502, 503, 504}:
+                raise
     text = raw.decode('utf-8-sig')
     found = re.search(r'^supported_extensions\s*=\s*"([^"\n]*)"', text, re.M)
     if not found:
@@ -51,13 +64,24 @@ def info(core):
     return {'source': url, 'extensions': found[1].split('|')}
 
 
-def download(core, abi):
+def cached(core, abi):
+    """A cached manifest means the official core was downloaded before;
+    transfer re-verifies its checksum, so presence alone is enough to skip
+    another download."""
+    return (app_paths.cache_dir() / 'official-cores' / abi / core / 'manifest.json').is_file()
+
+
+def download(core, abi, on_bytes=None):
     validate(core, abi)
     filename = core + '_libretro_android.so'
-    url = BASE + abi + '/' + filename + '.zip'
-    archive = official_get(url)
+    # Android arm64 publishes this core as the GLES3 build. Keep the installed
+    # filename stable for existing playlist paths and its matching info file.
+    artifact = 'mupen64plus_next_gles3' if (core, abi) == ('mupen64plus_next', 'arm64-v8a') else core
+    archive_filename = artifact + '_libretro_android.so'
+    url = BASE + abi + '/' + archive_filename + '.zip'
+    archive = official_get(url, on_bytes)
     with zipfile.ZipFile(io.BytesIO(archive)) as zipped:
-        entries = [entry for entry in zipped.infolist() if Path(entry.filename).name == filename]
+        entries = [entry for entry in zipped.infolist() if Path(entry.filename).name == archive_filename]
         if len(entries) != 1 or entries[0].file_size > 512 * 1024 * 1024:
             raise ValueError('官方压缩包的核心文件无效')
         binary = zipped.read(entries[0])

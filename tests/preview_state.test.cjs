@@ -13,6 +13,12 @@ function model(mode='both') {
 const game = {match_status:'matched', original_item_label:'Old',new_label:'中文名', thumbnail_source:'Game (Japan)',
     identity:{state:'exact_title',requires_review:false,release_verified:false}};
 
+test('remote repair previews use the same gallery endpoint as search and downloads',()=>{
+    const c=model();
+    const url=c.buildThumbnailUrl('Nintendo - Game Boy','A&B (USA)','Named_Titles');
+    assert.equal(url,'/api/artwork/thumbnail?system=Nintendo%20-%20Game%20Boy&kind=Named_Titles&name=A_B%20(USA)');
+});
+
 test('artwork recommendation keeps gallery ambiguity and never confirms release identity',()=>{
     const c=model();
     const row=c.preparePreviewChanges([{...game,thumbnail_source:null,artwork_identity_status:'resolved',

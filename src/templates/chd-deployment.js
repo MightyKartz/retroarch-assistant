@@ -9,7 +9,8 @@ function invalidateDeployment(){chdDeployment.revision++;chdDeployment.preview=n
 function openChdDeployment(record){
     if(workbench.operation)return;
     Object.assign(chdDeployment,{record,changed:false});invalidateDeployment();
-    deployField('origin').textContent='已验证转换记录：'+record.id+' · 原游戏库：'+record.playlist;
+    deployField('origin').textContent='已验证转换记录：'+record.id+' · 分析入口：'+record.playlist+
+        (record.source_playlists?.length?' · 所选光盘所在列表：'+record.source_playlists.join('、'):'；实际写入目标以回传预览为准');
     deployField('settings').open=true;deployField('runtime').open=false;deployField('mode').value='copy';deployField('version').value='';deployField('tested').checked=false;deployField('scope').checked=false;
     const discs=deployField('discs');discs.replaceChildren();
     for(const result of record.results.filter(result=>result.status==='content_verified')){
@@ -20,7 +21,7 @@ function openChdDeployment(record){
 }
 async function closeChdDeployment(){
     if(chdDeployment.busy)return;invalidateDeployment();deployField('dialog').close();
-    if(chdDeployment.changed){chdDeployment.changed=false;resetGameLibrary();desktopClearPreview();await refreshDesktop();if(currentDeviceScan?.connected)await scanDevice(false);}
+    if(chdDeployment.changed){chdDeployment.changed=false;if(typeof invalidateGameLibraryCache==='function')invalidateGameLibraryCache();resetGameLibrary();desktopClearPreview();await refreshDesktop();if(currentDeviceScan?.connected)await scanDevice(false);}
 }
 async function deploymentJob(route,payload){
     if(!beginWorkbenchOperation('chd-deploy'))throw new Error('请等待当前任务');
@@ -60,7 +61,7 @@ async function previewChdDeployment(){
             ...result.copies.map(item=>'回传并回读：'+item.source+' → '+item.target+(item.created?'':'（已有相同目标，保留）')),
             ...result.reference_changes.map(item=>'更新引用：'+item.path),...result.deletions.map(item=>'校验后移除：'+item.path),
             ...result.retained.map(item=>'保留共享源：'+item.path+'；引用：'+item.consumers.join('、')),
-            ...result.roots.map(path=>'递归引用检查目录：'+path),...result.scope_errors,
+            ...result.roots.map(path=>'递归引用检查目录：'+path),...result.scope_errors,...(result.warnings||[]),
             ...result.capacity.map(item=>'空间检查：'+item.path+' · 需要 '+storageBytes(item.required)+'／可用 '+storageBytes(item.free)),
             ...result.runtime.cores.map(core=>'受影响核心：'+core),'核心版本报告：'+(result.runtime.version||'未提供')+'；记录来源为用户报告，不等于软件已验证安装',...result.issues]){
             const line=document.createElement('li');line.textContent=text;details.appendChild(line);

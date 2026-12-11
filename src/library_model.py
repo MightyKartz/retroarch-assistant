@@ -19,7 +19,7 @@ from system_resources import is_system_resource
 
 _index_lock = threading.RLock()
 DISC_FORMATS = {'cue', 'chd', 'iso', 'ccd', 'toc', 'gdi'}
-OPTICAL_SYSTEMS = {'Sega - Saturn', 'Sony - PlayStation', 'SS', 'PS1'}
+OPTICAL_SYSTEMS = {'Sega - Saturn', 'Sony - PlayStation', 'SS', 'PS1', 'NEC - PC Engine CD - TurboGrafx-CD'}
 
 
 @dataclass(frozen=True)

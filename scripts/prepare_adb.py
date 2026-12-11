@@ -20,7 +20,7 @@ def main():
     if hashlib.sha256(data).hexdigest() != expected:
         raise RuntimeError('Google archive changed: review the new release and update the pinned SHA256 before building')
     files = ['NOTICE.txt', 'source.properties']
-    files += ['adb.exe', 'AdbWinApi.dll', 'AdbWinUsbApi.dll', 'libwinpthread-1.dll'] if sys.platform == 'win32' else ['adb']
+    files += ['adb.exe', 'AdbWinApi.dll', 'AdbWinUsbApi.dll'] if sys.platform == 'win32' else ['adb']
     root = Path(__file__).resolve().parents[1] / 'build' / 'platform-tools'
     root.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(io.BytesIO(data)) as archive:

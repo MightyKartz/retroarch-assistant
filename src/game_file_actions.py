@@ -402,6 +402,42 @@ def _stamp_verifiable(stamp):
         return False
 
 
+def _import_source(path, remote, cancelled):
+    cancelled()
+    folders, files = [], []
+    if not path.is_dir():
+        return [path], folders, path.stat().st_size
+    resolved = path.resolve()
+    home = Path.home().resolve()
+    if remote and (resolved == home or resolved in home.parents or os.path.ismount(resolved)):
+        raise ValueError('不能导入用户主目录、其上级目录或卷根目录，请选择具体的游戏文件夹')
+    from content_scan import SYSTEMS
+    extensions = {ext for _, _, formats in SYSTEMS.values() for ext in formats.split()}
+    pending = [path]
+    entries, size, has_game = 0, 0, False
+    while pending:
+        cancelled()
+        with os.scandir(pending.pop()) as children:
+            for child in children:
+                cancelled()
+                if child.name.startswith('._') or child.is_symlink():
+                    continue
+                entries += 1
+                if remote and entries > 10000:
+                    raise ValueError('文件夹超过 10,000 项，请分批选择更小的游戏文件夹')
+                entry = Path(child.path)
+                if child.is_dir(follow_symlinks=False):
+                    folders.append(entry)
+                    pending.append(entry)
+                elif child.is_file(follow_symlinks=False):
+                    files.append(entry)
+                    size += child.stat().st_size
+                    has_game |= entry.suffix.lower().lstrip('.') in extensions
+    if remote and not has_game:
+        raise ValueError(f'文件夹「{path.name}」中未发现可识别的游戏文件，请选择具体文件')
+    return sorted(files), sorted(folders), size
+
+
 def preview_import(sources, directory, remote, light=False):
     """Server-side conflict preview for local sources copied into `directory`.
 
@@ -421,6 +457,10 @@ def preview_import(sources, directory, remote, light=False):
         path = Path(source)
         folder = path.is_dir()
         stat = path.stat()
+        size, file_count = (None, None) if folder else (stat.st_size, 1)
+        if remote and folder:
+            files, _, size = _import_source(path, remote, lambda: None)
+            file_count = len(files)
         target = mtp.join(directory, path.name) if remote else str(Path(directory) / path.name)
         conflict = None
         if remote:
@@ -440,7 +480,7 @@ def preview_import(sources, directory, remote, light=False):
                         'modified': None if target_stat is None else target_stat.st_mtime,
                         'stamp': stamp_of(target)}
         items.append({'source': str(path), 'name': path.name, 'folder': folder,
-                      'size': None if folder else stat.st_size, 'modified': stat.st_mtime,
+                      'size': size, 'file_count': file_count, 'modified': stat.st_mtime,
                       'target': target, 'conflict': conflict, 'duplicate': False})
     groups = {}
     for index, item in enumerate(items):
@@ -493,8 +533,7 @@ def apply_rename(path, name, remote):
 
 
 def _ensure_remote_dir(path):
-    with mtp.session(path) as (handle, storage, parts):
-        mtp.resolve(handle, storage, parts, create=True)
+    mtp.ensure_directory(path)
 
 
 def apply_delete(path, remote, progress=lambda *args: None, cancelled=lambda: None):
@@ -618,6 +657,7 @@ def apply_copy(path, directory, remote, progress=lambda *args: None, cancelled=l
     Returns {'path', 'name'} where name is the final display name of the new
     copy (which may have been auto-renamed on conflict)."""
     name = _unique_name(directory, _source_leaf(path, remote), remote)
+    meter = progress if isinstance(progress, _Meter) else _Meter(progress)
     if not remote:
         source = Path(path)
         target = Path(directory) / name
@@ -631,13 +671,20 @@ def apply_copy(path, directory, remote, progress=lambda *args: None, cancelled=l
                 target.mkdir()
                 for entry in folders:
                     (target / entry.relative_to(source)).mkdir(parents=True, exist_ok=True)
-                for index, entry in enumerate(files):
+                meter.total += sum(_safe_size(entry) for entry in files)
+                for entry in files:
                     cancelled()
-                    progress(index + 1, len(files), '复制：' + entry.name)
-                    shutil.copy2(entry, target / entry.relative_to(source))
+                    meter.say('复制：' + entry.name)
+                    meter.allot(_safe_size(entry))
+                    _copy_local(entry, target / entry.relative_to(source), cancelled, meter.note)
+                    meter.settle()
             else:
+                meter.say('复制：' + source.name)
+                meter.total += _safe_size(source)
+                meter.allot(_safe_size(source))
                 with file_lock(path):
-                    shutil.copy2(source, target)
+                    _copy_local(source, target, cancelled, meter.note)
+                meter.settle()
         except Exception:
             _remove_destination(str(target), False)
             raise
@@ -648,17 +695,23 @@ def apply_copy(path, directory, remote, progress=lambda *args: None, cancelled=l
         _ensure_remote_dir(destination)
         for folder in folders[1:]:
             _ensure_remote_dir(destination + folder['path'][len(path):])
+    # Remote members travel download + verified upload: copy_to runs a transfer
+    # and a hash pass, _upload_local adds digest + send + two read-back passes.
+    meter.total += sum((entry.get('size') or 0) * 8 for entry in files)
     written = []
     try:
-        for index, entry in enumerate(files):
+        for entry in files:
             cancelled()
-            progress(index, len(files), '复制：' + entry['path'])
+            meter.say('复制：' + entry['path'])
+            meter.allot((entry.get('size') or 0) * 8)
             target = mtp.join(destination, entry['relative']) if folders else destination
-            _remote_copy_file(entry['path'], target, cancelled)
+            _remote_copy_file(entry['path'], target, cancelled, meter.note)
+            meter.settle()
             written.append(target)
     except Exception as error:
         partial = CopyPartial(str(error))
         partial.report = {'path': destination, 'name': name, 'written': written}
+        if getattr(error, 'uncertain', False): partial.report['leftovers'] = getattr(error, 'leftover', [destination])
         partial.cancelled = isinstance(error, TaskCancelled)
         raise partial from error
     return {'path': destination, 'name': name}
@@ -672,6 +725,8 @@ def apply_copy_single(path, directory, remote, progress=lambda *args: None, canc
     try:
         return apply_copy(path, directory, remote, progress, cancelled)
     except CopyPartial as error:
+        if getattr(error.__cause__, 'uncertain', False):
+            raise error.__cause__
         if getattr(error, 'cancelled', False):
             raise TaskCancelled(str(error)) from error
         raise RuntimeError(str(error)) from error
@@ -684,11 +739,10 @@ def apply_copy_batch(paths, directory, remote, progress=lambda *args: None, canc
     The batch stops at the first failed item and marks the rest pending."""
     items = []
     result = {'items': items, 'cancelled': False}
+    meter = _Meter(progress)
     for index, path in enumerate(paths):
         try:
-            outcome = apply_copy(path, directory, remote,
-                                 lambda done, total, msg: progress(index, len(paths), msg),
-                                 cancelled)
+            outcome = apply_copy(path, directory, remote, meter, cancelled)
             items.append({'path': path, 'status': 'copied', 'name': outcome['name']})
         except CopyPartial as error:
             items.append({'path': path, 'status': 'partial' if error.report['written'] else 'failed',
@@ -705,20 +759,68 @@ def apply_copy_batch(paths, directory, remote, progress=lambda *args: None, canc
     return result
 
 
-def _remote_copy_file(source, destination, cancelled):
+class _Meter:
+    """Byte-level progress for copy jobs.
+
+    `total` is the estimated bytes to move; each low-level pass streams deltas
+    through `note`, `say` refreshes the label at the current byte count, and
+    `settle` snaps an item's allotment when an inner pass ended early (a reused
+    stage uploads nothing, an absent target skips its read-back digests)."""
+    def __init__(self, progress):
+        self._progress = progress
+        self.total = 0
+        self.done = 0
+        self.expected = 0
+        self.msg = ''
+    def allot(self, units):
+        self.expected += units
+    def note(self, sent):
+        self.done = min(self.done + sent, self.expected)
+        self._progress(self.done, self.total, self.msg)
+    def say(self, msg):
+        self.msg = msg
+        self._progress(self.done, self.total, msg)
+    def settle(self):
+        self.done = self.expected
+        self._progress(self.done, self.total, self.msg)
+
+
+def _safe_size(path):
+    try:
+        return path.stat().st_size
+    except OSError:
+        return 0
+
+
+def _copy_local(source, target, cancelled, note=lambda n: None):
+    """Chunked copy keeping copy2's metadata, streaming byte deltas to `note`."""
+    with Path(source).open('rb') as reader, Path(target).open('wb') as writer:
+        while True:
+            cancelled()
+            chunk = reader.read(1024 * 1024)
+            if not chunk:
+                break
+            writer.write(chunk)
+            note(len(chunk))
+    shutil.copystat(source, target)
+
+
+def _remote_copy_file(source, destination, cancelled, note=None):
     """Download to a temp file, then upload verified; cleans up a stray stage on failure."""
     with tempfile.TemporaryDirectory(prefix='plcn-copy-') as temporary:
         local = Path(temporary) / 'payload'
-        chd_io.copy_to(source, local, cancelled)
-        _upload_local(local, destination, cancelled)
+        chd_io.copy_to(source, local, cancelled, note)
+        _upload_local(local, destination, cancelled, note)
 
 
-def _upload_local(source, destination, cancelled):
-    expected = chd_io.digest(str(source), cancelled)
+def _upload_local(source, destination, cancelled, note=None):
+    expected = chd_io.digest(str(source), cancelled, note)
     stage = destination + '.plcn-' + uuid.uuid4().hex
     try:
-        mtp.upload_file(destination, str(source), expected, stage, cancelled)
-    except Exception:
+        mtp.upload_file(destination, str(source), expected, stage, cancelled, note)
+    except Exception as error:
+        if getattr(error, 'uncertain', False):
+            raise
         try:
             mtp.delete_object(stage)
         except Exception:
@@ -753,9 +855,12 @@ def _remove_destination(target, remote):
         pass
 
 
-def _write_item(item, target, remote, cancelled, on_file):
+def _write_item(item, target, remote, cancelled, meter):
     """Write one source file/folder to an empty destination path."""
     is_dir = item['source'].is_dir()
+    # Remote writes are staged and verified: source digest + upload + stage
+    # read-back + target read-back, so each member file allots 6 byte-passes.
+    factor = 6 if remote else 1
     if remote:
         if is_dir:
             _ensure_remote_dir(target)
@@ -764,8 +869,9 @@ def _write_item(item, target, remote, cancelled, on_file):
         for entry in item['files']:
             cancelled()
             relative = entry.relative_to(item['source']).as_posix() if is_dir else item['name']
-            _upload_local(entry, target + '/' + relative if is_dir else target, cancelled)
-            on_file()
+            meter.allot(_safe_size(entry) * factor)
+            _upload_local(entry, target + '/' + relative if is_dir else target, cancelled, meter.note)
+            meter.settle()
     elif is_dir:
         Path(target).mkdir()
         for folder in item['folders']:
@@ -773,13 +879,15 @@ def _write_item(item, target, remote, cancelled, on_file):
         for entry in item['files']:
             cancelled()
             (Path(target) / entry.relative_to(item['source'])).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(entry, Path(target) / entry.relative_to(item['source']))
-            on_file()
+            meter.allot(_safe_size(entry) * factor)
+            _copy_local(entry, Path(target) / entry.relative_to(item['source']), cancelled, meter.note)
+            meter.settle()
     else:
         cancelled()
+        meter.allot(_safe_size(item['source']) * factor)
         with file_lock(str(item['source'])):
-            shutil.copy2(item['source'], target)
-        on_file()
+            _copy_local(item['source'], target, cancelled, meter.note)
+        meter.settle()
 
 
 def _rename_into(target, staged, remote):
@@ -858,7 +966,7 @@ def _publish_replace(target, staged, remote):
 
 
 def apply_add(sources, directory, remote, overwrite=False, progress=lambda *args: None,
-              cancelled=lambda: None, decisions=None):
+              cancelled=lambda: None, decisions=None, reviewed_folders=None):
     """Copy local sources into the browsed directory.
 
     Same-named top-level items are skipped, or — when overwrite is set — staged,
@@ -870,32 +978,31 @@ def apply_add(sources, directory, remote, overwrite=False, progress=lambda *args
     remaining/kept lists even after cancellation.
     """
     items = []
+    progress(0, 0, '正在检查来源文件…')
     for source in sources:
         path = Path(source)
-        if path.is_dir():
-            # AppleDouble sidecars (._*) materialize and vanish on their own
-            # on ExFAT volumes; they are not content and must never stage.
-            files = sorted(entry for entry in path.rglob('*') if entry.is_file()
-                           and not any(part.startswith('._') for part in entry.relative_to(path).parts))
-            folders = sorted(entry for entry in path.rglob('*') if entry.is_dir()
-                             and not any(part.startswith('._') for part in entry.relative_to(path).parts))
-        else:
-            files, folders = [path], []
-        items.append({'source': path, 'name': path.name, 'files': files, 'folders': folders})
-    total = sum(len(item['files']) for item in items)
+        files, folders, size = _import_source(path, remote, cancelled)
+        if remote and reviewed_folders is not None and (path.is_dir() or source in reviewed_folders):
+            if not path.is_dir() or reviewed_folders.get(source) != [len(files), size]:
+                raise ValueError('文件夹未经确认或内容体积已变化，请重新预览后确认复制')
+        items.append({'source': path, 'name': path.name, 'files': files, 'folders': folders, 'bytes': size})
+    meter = _Meter(progress)
+    factor = 6 if remote else 1
+    meter.total = sum(item['bytes'] for item in items) * factor
     result = {'copied': [], 'replaced': [], 'skipped': [], 'failed': [], 'remaining': [],
               'leftovers': [], 'kept': [], 'destination': directory}
-    done = 0
     for index, item in enumerate(items):
         name = item['name']
         target = mtp.join(directory, name) if remote else str(Path(directory) / name)
+        cancelled()
+        meter.say('检查目标位置：' + name)
         exists = mtp.stat_file(target) is not None if remote else (Path(target).exists() or Path(target).is_symlink())
         decision = (decisions or {}).get(str(item['source'])) or {}
         mode = decision.get('action') or ('replace' if overwrite else 'copy')
         stamp = decision.get('stamp')
         if mode == 'skip':
             result['skipped'].append(name)
-            done += len(item['files'])
+            meter.total -= item['bytes'] * factor
             continue
         if exists:
             if mode != 'replace':
@@ -905,17 +1012,13 @@ def apply_add(sources, directory, remote, overwrite=False, progress=lambda *args
                     result['skipped'].append(name)
                 else:
                     result['kept'].append({'name': name, 'reason': 'appeared'})
-                done += len(item['files'])
+                meter.total -= item['bytes'] * factor
                 continue
         staged = target + '.plcn-' + uuid.uuid4().hex
-
-        def note_file():
-            nonlocal done
-            done += 1
-            progress(done, total, '复制：' + name)
+        meter.say('复制：' + name)
 
         try:
-            _write_item(item, staged, remote, cancelled, note_file)
+            _write_item(item, staged, remote, cancelled, meter)
             if exists:
                 cancelled()
                 verdict = None
@@ -991,6 +1094,8 @@ def apply_add(sources, directory, remote, overwrite=False, progress=lambda *args
                 elif source:
                     leftovers.extend(source)
             leftovers = list(dict.fromkeys(leftovers))
+            if getattr(error, 'uncertain', False) and staged not in leftovers:
+                leftovers.append(staged)
             if staged not in leftovers:
                 _remove_destination(staged, remote)
             result['failed'].append({'name': name, 'error': str(error), 'target': target})

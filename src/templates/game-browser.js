@@ -1,7 +1,9 @@
 /* Game library and independent detail view. */
 const gameInspector = {key:'', details:null, error:'', editing:false, draft:'', preview:null, romPlan:null, saving:false, status:''};
+const gameInspectorDetailsCache = new Map();
 let visibleGameItems = [];
 let gameDetailsReturnTop = 0;
+const compactGameDetails = () => true;
 
 const gameSize = value => value == null ? workbenchText('未知', 'Unknown') : value < 1024 ? value + ' B'
     : new Intl.NumberFormat(currentUILanguage === 'en' ? 'en' : 'zh', {maximumFractionDigits:1}).format(value / (value >= 1024 ** 3 ? 1024 ** 3 : value >= 1024 ** 2 ? 1024 ** 2 : 1024)) + (value >= 1024 ** 3 ? ' GB' : value >= 1024 ** 2 ? ' MB' : ' KB');
@@ -22,10 +24,10 @@ function closeGameDetails() {
     const wasDetailPage = panel.classList.contains('game-details-page');
     gameLibrary.activeIndex = null;
     renderGameLibrary();
-    if (wasDetailPage) panel.scrollTop = gameDetailsReturnTop;
+    if (wasDetailPage && compactGameDetails()) panel.scrollTop = gameDetailsReturnTop;
     const list = document.getElementById(gameLibrary.view === 'grid' ? 'game-library-grid' : 'game-library-table');
-    const opener = list.querySelector(`[data-game-details="${index}"]`) || document.getElementById('game-library-search');
-    opener.focus({preventScroll: true});
+    const opener = list.querySelector(`[data-game-details="${index}"]`) || document.getElementById('back-to-systems') || document.getElementById('topbar-search');
+    opener?.focus({preventScroll: true});
 }
 
 function toggleGameSelection(index, checked) {
@@ -46,19 +48,33 @@ function renderGameBrowser(items) {
     const grid = document.getElementById('game-library-grid'); grid.replaceChildren(); grid.hidden = gameLibrary.view !== 'grid';
     grid.style.setProperty('--game-cover-ratio', wbCoverFrameRatio(gameLibraryInput()[1]));
     grid.classList.toggle('has-selection', Boolean(gameLibrary.selection.size));
-    for (const item of items) {
+    if (gameLibrary.loading && !items.length && gameLibrary.view === 'grid') {
+        for (let i = 0; i < 5; i++) grid.append(wbElement('div', 'game-card-skeleton'));
+        return;
+    }
+    const systemAbbr = typeof getSystemAbbreviation === 'function' ? getSystemAbbreviation(gameLibraryInput()[1]).toLowerCase() : '';
+    for (const [position, item] of (gameLibrary.view === 'grid' ? items : []).entries()) {
         const card = wbElement('article', 'game-cover-card'); card.dataset.gameCard = item.index;
         card.classList.toggle('selected', gameLibrary.selection.has(item.index)); card.classList.toggle('inspected', gameLibrary.activeIndex === item.index);
         const open = wbElement('button', 'game-card-open'); open.type = 'button'; open.onclick = () => inspectGame(item.index);
         open.dataset.gameDetails = item.index;
         open.setAttribute('aria-label', workbenchText('查看详情：', 'View details: ') + (item.label || item.rom_name));
-        open.setAttribute('aria-pressed', String(gameLibrary.activeIndex === item.index));
         const art = wbElement('div', 'game-card-art');
         if (item.image_url) {
-            const image = document.createElement('img'); image.src = item.image_url; image.alt = ''; image.loading = 'lazy';
-            image.onerror = () => {image.remove(); art.append(wbIcon('photo'), wbElement('span', '', workbenchText('图片读取失败', 'Image unavailable')));}; art.append(image);
+            const image = document.createElement('img');
+            image.onload = () => art.classList.add('is-loaded');
+            image.alt = ''; image.loading = position < 8 ? 'eager' : 'lazy'; image.decoding = 'async';
+            image.src = item.image_url;
+            if (image.complete && image.naturalWidth) art.classList.add('is-loaded');
+            image.onerror = () => {image.remove(); art.classList.remove('is-loaded'); art.append(wbIcon('photo'), wbElement('span', '', workbenchText('图片读取失败', 'Image unavailable')));}; art.append(image);
         } else {
             art.append(wbIcon('photo'), wbElement('span', '', workbenchText('缺封面', 'No artwork')));
+        }
+        const ext = gameFileBadge(item);
+        if (ext && ext.toLowerCase() !== systemAbbr) {
+            const tag = wbElement('span', 'game-card-ext', ext);
+            tag.setAttribute('aria-hidden', 'true');
+            art.append(tag);
         }
         open.append(art, wbElement('span', 'game-card-name', item.label || item.rom_name)); card.append(open);
         const checkbox = document.createElement('input'); checkbox.type = 'checkbox'; checkbox.className = 'game-card-select';
@@ -68,6 +84,12 @@ function renderGameBrowser(items) {
         grid.append(card);
     }
     renderGameInspector();
+}
+const GAME_FILE_BADGES = new Set('CHD M3U ZIP 7Z SFC SMC NES GB GBC GBA N64 Z64 V64 NDS MD GEN SMD 32X GG SMS PCE PBP CSO ISO BIN CUE GDI CDI WS WSC NGP A26 A52 A78 LNX J64 COL INT VEC D64 T64 CRT ADF DSK SNA TAP TZX ROM RVZ WAD GCZ MDF NRG IMG SCM EXE DOS'.split(' '));
+function gameFileBadge(item) {
+    const name = (item.rom_path || item.path || item.rom_name || '').split('/').pop() || '';
+    const match = /\.([A-Za-z0-9]{1,5})$/.exec(name);
+    return match && GAME_FILE_BADGES.has(match[1].toUpperCase()) ? match[1].toUpperCase() : '';
 }
 function inspectorPair(parent, zh, en, value) {
     const row = wbElement('div', 'inspector-pair'); row.append(wbElement('dt', '', workbenchText(zh, en)), wbElement('dd', '', value)); parent.append(row);
@@ -86,15 +108,22 @@ function renderGameInspector() {
     const entering = page && !panel.classList.contains('game-details-page');
     if (entering) gameDetailsReturnTop = panel.scrollTop;
     panel.classList.toggle('game-details-page', page);
-    if (entering) panel.scrollTop = 0;
-    if (pane.hidden) return;
+    if (entering && compactGameDetails()) panel.scrollTop = 0;
+    if (pane.hidden) {
+        // A pending response can still populate the cache after this view closes.
+        // Reopening must read that cache or start a new request for the same key.
+        if (!gameInspector.details) gameInspector.key = '';
+        return;
+    }
 
     const backFocused = document.activeElement?.id === 'inspector-close';
     const header = wbElement('header', 'inspector-header');
-    const closeLabel = workbenchText('返回游戏列表', 'Back to games');
+    const sysAbbr = gameLibraryInput()[1] ? getSystemAbbreviation(gameLibraryInput()[1]) : '';
+    const closeLabel = sysAbbr ? workbenchText(`返回 ${sysAbbr} 游戏列表`, `Back to ${sysAbbr} games`) : workbenchText('返回游戏列表', 'Back to games');
     const close = gmButton(closeLabel, closeLabel, closeGameDetails);
     close.id = 'inspector-close';
     close.className = 'inspector-close';
+    close.replaceChildren(wbIcon('x'), wbElement('span', 'inspector-close-label', closeLabel));
     close.title = closeLabel;
     close.setAttribute('aria-label', closeLabel);
     close.disabled = gameInspector.saving;
@@ -108,10 +137,17 @@ function renderGameInspector() {
     }
     const key = JSON.stringify([gameLibraryInput()[0], gameLibrary.data.expected, item.index]);
     if (gameInspector.key !== key) {
-        Object.assign(gameInspector, {key, details:null, error:'', editing:false, draft:item.label, preview:null, romPlan:null, status:''});
+        const cached = gameInspectorDetailsCache.get(key) || null;
+        Object.assign(gameInspector, {key, details:cached, error:'', editing:false, draft:item.label, preview:null, romPlan:null, status:''});
         desktopRequest('/api/games/details', {playlist:gameLibraryInput()[0], expected:gameLibrary.data.expected, index:item.index, system:gameLibraryInput()[1]})
-            .then(details => {if (gameInspector.key !== key || !inspectorItem()) return; gameInspector.details = details; renderGameInspector();})
-            .catch(error => {if (gameInspector.key !== key || !inspectorItem()) return; gameInspector.error = gmError(error); renderGameInspector();});
+            .then(details => {
+                const unchanged = cached && JSON.stringify(cached) === JSON.stringify(details);
+                gameInspectorDetailsCache.set(key, details);
+                if (gameInspectorDetailsCache.size > 100) gameInspectorDetailsCache.delete(gameInspectorDetailsCache.keys().next().value);
+                if (gameInspector.key !== key || !inspectorItem() || unchanged) return;
+                gameInspector.details = details; renderGameInspector();
+            })
+            .catch(error => {if (gameInspector.key !== key || !inspectorItem() || cached) return; gameInspector.error = gmError(error); renderGameInspector();});
     }
     const editingFocus = document.activeElement?.id === 'inspector-name' ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
     const artworkEditor = artworkDialogState?.docked ? document.getElementById('artwork-dialog') : null;
@@ -129,6 +165,30 @@ function renderGameInspector() {
         edit.onclick = () => {gameInspector.editing = true; gameInspector.draft = item.label; renderGameInspector(); document.getElementById('inspector-name').focus();};
         titleRow.append(edit);
     }
+    const menu = wbElement('details', 'action-menu inspector-menu'); menu.id = 'inspector-actions-menu';
+    const menuSummary = wbElement('summary', 'btn btn-muted action-menu-trigger', workbenchText('更多操作', 'More actions'));
+    menuSummary.append(wbIcon('chevron-down'));
+    const menuList = wbElement('div', 'action-menu-list');
+    if (!gameInspector.editing && !gameInspector.romPlan) {
+        const update = wbElement('button', 'action-menu-item', workbenchText('更新 ROM…', 'Update ROM…'));
+        update.type = 'button'; update.id = 'inspector-update-rom';
+        update.disabled = busy || !gameInspector.details?.rom_update_supported;
+        update.title = gameInspector.details?.rom_update_supported ? workbenchText('替换当前 ROM', 'Replace this ROM') : workbenchText('需要可读取的单文件卡带 ROM（不超过 64 MiB）', 'Requires a readable single-file cartridge ROM (up to 64 MiB)');
+        update.onclick = () => {menu.open = false; pickRomUpdate();};
+        menuList.append(update);
+    }
+    const remove = wbElement('button', 'action-menu-item', workbenchText('移出列表…', 'Remove from playlist…'));
+    remove.type = 'button'; remove.id = 'inspector-remove-game'; remove.disabled = busy;
+    remove.onclick = () => {menu.open = false; openGameRemoval([item.index]);};
+    menuList.append(remove);
+    menu.append(menuSummary, menuList);
+    const confirmation = gmButton(item.name_confirmed ? '取消名称确认' : '保留当前名称',
+        item.name_confirmed ? 'Allow automatic renaming' : 'Keep current name', toggleNameConfirmation);
+    confirmation.id = 'inspector-confirm-name'; confirmation.disabled = busy;
+    confirmation.setAttribute('aria-pressed', String(Boolean(item.name_confirmed)));
+    confirmation.title = workbenchText('确认后不再提示缺少中文名，自动补全保留此名称；仍可手动编辑。',
+        'Confirmed names are kept by auto-completion and excluded from missing-name counts. Manual editing remains available.');
+    titleRow.append(confirmation, menu);
     info.append(titleRow);
     pane.append(header, layout);
     if (gameInspector.editing) {
@@ -163,13 +223,15 @@ function renderGameInspector() {
     if (item.image_url) {
         const image = document.createElement('img');
         image.alt = '';
+        image.onload = () => art.classList.add('is-loaded');
         image.onerror = emptyArt;
         image.src = item.image_url;
+        if (image.complete && image.naturalWidth) art.classList.add('is-loaded');
+        art.style.aspectRatio = wbCoverFrameRatio(gameInspector.details?.system || gameLibraryInput()[1]);
         art.append(image, artAction());
     } else emptyArt();
     layout.append(art, info);
     const details = gameInspector.details;
-    if (details && details.file_status !== 'present') info.append(wbElement('p', 'inspector-warning', workbenchText('文件未找到或路径尚未映射，请检查设备连接与扫描配置。', 'File missing or path not mapped. Check the connection and scan configuration.')));
     const meta = wbElement('dl', 'inspector-metadata');
     const storage = {local:workbenchText('本地', 'Local'), internal:workbenchText('内部存储', 'Internal storage'), card:workbenchText('存储卡', 'Storage card')}[wbStorageKind(item.rom_path)];
     const core = details?.core_name && details.core_name !== 'DETECT' ? details.core_name : details?.core_path && details.core_path !== 'DETECT' ? details.core_path.replaceAll('\\', '/').split('/').pop() : details ? workbenchText('由 RetroArch 选择', 'Choose in RetroArch') : '…';
@@ -197,14 +259,42 @@ function renderGameInspector() {
     }
     inspectorPair(meta, '中文名称', 'Chinese title', details?.chinese_name || unknown);
     inspectorPair(meta, '主机平台', 'Platform', wbSystemName(platform));
-    inspectorPair(meta, '当前核心', 'Current core', core);
-    inspectorPair(meta, '建议核心', 'Suggested core', details?.recommended_core || (details ? workbenchText('暂无建议', 'No recommendation') : '…'));
+    const recommended = details?.recommended_core || '';
+    const coreBase = core;
+    const isPlaylistDefault = details?.core_source === 'playlist_default' && coreBase !== '…';
+    if (recommended && recommended === coreBase) {
+        inspectorPair(meta, '运行核心', 'Core', coreBase + (isPlaylistDefault ? workbenchText('（列表默认 · 推荐）', ' (playlist default · recommended)') : workbenchText('（推荐）', ' (recommended)')));
+    } else {
+        inspectorPair(meta, '当前核心', 'Current core', isPlaylistDefault ? coreBase + workbenchText('（列表默认）', ' (playlist default)') : coreBase);
+        inspectorPair(meta, '建议核心', 'Suggested core', recommended || (details ? workbenchText('暂无建议', 'No recommendation') : '…'));
+    }
     inspectorPair(meta, '格式', 'Format', details?.format?.toUpperCase() || '—');
-    inspectorPair(meta, '大小', 'Size', details ? gameSize(details.size) : '…');
-    if (details?.compound) inspectorPair(meta, '关联文件总大小', 'Total with linked files',
-        details.total_size == null ? workbenchText('未能完整核对', 'Incomplete') : gameSize(details.total_size));
+    inspectorPair(meta, '游戏占用', 'Storage used', !details ? '…' : details.compound
+        ? (details.total_size == null ? workbenchText('未能完整核对', 'Incomplete') : gameSize(details.total_size))
+        : gameSize(details.size));
+    if (details?.compound) {
+        const filesBox = wbElement('details', 'inspector-files');
+        filesBox.append(wbElement('summary', '', workbenchText('文件明细', 'File breakdown')));
+        const list = wbElement('ul', 'inspector-linked-files');
+        const launchSize = details.size == null ? workbenchText('未确认', 'Unverified') : gameSize(details.size);
+        list.append(wbElement('li', '', (details.filename || item.rom_name || '—') + ' · ' + launchSize));
+        for (const file of details.files || []) {
+            const name = file.path.replaceAll('\\', '/').split('/').pop();
+            const label = file.path.startsWith('mtp://') ? decodeURIComponent(name) : name;
+            const size = file.status === 'present' ? gameSize(file.size) : workbenchText('未确认', 'Unverified');
+            const row = wbElement('li', '', label + ' · ' + size);
+            if (!/^(mtp|adb):\/\//.test(file.path)) row.title = file.path;
+            list.append(row);
+        }
+        filesBox.append(list);
+        meta.lastElementChild.lastElementChild.append(filesBox);
+    }
     inspectorPair(meta, '位置', 'Storage', storage);
-    inspectorPair(meta, '启动路径', 'Launch path', item.rom_path || '—');
+    inspectorPair(meta, '启动路径', 'Launch path', '');
+    meta.lastElementChild.classList.add('inspector-pair-path');
+    const pathBox = wbElement('div', 'inspector-launch-path');
+    pathBox.append(wbElement('span', 'inspector-path-text', item.rom_path || '—'));
+    const pathActions = wbElement('div', 'inspector-path-actions');
     if (item.rom_path) {
         const copyPath = wbElement('button', 'btn btn-muted inspector-copy-path'); copyPath.id = 'inspector-copy-path'; copyPath.type = 'button';
         wbIconButton(copyPath, 'copy', workbenchText('复制路径', 'Copy path'));
@@ -220,17 +310,45 @@ function renderGameInspector() {
             const status = document.getElementById('inspector-status');
             if (status && gameInspector.key === key) status.textContent = gameInspector.status;
         };
-        meta.lastElementChild.lastElementChild.append(copyPath);
+        pathActions.append(copyPath);
     }
+    const locate = gmButton('在游戏文件中查看', 'Show in game files', () =>
+        openGameFiles(locate, {directory:details.file_directory, path:details.file_path}));
+    locate.id = 'inspector-locate-file';
+    locate.disabled = busy || details?.file_status !== 'present' || !details.file_directory;
+    if (locate.disabled && !busy) locate.title = workbenchText('需要可读取的文件和有效的存储映射。', 'Requires a readable file and a valid storage mapping.');
+    pathActions.append(locate);
+    pathBox.append(pathActions);
+    if (details && details.file_status !== 'present') {
+        const messages = {
+            unmapped: ['未配置路径映射，暂未检查 ROM 文件。', 'Path mapping not configured; ROM file not checked.'],
+            missing: ['游戏文件不存在，请检查启动路径。', 'Game file not found. Check the launch path.'],
+            unreadable: ['无法读取游戏文件，请检查设备连接与权限。', 'Cannot read the game file. Check connection and permissions.'],
+            invalid: ['启动路径指向目录，请选择游戏文件。', 'Launch path points to a folder. Choose a game file.']
+        };
+        const notice = wbElement('div', 'inspector-path-notice');
+        notice.append(wbElement('span', '', workbenchText(...(messages[details.file_status] || messages.unreadable))));
+        if (details.file_status === 'unmapped') {
+            const mapping = gmButton('配置路径映射', 'Configure path mapping', () => openContentScan());
+            mapping.disabled = busy;
+            notice.append(mapping);
+            const help = wbElement('details', 'inspector-path-help');
+            help.append(wbElement('summary', '', workbenchText('什么是路径映射？', 'What is path mapping?')),
+                wbElement('p', '', workbenchText('游戏列表记录的是掌机内部路径（如 /storage/…），通过 USB 文件传输读取时需关联到对应的存储目录。点击“配置路径映射”或扫描一次游戏目录后，即可检查 ROM 文件大小与更新 ROM。', 'Playlists store on-device paths (such as /storage/…). Over USB file transfer, the app needs to know which storage folder they map to. Configure path mapping or scan the game folder once to inspect sizes and update ROMs.')));
+            notice.append(help);
+        }
+        pathBox.append(notice);
+    }
+    meta.lastElementChild.lastElementChild.append(pathBox);
     info.append(meta);
-    if (details?.files?.length) {
+    if (!details?.compound && details?.files?.length) {
         const linked = wbElement('ul', 'inspector-linked-files');
         for (const file of details.files) {
             const name = file.path.replaceAll('\\', '/').split('/').pop();
             const label = file.path.startsWith('mtp://') ? decodeURIComponent(name) : name;
             const size = file.status === 'present' ? gameSize(file.size) : workbenchText('未确认', 'Unverified');
             const row = wbElement('li', '', label + ' · ' + size);
-            row.title = file.path;
+            if (!/^(mtp|adb):\/\//.test(file.path)) row.title = file.path;
             linked.append(row);
         }
         info.append(wbElement('h3', '', workbenchText('关联文件', 'Linked files')), linked);
@@ -256,31 +374,6 @@ function renderGameInspector() {
         ? workbenchText('图片已齐全', 'Artwork complete')
         : workbenchText('缺少：', 'Missing: ') + missingKinds.map(kind => artworkKindLabel(kind)).join(workbenchText('、', ', ')));
     more.append(moreMeta); info.append(more);
-    const footer = wbElement('footer', 'inspector-footer');
-    const locate = gmButton('在游戏文件中查看', 'Show in game files', () =>
-        openGameFiles(locate, {directory:details.file_directory, path:details.file_path}));
-    locate.id = 'inspector-locate-file';
-    locate.disabled = busy || details?.file_status !== 'present' || !details.file_directory;
-    if (locate.disabled && !busy) locate.title = workbenchText('需要可读取的文件和有效的存储映射。', 'Requires a readable file and a valid storage mapping.');
-    footer.append(locate);
-    const menu = wbElement('details', 'action-menu action-menu-up inspector-menu'); menu.id = 'inspector-actions-menu';
-    const menuSummary = wbElement('summary', 'btn btn-muted action-menu-trigger', workbenchText('更多操作', 'More actions'));
-    menuSummary.append(wbIcon('chevron-down'));
-    const menuList = wbElement('div', 'action-menu-list');
-    if (!gameInspector.editing && !gameInspector.romPlan) {
-        const update = wbElement('button', 'action-menu-item', workbenchText('更新 ROM…', 'Update ROM…'));
-        update.type = 'button'; update.id = 'inspector-update-rom';
-        update.disabled = busy || !gameInspector.details?.rom_update_supported;
-        update.title = gameInspector.details?.rom_update_supported ? workbenchText('替换当前 ROM', 'Replace this ROM') : workbenchText('需要可读取的单文件卡带 ROM（不超过 64 MiB）', 'Requires a readable single-file cartridge ROM (up to 64 MiB)');
-        update.onclick = () => {menu.open = false; pickRomUpdate();};
-        menuList.append(update);
-    }
-    const remove = wbElement('button', 'action-menu-item', workbenchText('移出列表…', 'Remove from playlist…'));
-    remove.type = 'button'; remove.id = 'inspector-remove-game'; remove.disabled = busy;
-    remove.onclick = () => {menu.open = false; openGameRemoval([item.index]);};
-    menuList.append(remove);
-    menu.append(menuSummary, menuList); footer.append(menu);
-    info.append(footer);
     const status = wbElement('p', 'inspector-status', gameInspector.error || gameInspector.status); status.id = 'inspector-status'; status.setAttribute('role', 'status'); pane.append(status);
     if (artworkEditor) pane.append(artworkEditor);
     if (backFocused) close.focus({preventScroll:true});
@@ -300,8 +393,28 @@ async function saveGameName() {
         const {result} = await inspectorJob('/api/games/apply', {preview_job_id:preview.id});
         if (result.status !== 'applied') throw new Error(result.error || result.status);
         gameInspector.editing = false;
-        retryGameLibrary(item.index); refreshWorkbenchOverview();
+        item.label = gameInspector.draft.trim();
+        if (typeof syncWorkbenchOverviewPlaylist === 'function') syncWorkbenchOverviewPlaylist(gameLibrary.data);
+        retryGameLibrary(item.index);
+        if (typeof refreshLibraryPlaylists === 'function') refreshLibraryPlaylists([gameLibraryInput()[0]]).catch(() => {});
         showGameLibraryToast(workbenchText('名称已保存。', 'Name saved.'));
+    } catch (error) {gameInspector.status = gmError(error); renderGameInspector();}
+}
+
+async function toggleNameConfirmation() {
+    const item = inspectorItem(); if (!item) return;
+    try {
+        const {result} = await inspectorJob('/api/games/name-confirmation', {
+            playlist:gameLibraryInput()[0], expected:gameLibrary.data.expected, index:item.index,
+            system:gameLibraryInput()[1], confirmed:!item.name_confirmed
+        });
+        item.name_confirmed = Boolean(result.name_confirmed);
+        if (typeof syncWorkbenchOverviewPlaylist === 'function') syncWorkbenchOverviewPlaylist(gameLibrary.data);
+        invalidateGameLibraryCache();
+        retryGameLibrary(item.index);
+        showGameLibraryToast(result.name_confirmed
+            ? workbenchText('已确认保留当前名称。', 'Current name confirmed.')
+            : workbenchText('已取消确认，可重新自动补全名称。', 'Name confirmation removed; automatic renaming is enabled.'));
     } catch (error) {gameInspector.status = gmError(error); renderGameInspector();}
 }
 

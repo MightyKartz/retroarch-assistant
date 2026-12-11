@@ -14,8 +14,9 @@
 <body>
     <div class="app-shell">
         <header class="topbar">
-            <div class="device-identity"><span class="icon" data-ui-icon="device-gamepad"></span><button id="workbench-device" type="button" onclick="openDesktop('library')" aria-label="设备详情" data-i18n-aria-label="设备详情" data-i18n="当前掌机">当前掌机</button><span id="workbench-connection" class="connection-state" data-i18n="未连接">未连接</span></div>
-            <div id="storage-scope" class="storage-segments" role="group" aria-label="游戏存储范围" data-i18n-aria-label="游戏存储范围"><button type="button" data-scope="all" onclick="setStorageScope('all')" aria-pressed="true" data-i18n="全部存储">全部存储</button><button type="button" data-scope="internal" onclick="setStorageScope('internal')" aria-pressed="false" data-i18n="内部存储">内部存储</button><button type="button" data-scope="card" onclick="setStorageScope('card')" aria-pressed="false" data-i18n="存储卡">存储卡</button></div>
+            <button class="topbar-device" id="workbench-device" type="button" onclick="currentDeviceScan?.connected ? openDesktop('library') : showLibraryHome()" aria-label="连接掌机" data-i18n-aria-label="连接掌机"><span class="icon" data-ui-icon="device-gamepad"></span><span class="topbar-device-meta"><span class="topbar-device-name" id="topbar-device-name" data-i18n="连接掌机">连接掌机</span><span id="workbench-connection" class="connection-state" data-i18n="未连接">未连接</span></span></button>
+            <div id="storage-scope" class="storage-segments" role="group" aria-label="游戏存储范围" data-i18n-aria-label="游戏存储范围" hidden><button type="button" data-scope="all" onclick="setStorageScope('all')" aria-pressed="true" data-i18n="全部存储">全部存储</button><button type="button" data-scope="internal" onclick="setStorageScope('internal')" aria-pressed="false" data-i18n="内部存储">内部存储</button><button type="button" data-scope="card" onclick="setStorageScope('card')" aria-pressed="false" data-i18n="存储卡">存储卡</button></div>
+            <button class="topbar-search" id="topbar-search" type="button" onclick="openSearchPalette()" title="搜索游戏或主机" aria-label="搜索游戏或主机" data-i18n-title="搜索游戏或主机" data-i18n-aria-label="搜索游戏或主机"><span class="icon" data-ui-icon="search"></span><span class="topbar-search-text" data-i18n="搜索游戏或主机">搜索游戏或主机</span><kbd id="topbar-search-key">⌘K</kbd></button>
             <div id="library-read-banner" class="library-read-banner" role="status" hidden><span class="library-read-spinner" aria-hidden="true"></span><span id="library-read-banner-message"></span><button class="btn btn-small btn-muted" id="library-read-banner-retry" type="button" onclick="retryLibraryRead()" hidden data-i18n="重试">重试</button></div>
             <div class="top-spacer"></div>
 
@@ -43,7 +44,6 @@
                         <label id="device-storage-field" class="device-storage-field" hidden><span data-i18n="存储空间">存储空间</span><select id="device-storage-select" onchange="selectDeviceStorage()"></select></label>
                         <button class="btn btn-muted" data-input-control id="home-back" onclick="showLibraryHome()" type="button" data-i18n="打开其他游戏库">打开其他游戏库</button>
                     </section>
-                <div id="game-files-sidebar" hidden></div>
                 <section class="library-browser" id="library-browser">
                     <div class="library-browser-header">
                         <div>
@@ -59,24 +59,26 @@
                     </div>
                 </section>
                 </div>
-                <div class="sidebar-footer"><details class="tools-menu"><summary><span class="icon" data-ui-icon="tool"></span><span data-i18n="工具">工具</span></summary><div><button id="storage-entry" type="button" onclick="this.closest('details').open=false; openStorageOptimization()" data-i18n="光盘 CHD 转换">光盘 CHD 转换</button><button id="rom-storage-entry" type="button" onclick="this.closest('details').open=false; openRomStorage()" data-i18n="目录整理与 ROM 压缩">目录整理与 ROM 压缩</button></div></details></div>
+                <section class="dock-capacity sidebar-capacity" id="dock-capacity" aria-label="存储容量" data-i18n-aria-label="存储容量" hidden>
+                    <div class="dock-capacity-row"><span class="dock-capacity-name" data-i18n="内部存储">内部存储</span><span class="dock-capacity-track"><span class="dock-capacity-fill" id="dock-capacity-internal"></span></span><span class="dock-capacity-size" id="dock-capacity-internal-text"></span></div>
+                    <div class="dock-capacity-row"><span class="dock-capacity-name" data-i18n="存储卡">存储卡</span><span class="dock-capacity-track"><span class="dock-capacity-fill" id="dock-capacity-card"></span></span><span class="dock-capacity-size" id="dock-capacity-card-text"></span></div>
+                </section>
             </aside>
 
             <section class="main-panel filters-compact">
                 <section class="desktop-welcome" id="library-onboarding">
-                    <header class="home-intro"><h1 id="home-title" data-i18n="打开游戏库">打开游戏库</h1><p id="home-description"></p></header>
+                    <header class="home-intro"><h1 id="home-title" data-i18n="连接掌机">连接掌机</h1><p id="home-description"></p></header>
                     <p id="home-message" role="alert" hidden></p>
                     <section class="home-section" aria-labelledby="home-devices-title">
-                        <div class="home-section-heading"><h2 id="home-devices-title" data-i18n="已连接设备与目录">已连接设备与目录</h2><button class="btn btn-muted" id="scan-default-btn" onclick="refreshLibrarySources()" type="button" title="重新检测" aria-label="重新检测" data-i18n-title="重新检测" data-i18n-aria-label="重新检测"><span class="icon" data-ui-icon="refresh"></span></button></div>
+                        <div class="home-section-heading"><h2 id="home-devices-title" data-i18n="掌机连接状态">掌机连接状态</h2><button class="btn btn-muted" id="scan-default-btn" onclick="refreshLibrarySources()" type="button" title="重新检测" aria-label="重新检测" data-i18n-title="重新检测" data-i18n-aria-label="重新检测"><span class="icon" data-ui-icon="refresh"></span></button></div>
                         <div id="home-devices" aria-live="polite"></div>
                     </section>
-                    <section class="home-section" aria-labelledby="home-recent-title" hidden><div class="home-section-heading"><h2 id="home-recent-title" data-i18n="最近使用">最近使用</h2></div><div id="home-recent"></div></section>
                 </section>
                 <section id="game-files-workspace" aria-labelledby="game-files-title" hidden></section>
                 <div class="workbench-content">
                 <div class="panel-header">
                     <div class="library-view-title">
-                        <button id="back-to-systems" class="btn btn-text" type="button" onclick="selectAllLibrarySystems()" hidden data-i18n="全部主机">全部主机</button>
+                        <button id="back-to-systems" class="btn btn-icon-back" type="button" onclick="selectAllLibrarySystems()" hidden title="返回全部主机" aria-label="返回全部主机" data-i18n-title="返回全部主机" data-i18n-aria-label="返回全部主机"><span class="icon" data-ui-icon="arrow-left"></span></button>
                         <h1 class="panel-title" id="workspace-title" data-i18n="选择游戏列表">选择游戏列表</h1>
                     </div>
 
@@ -86,7 +88,7 @@
                             <span id="completion-entry-note" data-i18n="自动匹配中文名与图片，预览后确认应用。">自动匹配中文名与图片，预览后确认应用。</span>
                             <button id="preview-button" class="btn btn-muted" onclick="previewTask()" disabled type="button" aria-describedby="completion-entry-note" data-i18n="一键补全">一键补全</button>
                         </div>
-                        <button id="manual-scan-button" class="btn btn-muted" type="button" data-input-control onclick="openAutoScan()" title="扫描掌机游戏" aria-label="扫描掌机游戏" data-i18n-title="扫描掌机游戏" data-i18n-aria-label="扫描掌机游戏"><span class="icon" data-ui-icon="scan"></span></button><button id="game-files-button" class="btn btn-muted" type="button" data-input-control onclick="openGameFiles(this)" title="游戏文件" aria-label="游戏文件" data-i18n-title="游戏文件" data-i18n-aria-label="游戏文件"><span class="icon" data-ui-icon="folder"></span></button><button id="apply-button" class="btn btn-success" onclick="applyChanges()" disabled type="button" data-i18n="确认应用">确认应用</button>
+                        <button id="apply-button" class="btn btn-success" onclick="applyChanges()" disabled type="button" data-i18n="确认应用">确认应用</button>
                     </div>
                 </div>
                 <section id="game-management-workspace" hidden></section>
@@ -96,7 +98,6 @@
                 <section id="game-library" class="game-library" aria-label="当前游戏列表" hidden data-i18n-aria-label="当前游戏列表">
                     <div class="game-library-main">
                     <div class="game-library-toolbar">
-                        <input id="game-library-search" type="search" oninput="filterGameLibrary()">
                         <div class="game-library-filters" role="group" aria-label="图片筛选" data-i18n-aria-label="图片筛选">
                             <button id="game-library-filter-all" type="button" onclick="setGameLibraryFilter('all')"></button>
                             <button id="game-library-filter-missing" type="button" onclick="setGameLibraryFilter('missing')"></button>
@@ -170,17 +171,19 @@
                             <colgroup>
                                 <col class="col-select">
                                 <col class="col-current">
+                                <col class="col-arrow">
+                                <col class="col-target">
+                                <col class="col-thumb">
                                 <col class="col-status">
-                                <col class="col-en">
-                                <col class="col-cover">
                             </colgroup>
                             <thead>
                                 <tr>
                                     <th class="select-cell"></th>
-                                    <th data-i18n="游戏名称">游戏名称</th>
+                                    <th data-i18n="原始条目">原始条目</th>
+                                    <th class="arrow-cell" aria-hidden="true"></th>
+                                    <th data-i18n="目标中文名">目标中文名</th>
+                                    <th data-i18n="盒封">盒封</th>
                                     <th data-i18n="修复状态">修复状态</th>
-                                    <th class="en-name-col" data-i18n="封面源英文名">封面源英文名</th>
-                                    <th data-i18n="封面状态">封面状态</th>
                                 </tr>
                             </thead>
                             <tbody id="preview-table-body"></tbody>
@@ -200,12 +203,13 @@
         <button id="action-toast-close" class="action-toast-close" type="button" onclick="hideActionToast()" aria-label="关闭" data-i18n-aria-label="关闭"><span class="icon" data-ui-icon="x"></span></button>
     </div>
 
-    <dialog id="fileModal" class="file-picker-dialog app-dialog" aria-labelledby="modalTitle" onclose="fileListVersion++; filePickerReturnFocus?.focus()">
+    <dialog id="fileModal" class="file-picker-dialog app-dialog" aria-labelledby="modalTitle" onclose="fileListVersion++; filePickerRoot=null; filePickerReturnFocus?.focus()">
         <div class="modal-content">
             <div class="modal-header">
                 <h3 id="modalTitle" tabindex="-1" autofocus data-i18n="选择文件">选择文件</h3>
                 <button class="btn btn-muted dialog-icon-button" id="file-picker-close" type="button" onclick="closeModal()" title="关闭文件选择器" aria-label="关闭文件选择器" data-i18n-title="关闭文件选择器" data-i18n-aria-label="关闭文件选择器"><span class="icon" data-ui-icon="x"></span></button>
             </div>
+            <label id="file-picker-storage-field" hidden><span data-i18n="掌机存储">掌机存储</span><select id="file-picker-storage" onchange="changeHandheldPickerStorage(this.value)"></select></label>
             <div id="currentPath"></div>
             <div class="modal-body">
                 <ul id="fileList" class="file-list"></ul>
@@ -279,6 +283,10 @@
     </section>
         <section id="preference-settings" aria-labelledby="desktop-title" hidden>
             <div class="preference-row">
+                <span data-i18n="本地游戏库">本地游戏库</span>
+                <button id="settings-local-open" type="button" class="btn btn-muted" onclick="openLocalLibrary()" aria-label="打开本地目录" data-i18n-aria-label="打开本地目录" data-input-control><span class="icon" data-ui-icon="folder"></span><span data-i18n="打开本地目录">打开本地目录</span></button>
+            </div>
+            <div class="preference-row">
                 <span id="preference-language-label" data-i18n="界面语言">界面语言</span>
                 <div id="preference-language" class="preference-options language-options" role="radiogroup" aria-labelledby="preference-language-label">
                     <label><input type="radio" name="app-language" value="zh" aria-label="简体中文" data-i18n-aria-label="简体中文" onchange="applyUILanguage(this.value);localStorage.setItem('plcn-ui-language',currentUILanguage);openDesktop('preferences')"><span lang="zh">简体中文</span></label>
@@ -291,6 +299,15 @@
                     <label title="系统" data-i18n-title="系统"><input type="radio" name="app-theme" value="system" aria-label="系统" data-i18n-aria-label="系统" onchange="saveThemePreference(this.value)"><span><span class="icon" data-ui-icon="monitor"></span></span></label>
                     <label title="浅色" data-i18n-title="浅色"><input type="radio" name="app-theme" value="light" aria-label="浅色" data-i18n-aria-label="浅色" onchange="saveThemePreference(this.value)"><span><span class="icon" data-ui-icon="sun"></span></span></label>
                     <label title="深色" data-i18n-title="深色"><input type="radio" name="app-theme" value="dark" aria-label="深色" data-i18n-aria-label="深色" onchange="saveThemePreference(this.value)"><span><span class="icon" data-ui-icon="moon"></span></span></label>
+                </div>
+            </div>
+            <div class="preference-row">
+                <span id="preference-style-label" data-i18n="界面风格">界面风格</span>
+                <div id="preference-style" class="preference-options style-options" role="radiogroup" aria-labelledby="preference-style-label">
+                    <label title="默认" data-i18n-title="默认"><input type="radio" name="app-style" value="default" aria-label="默认" data-i18n-aria-label="默认" onchange="saveStylePreference(this.value)"><span data-i18n="默认">默认</span></label>
+                    <label title="Bento 玻璃" data-i18n-title="Bento 玻璃"><input type="radio" name="app-style" value="bento" aria-label="Bento 玻璃" data-i18n-aria-label="Bento 玻璃" onchange="saveStylePreference(this.value)"><span>Bento</span></label>
+                    <label title="PVM 工业" data-i18n-title="PVM 工业"><input type="radio" name="app-style" value="pvm" aria-label="PVM 工业" data-i18n-aria-label="PVM 工业" onchange="saveStylePreference(this.value)"><span>PVM</span></label>
+                    <label title="典藏档案" data-i18n-title="典藏档案"><input type="radio" name="app-style" value="archive" aria-label="典藏档案" data-i18n-aria-label="典藏档案" onchange="saveStylePreference(this.value)"><span data-i18n="典藏">典藏</span></label>
                 </div>
             </div>
         </section>
@@ -337,7 +354,7 @@
         </div>
         <footer><button id="artwork-confirm" class="btn" type="button" onclick="confirmArtwork()" disabled></button></footer>
     </dialog>
-    <dialog id="content-scan-dialog" aria-labelledby="content-scan-title" class="app-dialog">
+    <dialog id="content-scan-dialog" aria-labelledby="content-scan-title" aria-modal="true" class="app-dialog">
         <header><div><h2 id="content-scan-title" tabindex="-1" autofocus data-i18n="手动添加游戏">手动添加游戏</h2><p data-i18n="指定目录、主机与核心，预览后增量加入游戏列表。">指定目录、主机与核心，预览后增量加入游戏列表。</p></div><button id="content-scan-close" class="btn btn-muted dialog-icon-button" type="button" onclick="closeContentScan()" title="关闭" aria-label="关闭" data-i18n-title="关闭" data-i18n-aria-label="关闭"><span class="icon" data-ui-icon="x"></span></button></header>
         <div class="content-scan-body">
         <fieldset id="content-scan-fields">
@@ -445,13 +462,21 @@
         <p id="deploy-status" role="status" aria-live="polite"></p><section id="deploy-review" hidden><h3 data-i18n="本次方案">本次方案</h3><ul id="deploy-details"></ul></section>
         <footer><button id="deploy-cancel" class="btn btn-muted dialog-icon-button" type="button" onclick="cancelChdDeployment()" hidden title="取消任务" aria-label="取消任务" data-i18n-title="取消任务" data-i18n-aria-label="取消任务"><span class="icon" data-ui-icon="square"></span></button><button id="deploy-preview" class="btn btn-muted dialog-icon-button" type="button" onclick="previewChdDeployment()" title="预览回传方案" aria-label="预览回传方案" data-i18n-title="预览回传方案" data-i18n-aria-label="预览回传方案"><span class="icon" data-ui-icon="eye"></span></button><button id="deploy-cleanup" class="btn dialog-icon-button" type="button" onclick="continueChdCleanup()" hidden title="继续清理原镜像" aria-label="继续清理原镜像" data-i18n-title="继续清理原镜像" data-i18n-aria-label="继续清理原镜像"><span class="icon" data-ui-icon="trash"></span></button><button id="deploy-apply" class="btn dialog-icon-button" type="button" onclick="applyChdDeployment()" disabled title="确认执行方案" aria-label="确认执行方案" data-i18n-title="确认执行方案" data-i18n-aria-label="确认执行方案"><span class="icon" data-ui-icon="circle-check"></span></button></footer>
     </dialog>
-    <dialog id="auto-scan-dialog" class="auto-scan-dialog app-dialog" aria-labelledby="auto-scan-title"><header><div><h2 id="auto-scan-title" tabindex="-1" autofocus data-i18n="扫描新增游戏">扫描新增游戏</h2><p data-i18n="自动发现 Roms / Games 等目录中的主机文件夹；其他目录可手动添加。">自动发现 Roms / Games 等目录中的主机文件夹；其他目录可手动添加。</p></div><button class="btn btn-muted dialog-icon-button" type="button" onclick="closeAutoScan()" title="关闭" aria-label="关闭" data-i18n-title="关闭" data-i18n-aria-label="关闭"><span class="icon" data-ui-icon="x"></span></button></header><p id="auto-scan-status" role="status" data-i18n="选择扫描范围后开始分析。">选择扫描范围后开始分析。</p><div id="auto-scan-roots"></div><div id="auto-scan-results"></div><footer><label><input id="auto-scan-complete" type="checkbox" checked><span data-i18n="导入后补全名称与封面">导入后补全名称与封面</span></label><button class="btn btn-muted dialog-icon-button" type="button" onclick="openContentScan()" title="手动指定目录" aria-label="手动指定目录" data-i18n-title="手动指定目录" data-i18n-aria-label="手动指定目录"><span class="icon" data-ui-icon="folder"></span></button><button id="auto-scan-cancel" class="btn btn-muted dialog-icon-button" type="button" onclick="cancelAutoScan()" hidden title="取消任务" aria-label="取消任务" data-i18n-title="取消任务" data-i18n-aria-label="取消任务"><span class="icon" data-ui-icon="square"></span></button><button id="auto-scan-start" class="btn dialog-icon-button" type="button" onclick="previewAutoScan()" title="开始扫描" aria-label="开始扫描" data-i18n-title="开始扫描" data-i18n-aria-label="开始扫描"><span class="icon" data-ui-icon="scan"></span></button><button id="auto-scan-apply" class="btn dialog-icon-button" type="button" onclick="applyAutoScan()" hidden title="确认导入" aria-label="确认导入" data-i18n-title="确认导入" data-i18n-aria-label="确认导入"><span class="icon" data-ui-icon="circle-check"></span></button></footer></dialog>
+    <dialog id="auto-scan-dialog" class="auto-scan-dialog app-dialog" aria-labelledby="auto-scan-title" aria-modal="true"><header><div><h2 id="auto-scan-title" tabindex="-1" autofocus data-i18n="扫描新增游戏">扫描新增游戏</h2><p data-i18n="自动发现 Roms / Games 等目录中的主机文件夹；其他目录可手动添加。">自动发现 Roms / Games 等目录中的主机文件夹；其他目录可手动添加。</p></div><button class="btn btn-muted dialog-icon-button" type="button" onclick="closeAutoScan()" title="关闭" aria-label="关闭" data-i18n-title="关闭" data-i18n-aria-label="关闭"><span class="icon" data-ui-icon="x"></span></button></header><p id="auto-scan-status" role="status" data-i18n="选择扫描范围后开始分析。">选择扫描范围后开始分析。</p><div id="auto-scan-progress" role="status"><span class="library-read-spinner" aria-hidden="true"></span><span id="auto-scan-progress-text"></span><button id="auto-scan-cancel" class="btn btn-small btn-muted" type="button" onclick="cancelAutoScan()" data-i18n="取消任务">取消任务</button></div><div id="auto-scan-roots"></div><div id="auto-scan-results"></div><footer><label><input id="auto-scan-complete" type="checkbox" checked><span data-i18n="导入后补全名称与封面">导入后补全名称与封面</span></label><button id="auto-scan-manual" class="btn btn-muted" type="button" onclick="openContentScan()" data-i18n="手动指定目录">手动指定目录</button><button id="auto-scan-start" class="btn" type="button" onclick="previewAutoScan()" data-i18n="开始扫描">开始扫描</button><button id="auto-scan-apply" class="btn" type="button" onclick="applyAutoScan()" hidden data-i18n="确认导入">确认导入</button></footer></dialog>
     <dialog id="library-read-dialog" class="library-read-dialog app-dialog" aria-labelledby="library-read-title" aria-describedby="library-read-message">
         <div class="library-read-spinner" id="library-read-spinner" aria-hidden="true"></div>
         <h2 id="library-read-title" tabindex="-1" autofocus data-i18n="正在读取游戏库">正在读取游戏库</h2>
         <p id="library-read-message" role="status" aria-live="polite" data-i18n="正在读取配置…">正在读取配置…</p>
         <p id="library-read-note" class="library-read-note" data-i18n="首次读取掌机可能需要一些时间，请保持连接。">首次读取掌机可能需要一些时间，请保持连接。</p>
         <div id="library-read-actions" hidden><button class="btn dialog-icon-button" id="library-read-retry" type="button" onclick="retryLibraryRead()" title="重新读取" aria-label="重新读取" data-i18n-title="重新读取" data-i18n-aria-label="重新读取"><span class="icon" data-ui-icon="refresh"></span></button><button class="btn btn-muted dialog-icon-button" id="library-read-switch" type="button" onclick="leaveLibraryRead()" title="切换设备" aria-label="切换设备" data-i18n-title="切换设备" data-i18n-aria-label="切换设备"><span class="icon" data-ui-icon="device-gamepad"></span></button></div>
+    </dialog>
+    <dialog id="search-palette-dialog" class="search-palette-dialog">
+        <div class="palette-search">
+            <span class="icon" data-ui-icon="search"></span>
+            <input id="search-palette-input" type="text" placeholder="搜索游戏或主机" aria-label="搜索游戏或主机" data-i18n-placeholder="搜索游戏或主机" data-i18n-aria-label="搜索游戏或主机" autocomplete="off" spellcheck="false">
+            <kbd>Esc</kbd>
+        </div>
+        <ul id="search-palette-list" class="palette-list" role="listbox" aria-label="搜索结果" data-i18n-aria-label="搜索结果"></ul>
     </dialog>
     <script src="/assets/workbench.js"></script>
     <script src="/assets/game-files.js"></script>

@@ -143,6 +143,7 @@ async function refreshDesktop() {
         if (desktopView === 'preferences') {
             document.querySelectorAll('#preference-language input').forEach(option => { option.checked = option.value === currentUILanguage; });
             document.querySelectorAll('#preference-theme input').forEach(option => { option.checked = option.value === themePreference; });
+            document.querySelectorAll('#preference-style input').forEach(option => { option.checked = option.value === stylePreference; });
             return;
         }
         if (desktopView === 'library') {
@@ -156,13 +157,16 @@ async function refreshDesktop() {
         body.replaceChildren();
         if (desktopView === 'completion') {
             desktopElement('h3', desktopText('本次运行的补全', 'Completions in this session'), body);
-            const jobs = state.jobs.filter(job => completionJobIds.has(job.id) || job.result?.download_summary);
+            const jobs = state.jobs.filter(job => completionJobIds.has(job.id) || job.result?.download_summary || job.details?.kind === 'completion' || job.interrupted);
             for (const job of jobs) {
                 const entry = desktopElement('div', undefined, body); entry.className = 'desktop-entry';
                 entry.dataset.jobId = job.id;
                 const progress = job.total ? ` · ${job.progress}/${job.total}` + (job.result?.processed_count !== undefined ? desktopText(' 个列表', ' playlists') : '') : '';
+                const analysis = job.result?.analysis_summary;
+                if (analysis) desktopElement('p', desktopText(`分析 ${analysis.games} 项：可改名 ${analysis.names} 项，可补图 ${analysis.artwork} 项，需人工核对 ${analysis.manual} 项；本记录未写入。`,
+                    `Reviewed ${analysis.games}: ${analysis.names} names, ${analysis.artwork} artwork, ${analysis.manual} need review. This analysis wrote nothing.`), entry);
                 desktopElement('strong', (job.status === 'completed' && (job.result?.errors?.length || job.result?.download_summary?.total?.failed)
-                    ? desktopText('部分完成', 'Partially completed') : desktopJobStatus(job.status)) + progress, entry);
+                    ? desktopText('部分完成', 'Partially completed') : desktopJobStatus(job.interrupted ? 'interrupted' : job.status)) + progress, entry);
                 if (job.result?.applied_count !== undefined) desktopElement('p', desktopText(`已处理 ${job.result.applied_count} 个条目`, `${job.result.applied_count} entries processed`), entry);
                 desktopElement('p', job.error || job.message, entry);
                 renderTaskDetails(entry, job, expanded.has(job.id));
@@ -231,7 +235,7 @@ function assertWorkbenchIdle() {
 }
 
 function desktopJobStatus(status) {
-    const labels = {pending: ['等待中', 'Pending'], running: ['处理中', 'Running'], completed: ['已完成', 'Completed'], failed: ['失败', 'Failed'], cancelled: ['已取消', 'Cancelled']};
+    const labels = {pending: ['等待中', 'Pending'], running: ['处理中', 'Running'], completed: ['已完成', 'Completed'], failed: ['失败', 'Failed'], cancelled: ['已取消', 'Cancelled'], interrupted:['上次运行中断，请核对', 'Interrupted; review files']};
     return labels[status] ? desktopText(...labels[status]) : status;
 }
 
@@ -248,23 +252,34 @@ async function quitDesktop() {
 }
 
 const builtInFilePicker = openFilePicker;
-openFilePicker = async function(inputId, directoryMode) {
+openFilePicker = async function(inputId, directoryMode, {localOnly = false} = {}) {
     const returnFocus = document.activeElement;
+    const current = document.getElementById(inputId).value;
+    if (!localOnly && directoryMode && /^(mtp|adb):\/\//.test(current)) {
+        openHandheldDirectory({path: current});
+        return;
+    }
     if (!beginWorkbenchOperation('pick')) return;
     showStatus(desktopText('正在打开系统选择器…', 'Opening system picker…'), 'info');
     let selected;
     try {
-        selected = await desktopRequest('/api/desktop/pick', { kind: directoryMode ? 'directory' : 'file', initial: document.getElementById(inputId).value });
+        selected = await desktopRequest('/api/desktop/pick', { kind: directoryMode ? 'directory' : 'file', initial: localOnly && /^(mtp|adb):\/\//.test(current) ? '' : current });
     } catch (error) {
         endWorkbenchOperation();
         showStatus(desktopText('系统选择器不可用，已切换到内置浏览。', 'System picker unavailable; using the built-in browser.'), 'info');
-        builtInFilePicker(inputId, directoryMode, returnFocus);
+        if (localOnly) builtInFilePicker(inputId, directoryMode, returnFocus, {initial: '.'});
+        else builtInFilePicker(inputId, directoryMode, returnFocus);
         return;
     }
     endWorkbenchOperation();
     returnFocus?.focus();
     if (selected.path) { currentTargetInputId = inputId; selectFile(selected.path); }
 };
+
+function openLocalLibrary() {
+    if (workbench.operation) return;
+    return openFilePicker('retroarch_root', true, {localOnly: true});
+}
 
 async function openPathSettings(focusId = 'retroarch_root') {
     await openDesktop('library', focusId === 'thumbnails_override');
@@ -285,6 +300,10 @@ async function startDesktop() {
     beginLibraryRead('startup', desktopText('正在读取配置与检测设备…', 'Reading settings and discovering devices…'), '', false);
     await loadConfig();
     await initializeDesktop();
+    const previous = await desktopRequest('/api/desktop');
+    const interrupted = previous.jobs?.filter(job => job.interrupted) || [];
+    if (interrupted.length) showActionToast({message:desktopText(`发现 ${interrupted.length} 个上次中断的任务，请核对目标文件。`,
+        `${interrupted.length} tasks were interrupted. Review the target files.`),details:()=>openOperationHistory('completion')});
     finishLibraryRead('startup', libraryHome.error);
 }
 startDesktop().catch(error => finishLibraryRead('startup', error.message));
@@ -295,6 +314,8 @@ function renderTaskDetails(parent, job, expanded) {
     details.dataset.taskId = job.id;
     details.open = expanded;
     desktopElement('summary', desktopText('任务明细', 'Task details'), details);
+    if (job.details?.directory) desktopElement('p', desktopText('目标目录：', 'Target folder: ') + job.details.directory, details);
+    if (job.uncertain) desktopElement('p', desktopText('写入结果待核对：', 'Unverified write: ') + (job.leftovers || []).join('、'), details);
     if (job.messages?.length) {
         desktopElement('h4', desktopText('最近的处理记录', 'Recent activity'), details);
         const log = desktopElement('ol', undefined, details); log.className = 'task-log';

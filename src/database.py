@@ -5,6 +5,7 @@ import glob
 import json
 import re
 from contextlib import nullcontext, closing
+from functools import cache
 from pathlib import Path
 from safe_io import file_lock
 import app_paths
@@ -62,6 +63,8 @@ class DatabaseManager:
             Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
         self.english_names_cache = None
         self.chinese_names_cache = None
+        self._fuzzy_catalogs = {}
+        self._fuzzy_revision = None
         if not read_only:
             self.init_db()
     
@@ -88,7 +91,7 @@ class DatabaseManager:
         if self.conn is None:
             self.conn = sqlite3.connect(Path(self.db_path).resolve().as_uri() + '?mode=ro' if self.read_only else self.db_path, uri=self.read_only, check_same_thread=False)
             self.conn.row_factory = sqlite3.Row
-            self.conn.create_function("system_base", 1, lambda value: re.sub(r"\s*\(\d{8}-\d{6}\).*$", "", value or "").strip())
+            self.conn.create_function("system_base", 1, cache(lambda value: re.sub(r"\s*\(\d{8}-\d{6}\).*$", "", value or "").strip()))
         return self.conn
 
     def init_db(self):
@@ -193,6 +196,7 @@ class DatabaseManager:
         conn = self.get_connection()
         count = 0
         self.english_names_cache = self.chinese_names_cache = None
+        self._fuzzy_catalogs.clear()
         with conn if commit else nullcontext():
             for csv_file in sorted(Path(rom_name_cn_path).glob('*.csv')):
                 system = re.sub(r'\s*\(\d{8}-\d{6}\).*$', '', csv_file.stem).strip()
@@ -324,6 +328,37 @@ class DatabaseManager:
         # match is a candidate, never a deterministic identity lookup.
         return {(row['chinese_name'], row['english_name']) for row in cursor.fetchall()}
 
+    def _fuzzy_catalog(self, system, chinese=False):
+        """Reuse ordered candidates until this database connection's data changes."""
+        conn = self.get_connection()
+        revision = (conn.total_changes, conn.execute('PRAGMA data_version').fetchone()[0])
+        # A rolled-back write does not decrease total_changes. Never reuse a
+        # candidate view recorded inside an unfinished transaction.
+        if conn.in_transaction or revision != self._fuzzy_revision:
+            self._fuzzy_catalogs.clear()
+        self._fuzzy_revision = None if conn.in_transaction else revision
+        systems = tuple(self.expand_system_mapping(system)) if system else ()
+        key = (systems, chinese)
+        if key not in self._fuzzy_catalogs:
+            cursor = conn.cursor()
+            columns = 'chinese_name' if chinese else 'english_name, chinese_name'
+            sql = f'SELECT {columns} FROM translations'
+            if systems:
+                sql += ' WHERE ' + ' OR '.join('system_base(system) = ?' for _ in systems)
+            cursor.execute(sql, systems)
+            rows = cursor.fetchall()
+            names = {}
+            if chinese:
+                candidates = [row[0] for row in rows]
+            else:
+                for english, translation in rows:
+                    normalized = self.normalize_name(english)
+                    if normalized not in names:
+                        names[normalized] = (english, translation)
+                candidates = list(names)
+            self._fuzzy_catalogs[key] = candidates, names
+        return self._fuzzy_catalogs[key]
+
     def fuzzy_search_by_english(self, query, threshold=50, system=None):
         """
         Fuzzy search for English name in the database using normalized matching.
@@ -338,37 +373,14 @@ class DatabaseManager:
             print("rapidfuzz not installed, skipping fuzzy search")
             return None
 
-        # Build candidates list (optionally filtered by system)
-        cursor = self.get_connection().cursor()
-        if system:
-            systems = self.expand_system_mapping(system)
-            if len(systems) > 1:
-                placeholders = ' OR '.join(['system_base(system) = ?' for _ in systems])
-                query_sql = f'SELECT english_name, chinese_name FROM translations WHERE {placeholders}'
-                params = [s for s in systems]
-                cursor.execute(query_sql, params)
-            else:
-                cursor.execute('SELECT english_name, chinese_name FROM translations WHERE system_base(system) = ?', (systems[0],))
-        else:
-            cursor.execute('SELECT english_name, chinese_name FROM translations')
-        
-        candidates = [(row[0], row[1]) for row in cursor.fetchall()]
-        
-        if not candidates:
+        norm_candidates, norm_map = self._fuzzy_catalog(system)
+        if not norm_candidates:
             return None
         
         # Normalize query
         norm_query = self.normalize_name(query)
         
-        # Create mapping: normalized_name -> (original_english, chinese)
-        norm_map = {}
-        for eng, cn in candidates:
-            norm_eng = self.normalize_name(eng)
-            if norm_eng not in norm_map:
-                norm_map[norm_eng] = (eng, cn)
-        
         # Fuzzy match on normalized names
-        norm_candidates = list(norm_map.keys())
         result = process.extractOne(norm_query, norm_candidates, scorer=fuzz.ratio)
         
         if result:
@@ -391,21 +403,7 @@ class DatabaseManager:
             print("rapidfuzz not installed, skipping fuzzy search")
             return None
 
-        # Build candidates list (optionally filtered by system)
-        cursor = self.get_connection().cursor()
-        if system:
-            systems = self.expand_system_mapping(system)
-            if len(systems) > 1:
-                placeholders = ' OR '.join(['system_base(system) = ?' for _ in systems])
-                query_sql = f'SELECT chinese_name FROM translations WHERE {placeholders}'
-                params = [s for s in systems]
-                cursor.execute(query_sql, params)
-            else:
-                cursor.execute('SELECT chinese_name FROM translations WHERE system_base(system) = ?', (systems[0],))
-        else:
-            cursor.execute('SELECT chinese_name FROM translations')
-        
-        candidates = [row[0] for row in cursor.fetchall()]
+        candidates, _ = self._fuzzy_catalog(system, chinese=True)
         
         if not candidates:
             return None

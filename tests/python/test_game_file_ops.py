@@ -76,6 +76,58 @@ def test_add_copies_files_and_folders_and_skips_existing(tmp_path):
     assert (destination / 'existing.sfc').read_bytes() == b'old'
 
 
+def test_device_folder_import_blocks_home_before_enumerating(tmp_path, monkeypatch):
+    monkeypatch.setattr(Path, 'home', lambda: tmp_path)
+    monkeypatch.setattr(ops.os, 'scandir', lambda path: pytest.fail('home must not be enumerated'))
+    target = 'mtp://device/00010001/Roms'
+    with pytest.raises(ValueError, match='用户主目录'):
+        ops.preview_import([str(tmp_path)], target, True)
+    with pytest.raises(ValueError, match='用户主目录'):
+        ops.apply_add([str(tmp_path)], target, True, reviewed_folders={})
+
+
+def test_device_folder_import_rechecks_count_and_size_before_device_io(tmp_path, monkeypatch):
+    source = tmp_path / 'Game'
+    source.mkdir()
+    target = 'mtp://device/00010001/Roms'
+    monkeypatch.setattr(ops.mtp, 'stat_file', lambda path: None)
+    (source / 'readme.txt').write_bytes(b'notes')
+    with pytest.raises(ValueError, match='未发现可识别'):
+        ops.preview_import([str(source)], target, True)
+    rom = source / 'game.gb'
+    rom.write_bytes(b'rom')
+    preview = ops.preview_import([str(source)], target, True)['items'][0]
+    assert (preview['file_count'], preview['size']) == (2, 8)
+    monkeypatch.setattr(ops.mtp, 'stat_file', lambda path: pytest.fail('no device access before approval'))
+    rom.write_bytes(b'larger rom')
+    with pytest.raises(ValueError, match='重新预览'):
+        ops.apply_add([str(source)], target, True, reviewed_folders={str(source): [2, 8]})
+    with pytest.raises(ValueError, match='未经确认'):
+        ops.apply_add([str(source)], target, True, reviewed_folders={})
+
+
+def test_add_cancels_during_source_enumeration_before_any_write(tmp_path):
+    from task_control import TaskCancelled
+    source = tmp_path / 'source'
+    source.mkdir()
+    destination = tmp_path / 'destination'
+    destination.mkdir()
+    for index in range(10):
+        (source / f'{index}.gb').write_bytes(b'rom')
+    checks = iter([None] * 5)
+
+    def cancel_during_walk():
+        if next(checks, True):
+            raise TaskCancelled('cancelled during enumeration')
+
+    updates = []
+    with pytest.raises(TaskCancelled, match='during enumeration'):
+        ops.apply_add([str(source)], str(destination), False, cancelled=cancel_during_walk,
+                      progress=lambda *update: updates.append(update))
+    assert list(destination.iterdir()) == []
+    assert updates[0][:2] == (0, 0)
+
+
 def test_add_overwrite_stages_then_replaces(tmp_path, monkeypatch):
     monkeypatch.setenv('RETROARCH_ASSISTANT_HOME', str(tmp_path / 'home'))
     destination = tmp_path / 'Roms'
@@ -117,19 +169,19 @@ def test_add_reports_failure_and_remaining_and_cleans_partial(tmp_path):
     later.write_bytes(b'later')
     sources = [str(folder), str(later)]
     calls = iter([None, RuntimeError('disk full')])
-    real_copy2 = ops.shutil.copy2
+    real_copy_local = ops._copy_local
 
-    def fake_copy2(*args, **kwargs):
+    def fake_copy_local(*args, **kwargs):
         outcome = next(calls)
         if isinstance(outcome, Exception):
             raise outcome
-        return real_copy2(*args, **kwargs)
+        return real_copy_local(*args, **kwargs)
 
-    ops.shutil.copy2 = fake_copy2
+    ops._copy_local = fake_copy_local
     try:
         result = ops.apply_add(sources, str(destination), False)
     finally:
-        ops.shutil.copy2 = real_copy2
+        ops._copy_local = real_copy_local
     failure = result['failed'][0]
     assert failure['name'] == 'big' and failure['error'] == 'disk full'
     assert failure['target'] == str(destination / 'big')
@@ -164,14 +216,14 @@ def test_sync_renames_paths_removes_entries_and_reports_unmatched(tmp_path):
     plan = sync.preview(str(root), changes)
     public = plan['public']
     assert [entry['label'] for entry in public['renamed']] == ['B', 'D']
-    assert public['renamed'][1]['new'] == str(roms / 'pack2.zip') + '#inner.gba'
+    assert public['renamed'][1]['new'] == (roms / 'pack2.zip').as_posix() + '#inner.gba'
     assert [entry['label'] for entry in public['removed']] == ['C']
     assert public['unmatched'] == [str(roms / 'ghost.gba')]
     sync.apply(str(root), changes, public['signature'])
     items = json.loads(target.read_text(encoding='utf-8'))['items']
     assert [item['label'] for item in items] == ['A', 'B', 'D']
-    assert items[1]['path'] == str(roms / 'new.gba')
-    assert items[2]['path'] == str(roms / 'pack2.zip') + '#inner.gba'
+    assert items[1]['path'] == (roms / 'new.gba').as_posix()
+    assert items[2]['path'] == (roms / 'pack2.zip').as_posix() + '#inner.gba'
 
 
 def test_sync_rejects_a_stale_signature(tmp_path):
@@ -380,7 +432,7 @@ def test_mtp_replace_deletes_original_and_publishes_staged(tmp_path, monkeypatch
     monkeypatch.setattr(mtp, 'listing', lambda path: [])
     uploads = {}
 
-    def upload(target, source, expected, stage, cancelled=lambda: None):
+    def upload(target, source, expected, stage, cancelled=lambda: None, on_bytes=None):
         uploads[target] = Path(source).read_bytes()
         files[target] = uploads[target]
     monkeypatch.setattr(mtp, 'upload_file', upload)
@@ -405,7 +457,7 @@ def test_mtp_replace_keeps_staged_when_original_delete_fails(tmp_path, monkeypat
     files = {mtp.join(root_uri, 'game.sfc'): b'old version'}
     monkeypatch.setattr(mtp, 'stat_file', lambda path: {'id': 1, 'folder': False, 'size': 1} if path in files else None)
     monkeypatch.setattr(mtp, 'listing', lambda path: [])
-    monkeypatch.setattr(mtp, 'upload_file', lambda target, source, expected, stage, cancelled=lambda: None: files.__setitem__(target, Path(source).read_bytes()))
+    monkeypatch.setattr(mtp, 'upload_file', lambda target, source, expected, stage, cancelled=lambda: None, on_bytes=None: files.__setitem__(target, Path(source).read_bytes()))
     monkeypatch.setattr(mtp, 'rename_object', lambda path, name: (
         files.__setitem__(path.rsplit('/', 1)[0] + '/' + name, files.pop(path)),
         path.rsplit('/', 1)[0] + '/' + name)[1])
@@ -430,11 +482,11 @@ def test_mtp_copy_decodes_percent_encoded_source_name(tmp_path, monkeypatch):
     files = {source_uri: b'cue content'}
     monkeypatch.setattr(mtp, 'stat_file', lambda path: {'id': 1, 'folder': False, 'size': 1} if path in files else None)
 
-    def download(path, target, cancelled=lambda: None):
+    def download(path, target, cancelled=lambda: None, on_bytes=None):
         Path(target).write_bytes(files[path])
     monkeypatch.setattr(mtp, 'download_file', download)
     written = {}
-    monkeypatch.setattr(mtp, 'upload_file', lambda target, source, expected, stage, cancelled=lambda: None: (
+    monkeypatch.setattr(mtp, 'upload_file', lambda target, source, expected, stage, cancelled=lambda: None, on_bytes=None: (
         written.__setitem__(target, Path(source).read_bytes()), files.__setitem__(target, Path(source).read_bytes()))[0])
 
     copied = ops.apply_copy(source_uri, dest_uri, True)
@@ -463,14 +515,14 @@ def test_sync_chains_sequential_renames_and_renamed_then_deleted(tmp_path):
     plan = sync.preview(str(root), changes)
     public = plan['public']
     renamed = {entry['label']: entry['new'] for entry in public['renamed']}
-    assert renamed['chain'] == str(roms / 'C.nes')
-    assert renamed['archive'] == str(roms / 'pack2.zip') + '#inner.nes'
+    assert renamed['chain'] == (roms / 'C.nes').as_posix()
+    assert renamed['archive'] == (roms / 'pack2.zip').as_posix() + '#inner.nes'
     assert [entry['label'] for entry in public['removed']] == ['renamed-then-deleted']
     sync.apply(str(root), changes, public['signature'])
     items = {item['label']: item['path'] for item in json.loads(target.read_text(encoding='utf-8'))['items']}
-    assert items['chain'] == str(roms / 'C.nes')
+    assert items['chain'] == (roms / 'C.nes').as_posix()
     assert 'renamed-then-deleted' not in items
-    assert items['archive'] == str(roms / 'pack2.zip') + '#inner.nes'
+    assert items['archive'] == (roms / 'pack2.zip').as_posix() + '#inner.nes'
     assert items['untouched'] == str(roms / 'keep.nes')
 
 
@@ -484,7 +536,7 @@ def test_sync_dir_rename_then_file_rename_inside_chains(tmp_path):
         {'action': 'rename', 'path': str(roms / 'Disc Renamed' / 'game.cue'), 'to': str(roms / 'Disc Renamed' / 'game2.cue'), 'folder': False},
     ]
     public = sync.preview(str(root), changes)['public']
-    assert public['renamed'][0]['new'] == str(roms / 'Disc Renamed' / 'game2.cue')
+    assert public['renamed'][0]['new'] == (roms / 'Disc Renamed' / 'game2.cue').as_posix()
 
 
 def test_sync_broken_playlist_does_not_block_valid_ones(tmp_path):
@@ -500,7 +552,7 @@ def test_sync_broken_playlist_does_not_block_valid_ones(tmp_path):
     assert [entry['label'] for entry in public['renamed']] == ['A']
     assert [entry['playlist'] for entry in public['failed']] == ['Broken.lpl']
     sync.apply(str(root), changes, public['signature'])
-    assert json.loads(target.read_text(encoding='utf-8'))['items'][0]['path'] == str(roms / 'b.nes')
+    assert json.loads(target.read_text(encoding='utf-8'))['items'][0]['path'] == (roms / 'b.nes').as_posix()
     assert broken.read_bytes() == broken_bytes
 
 
@@ -525,7 +577,7 @@ def test_sync_isolates_a_single_transport_read_failure(tmp_path, monkeypatch):
     assert 'MTP' in public['failed'][0]['error']
     assert public['playlists_total'] == 2 and public['playlists_read'] == 1
     sync.apply(str(root), changes, public['signature'])
-    assert json.loads(target.read_text(encoding='utf-8'))['items'][0]['path'] == str(roms / 'b.nes')
+    assert json.loads(target.read_text(encoding='utf-8'))['items'][0]['path'] == (roms / 'b.nes').as_posix()
     assert extra.read_bytes() == extra_bytes
 
 
@@ -554,7 +606,7 @@ def test_sync_structurally_broken_playlist_does_not_block_valid_ones(tmp_path, p
     assert [entry['playlist'] for entry in public['failed']] == ['Broken.lpl']
     assert public['playlists_total'] == 2 and public['playlists_read'] == 1
     sync.apply(str(root), changes, public['signature'])
-    assert json.loads(target.read_text(encoding='utf-8'))['items'][0]['path'] == str(roms / 'b.nes')
+    assert json.loads(target.read_text(encoding='utf-8'))['items'][0]['path'] == (roms / 'b.nes').as_posix()
     assert broken.read_bytes() == broken_bytes
 
 
@@ -644,7 +696,10 @@ def test_copy_batch_marks_pending_after_cancel(tmp_path):
 
     def cancelled():
         calls[0] += 1
-        if calls[0] > 1:
+        # Single-file items checkpoint before the copy and inside each chunk
+        # loop iteration (two for a small file), so the fourth call is the
+        # second item's pre-copy boundary.
+        if calls[0] > 3:
             raise TaskCancelled('stop')
 
     result = ops.apply_copy_batch([str(source / 'a.sfc'), str(source / 'b.sfc'), str(source / 'c.sfc')],
@@ -1012,7 +1067,7 @@ def _mtp_copy_stubs(tmp_path, monkeypatch, fail_upload):
     monkeypatch.setattr(mtp, 'delete_object', lambda path: None)
     _mtp_session_stub(monkeypatch)
     monkeypatch.setattr(ops.chd_io, 'copy_to',
-                        lambda source, target, cancelled=lambda: None: Path(target).write_bytes(b'd'))
+                        lambda source, target, cancelled=lambda: None, on_bytes=None: Path(target).write_bytes(b'd'))
     monkeypatch.setattr(ops.chd_io, 'digest', lambda *args: 'digest')
     monkeypatch.setattr(mtp, 'upload_file', fail_upload)
     return pack, dest, later
@@ -1022,7 +1077,7 @@ def test_copy_batch_reports_partial_remote_folder(tmp_path, monkeypatch):
     """GF-03-R2: a mid-folder disconnect reports the real target and written files."""
     from task_control import TaskCancelled
 
-    def upload(target, source, expected, stage, cancelled=lambda: None):
+    def upload(target, source, expected, stage, cancelled=lambda: None, on_bytes=None):
         if 'b.bin' in target:
             raise RuntimeError('传输中断')
 
@@ -1039,7 +1094,7 @@ def test_copy_batch_partial_marks_cancelled(tmp_path, monkeypatch):
     """GF-03-R2: cancellation mid-copy is distinguished from a transport failure."""
     from task_control import TaskCancelled
 
-    def upload(target, source, expected, stage, cancelled=lambda: None):
+    def upload(target, source, expected, stage, cancelled=lambda: None, on_bytes=None):
         if 'b.bin' in target:
             raise TaskCancelled('stop')
 
@@ -1125,7 +1180,7 @@ def test_mtp_publish_keeps_target_created_at_rename(tmp_path, monkeypatch):
     monkeypatch.setattr(mtp, 'stat_file',
                         lambda path: {'id': 1, 'folder': False, 'size': 1} if path in files else None)
     monkeypatch.setattr(mtp, 'listing', lambda path: [])
-    monkeypatch.setattr(mtp, 'upload_file', lambda target, source, expected, stage, cancelled=lambda: None:
+    monkeypatch.setattr(mtp, 'upload_file', lambda target, source, expected, stage, cancelled=lambda: None, on_bytes=None:
                         files.__setitem__(target, Path(source).read_bytes()))
     monkeypatch.setattr(mtp, 'rename_object', rename)
     monkeypatch.setattr(mtp, 'delete_object', lambda path: files.pop(path, None))
@@ -1190,7 +1245,7 @@ def _mtp_tree_stubs(monkeypatch, members):
 
     monkeypatch.setattr(mtp, 'stat_file', stat)
     monkeypatch.setattr(mtp, 'listing', listing)
-    monkeypatch.setattr(mtp, 'upload_file', lambda target, source, expected, stage, cancelled=lambda: None: None)
+    monkeypatch.setattr(mtp, 'upload_file', lambda target, source, expected, stage, cancelled=lambda: None, on_bytes=None: None)
     monkeypatch.setattr(mtp, 'rename_object', rename)
     monkeypatch.setattr(mtp, 'delete_object', delete)
     _mtp_session_stub(monkeypatch)
@@ -1257,13 +1312,13 @@ def test_copy_single_unwraps_cancelled_copy_partial(tmp_path, monkeypatch):
     monkeypatch.setattr(mtp, 'delete_object', lambda path: None)
     _mtp_session_stub(monkeypatch)
 
-    def upload(target, source, expected, stage, cancelled=lambda: None):
+    def upload(target, source, expected, stage, cancelled=lambda: None, on_bytes=None):
         if 'b.bin' in target:
             raise TaskCancelled('stop')
 
     monkeypatch.setattr(mtp, 'upload_file', upload)
     monkeypatch.setattr(ops.chd_io, 'copy_to',
-                        lambda source, target, cancelled=lambda: None: Path(target).write_bytes(b'd'))
+                        lambda source, target, cancelled=lambda: None, on_bytes=None: Path(target).write_bytes(b'd'))
     monkeypatch.setattr(ops.chd_io, 'digest', lambda *args: 'digest')
     with pytest.raises(TaskCancelled):
         ops.apply_copy_single(source_uri, dest_uri, True)
@@ -1283,13 +1338,13 @@ def test_copy_single_unwraps_failed_copy_partial(tmp_path, monkeypatch):
     monkeypatch.setattr(mtp, 'delete_object', lambda path: None)
     _mtp_session_stub(monkeypatch)
 
-    def upload(target, source, expected, stage, cancelled=lambda: None):
+    def upload(target, source, expected, stage, cancelled=lambda: None, on_bytes=None):
         if 'b.bin' in target:
             raise RuntimeError('传输中断')
 
     monkeypatch.setattr(mtp, 'upload_file', upload)
     monkeypatch.setattr(ops.chd_io, 'copy_to',
-                        lambda source, target, cancelled=lambda: None: Path(target).write_bytes(b'd'))
+                        lambda source, target, cancelled=lambda: None, on_bytes=None: Path(target).write_bytes(b'd'))
     monkeypatch.setattr(ops.chd_io, 'digest', lambda *args: 'digest')
     with pytest.raises(RuntimeError):
         ops.apply_copy_single(source_uri, dest_uri, True)
@@ -1308,6 +1363,7 @@ def _no_renamex(monkeypatch):
         monkeypatch.setattr(ops, '_renamex_np', fake)
 
 
+@pytest.mark.skipif(os.name == 'nt', reason='Windows prevents unlinking the open placeholder')
 def test_publish_fd_write_never_touches_a_swapped_placeholder(tmp_path, monkeypatch):
     """GF-04-R1(3): the claimed fd writes to our inode; a swapped file is kept."""
     dest = tmp_path / 'dest'
@@ -1503,6 +1559,7 @@ def test_publish_flush_failure_reports_failure_not_success(tmp_path, monkeypatch
     assert not list(dest.glob('*.plcn-*'))
 
 
+@pytest.mark.skipif(os.name == 'nt', reason='Windows prevents unlinking the open placeholder')
 def test_cleanup_never_unlinks_a_swapped_foreign_file(tmp_path, monkeypatch):
     """Closure A: a write failure's cleanup cannot delete a foreign claimant."""
     dest = tmp_path / 'dest'

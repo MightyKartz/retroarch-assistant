@@ -158,7 +158,7 @@ def test_playlist_routes_preview_write_and_report_progress(service, tmp_path, mo
         assert changes[0]['new_label'] == '游戏'
         # The direct-completion entries consume this verdict; it must exist
         # even before the frontend decides anything.
-        assert set(changes[0]['completion']) == {'rename', 'artwork', 'manual'}
+        assert set(changes[0]['completion']) == {'rename', 'artwork', 'manual', 'reasons'}
         assert changes[0]['completion']['rename'] is True
         assert json.loads(playlist.read_text(encoding='utf-8')) == original
         payload = {'thumbnails_dir': str(tmp_path / 'images'), 'options': {'download_thumbnails': False}}
@@ -243,3 +243,24 @@ def test_workbench_status_reports_active_count_and_compact_job(monkeypatch):
     api_tasks.workbench_status(None, context, {})
     assert response['active_count'] == 0
     assert response['job']['status'] == 'failed'
+
+
+@pytest.mark.parametrize('failure,status', [('timeout',504), ('connection',502), ('503',502)])
+def test_core_metadata_upstream_errors_are_not_bad_requests(service, monkeypatch, failure, status):
+    import core_catalog
+    calls = []
+    def get(url):
+        calls.append(url)
+        if failure == 'timeout': raise requests.Timeout('upstream timeout')
+        if failure == 'connection': raise requests.ConnectionError('offline')
+        response = requests.Response(); response.status_code = 503
+        raise requests.HTTPError(response=response)
+    monkeypatch.setattr(core_catalog, 'official_get', get)
+    with requests.Session() as session:
+        session.get(service).raise_for_status()
+        response = session.get(service + '/api/cores/info?core_id=mednafen_saturn')
+        assert response.status_code == status
+        assert '主机预设' in response.json()['error']
+        assert len(calls) == 2
+        assert session.get(service + '/api/cores/info?core_id=unknown').status_code == 400
+        assert len(calls) == 2

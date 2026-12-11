@@ -42,6 +42,7 @@ def test_refreshed_remote_preview_checks_all_three_image_types(tmp_path, monkeyp
     playlist = tmp_path / 'games.lpl'
     playlist.write_text(json.dumps({'items': [{'label': '游戏', 'path': '/roms/Game (Japan).cue'}]}))
     monkeypatch.setattr(mtp, 'listing', lambda path: [] if 'Named_Titles' in path else [{'name': '游戏.png', 'folder': False}])
+    monkeypatch.setattr(mtp, 'child_listings', lambda path, names: {name: mtp.listing(mtp.join(path, name)) for name in names})
     monkeypatch.setattr('single_artwork.catalog_names', lambda *args: ['Game (Japan)'])
     row = analyze_playlist(str(playlist), system, str(source), 'mtp://device/00010001/RetroArch/thumbnails', verify_artwork=True)[0]
     assert row['identity']['requires_review'] is False

@@ -130,7 +130,7 @@ def test_primary_labels_are_clear():
     assert "'Wii'" in html
     assert "<colgroup>" in html
     assert "col-current" in html
-    assert "min-width: 800px" in html
+    assert "min-width: 860px" in html
     assert "overflow-x: auto" in html
     assert '<th style="width:' not in html
     assert 'class="cn-name-col" style=' not in html
@@ -154,7 +154,7 @@ def test_primary_labels_are_clear():
     assert "shouldAutoSelectChange" in html
     assert "isActionableChange" in html
     assert "refreshPreviewRowState" in html
-    assert "buildCoverStatusCell" in html
+    assert "buildCoverStatusBadge" in html
     assert "getIncludedChanges() {" in html
     assert "change.enabled !== false && isActionableChange(change)" in html
     assert "change.match_status !== 'ready'" not in html
@@ -265,7 +265,9 @@ def test_dark_theme_active_states_are_restrained():
     assert "body[data-theme=\"dark\"] .filter-btn.active" in html
     assert "body[data-theme=\"dark\"] .playlist-system-tab.active" in html
     assert ".preview-table tr.selected" not in html
-    assert "body[data-theme=\"dark\"] .badge.warning" in html
+    assert ".badge.warning" in html
+    assert "color-mix(in srgb, var(--amber) 45%, transparent)" in html
+    assert "body[data-theme=\"dark\"] .badge.warning" not in html
     assert "inset 5px 0 0 var(--primary), inset 0 0 0 2px #4f86d5" not in html
 
 
@@ -287,7 +289,8 @@ def test_topbar_chrome_uses_settings_button():
     assert 'id="language-display-btn"' not in html
     assert 'id="theme-toggle-btn"' not in html
     assert 'class="sidebar-settings"' not in html
-    assert 'class="tools-menu"' in html
+    assert 'tools-menu' not in html
+    assert 'id="search-palette-dialog"' in html
 
 
 def test_home_overview_uses_minimal_concept():
@@ -295,7 +298,8 @@ def test_home_overview_uses_minimal_concept():
 
     assert 'id="automatic-scan-button"' not in html
     assert 'automatic-scan-button' not in html
-    assert 'id="game-files-button" class="btn btn-muted"' in html
+    assert 'id="game-files-button"' not in html
+    assert 'overview-files-entry' in html
     assert 'id="manual-add-button"' not in html
     assert "completion-entry').hidden = !state.previewValid" in html
     assert "'overview-status'" in html
@@ -312,7 +316,8 @@ def test_home_overview_uses_minimal_concept():
     assert 'filterOverviewCards' not in html
     assert 'platform-badge' not in html
     assert "getSystemAbbreviation(group.system)" in html
-    assert 'manual-scan-button' in html
+    assert 'manual-scan-button' not in html
+    assert 'overview-scan-entry' in html
     assert 'gm-source-cards' not in Path('src/templates/game-management.js').read_text(encoding='utf-8')
     assert 'gm-mapping-config' in html
     assert 'gm-manual-scan' not in html
@@ -365,7 +370,7 @@ def test_system_page_uses_minimal_concept():
     assert '!gameLibrary.selection.size' in html
     assert 'outline:2px solid var(--primary)' in html
     assert 'aspect-ratio:3/4' in html
-    assert 'minmax(150px,1fr)' in html
+    assert 'minmax(162px,1fr)' in html
     assert "more.id = 'inspector-more'" in html
     assert 'inspector-more' in html
     assert 'inspector-close' in html
@@ -377,7 +382,7 @@ def test_system_page_uses_minimal_concept():
     assert 'inspector-actions-menu' in html
     assert 'inspector-artwork-folder' in html
     assert 'inspector-copy-path' in html
-    assert 'inspector-footer' in html
+    assert 'inspector-launch-path' in html
     assert '在游戏文件中查看' in html
     assert 'preview_job_id:preview.id' in html
     assert 'sr-only' in html

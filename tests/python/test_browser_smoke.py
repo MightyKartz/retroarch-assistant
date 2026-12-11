@@ -109,14 +109,22 @@ def test_home_to_library_to_preview(tmp_path, monkeypatch, chrome_binary, viewpo
     (browse / 'Alpha.txt').write_bytes(b'alpha')
     home = str(Path.home())
 
+    home_local_selected = False
     def fake_pick(kind='directory', initial=''):
+        nonlocal home_local_selected
+        if kind == 'directory' and not initial and not home_local_selected:
+            home_local_selected = True
+            return str(tmp_path / '游戏库')
         if kind in ('files', 'items'):
             return [str(incoming / 'Imported demo.sfc')]
         if kind == 'rom':
             return str(incoming / 'Updated demo.sfc')
         if initial == home:
             return str(browse)
-        return initial if initial and Path(initial).is_dir() else str(tmp_path / '游戏库/rom-samples/RetroArch/Roms')
+        if initial and Path(initial).is_dir():
+            return initial
+        cartridge_roms = tmp_path / '游戏库/rom-samples/RetroArch/Roms'
+        return str(cartridge_roms if cartridge_roms.is_dir() else browse)
 
     monkeypatch.setattr(native_dialog, 'pick', fake_pick)
     source = tmp_path / 'names'

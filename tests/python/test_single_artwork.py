@@ -479,3 +479,22 @@ def test_multi_type_preview_skips_a_type_that_the_gallery_does_not_have(context,
     # One type alone still explains the missing gallery entry instead of writing nothing quietly.
     with pytest.raises(ValueError, match='未收录'):
         art.preview({**request, 'kind': 'Named_Titles', 'source': 'Goodboy Galaxy (World)'})
+
+
+def test_suggestion_does_not_treat_the_entry_itself_as_a_conflict(context):
+    """R5: the ROM title equals the current label, which must not force a "(2)"."""
+    path = Path(context['playlist_path'])
+    data = json.loads(path.read_text(encoding='utf-8'))
+    data['items'][0] = {'label': 'Copytest Round2 (Japan)', 'path': '/roms/Copytest Round2 (Japan).gb'}
+    path.write_text(json.dumps(data))
+    context.update(index=0, label='Copytest Round2 (Japan)', rom_path='/roms/Copytest Round2 (Japan).gb')
+    assert art.entry_context(context)['suggested_label'] == 'Copytest Round2 (Japan)'
+
+
+def test_suggestion_still_avoids_another_entry_holding_the_same_name(context):
+    """A real collision with a different entry must still receive a suffix."""
+    path = Path(context['playlist_path'])
+    data = json.loads(path.read_text(encoding='utf-8'))
+    data['items'][1] = {'label': 'one', 'path': '/roms/two.gba'}
+    path.write_text(json.dumps(data))
+    assert art.entry_context(context)['suggested_label'] == 'one (2)'

@@ -119,7 +119,7 @@ def test_official_core_download_checks_abi_records_source_and_never_claims_insta
     monkeypatch.setenv('RETROARCH_ASSISTANT_HOME',str(tmp_path))
     archive,binary=core_archive()
     urls=[]
-    def get(url):
+    def get(url,on_bytes=None):
         urls.append(url)
         return archive if url.endswith('.zip') else b'supported_extensions = "gb|gbc"\n'
     monkeypatch.setattr(core_catalog,'official_get',get)
@@ -130,7 +130,7 @@ def test_official_core_download_checks_abi_records_source_and_never_claims_insta
     assert result['extensions']=='gb gbc'
     assert '尚未安装' in result['message']
     bad,_=core_archive(1,40)
-    monkeypatch.setattr(core_catalog,'official_get',lambda url:bad)
+    monkeypatch.setattr(core_catalog,'official_get',lambda url,on_bytes=None:bad)
     with pytest.raises(ValueError,match='架构'): core_catalog.download('gambatte','arm64-v8a')
     with pytest.raises(ValueError): core_catalog.download('../../unknown','arm64-v8a')
 
@@ -253,3 +253,99 @@ def test_scan_skips_app_retained_originals(library):
     assert not any('.plcn-old-' + 'ab' * 16 in name for name in names)
     assert not any('.plcn-' + 'cd' * 16 in name for name in names)
     assert any('plcn-old-notes' in name for name in names)
+
+
+@pytest.mark.parametrize('failure', ['connection', 'timeout', '503'])
+def test_core_info_retries_transient_failure_once(monkeypatch, failure):
+    import requests
+    calls = []
+    def get(url):
+        calls.append(url)
+        if len(calls) == 1:
+            if failure == 'connection': raise requests.ConnectionError('offline')
+            if failure == 'timeout': raise requests.Timeout('timeout')
+            response = requests.Response(); response.status_code = 503
+            raise requests.HTTPError(response=response)
+        return b'supported_extensions = "ccd|chd|cue|toc|m3u|zip"\n'
+    monkeypatch.setattr(core_catalog, 'official_get', get)
+    result = core_catalog.info('mednafen_saturn')
+    assert result['extensions'] == ['ccd', 'chd', 'cue', 'toc', 'm3u', 'zip']
+    assert len(calls) == 2 and calls[0] == calls[1] == result['source']
+
+
+def test_core_info_does_not_retry_permanent_error_or_bad_data(monkeypatch):
+    import requests
+    calls = []
+    def get(url):
+        calls.append(url)
+        response = requests.Response(); response.status_code = 404
+        raise requests.HTTPError(response=response)
+    monkeypatch.setattr(core_catalog, 'official_get', get)
+    with pytest.raises(requests.HTTPError): core_catalog.info('mednafen_saturn')
+    assert len(calls) == 1
+    monkeypatch.setattr(core_catalog, 'official_get', lambda url: b'<html>Unavailable</html>')
+    with pytest.raises(ValueError, match='缺少支持格式'): core_catalog.info('mednafen_saturn')
+
+
+def test_arm64_n64_download_uses_official_gles3_artifact_and_preserves_playlist_filename(tmp_path,monkeypatch):
+    monkeypatch.setenv('RETROARCH_ASSISTANT_HOME',str(tmp_path))
+    _,binary=core_archive()
+    data=io.BytesIO()
+    with zipfile.ZipFile(data,'w') as archive:archive.writestr('mupen64plus_next_gles3_libretro_android.so',binary)
+    urls=[]
+    def get(url,on_bytes=None):
+        urls.append(url)
+        return data.getvalue() if url.endswith('.zip') else b'supported_extensions = "n64|z64|v64"'
+    monkeypatch.setattr(core_catalog,'official_get',get)
+    result=core_catalog.download('mupen64plus_next','arm64-v8a')
+    assert urls[0].endswith('/mupen64plus_next_gles3_libretro_android.so.zip')
+    assert result['filename']=='mupen64plus_next_libretro_android.so'
+    assert next(tmp_path.rglob(result['filename'])).read_bytes()==binary
+
+
+def playstation_config(config):
+    return {**config, 'system':'Sony - PlayStation', 'playlist_name':'Sony - PlayStation.lpl', 'extensions':'cue chd pbp'}
+
+
+def test_existing_format_is_reported_as_duplicate_and_replacement_preserves_metadata(library):
+    root, games_dir, base = library
+    config = playstation_config(base)
+    cue = games_dir / 'Game.cue'; cue.touch()
+    chd = games_dir / 'Game.chd'; chd.touch()
+    target = root / 'playlists' / config['playlist_name']
+    existing = {'path':str(cue), 'label':'中文游戏名', 'core_path':'/cores/custom.so', 'core_name':'Custom', 'custom':'keep'}
+    target.write_text(json.dumps({'items':[existing]}), encoding='utf-8')
+    plan = scan.preview(config)
+    assert plan['added'] == []
+    assert len(plan['format_duplicates']) == 1
+    duplicate = plan['format_duplicates'][0]
+    assert duplicate['path'] == str(chd)
+    assert duplicate['existing_index'] == 0
+    assert duplicate['existing_format'] == 'CUE'
+    assert duplicate['new_format'] == 'CHD'
+    assert duplicate['replaceable'] is True
+    result = scan.apply(plan, replace_paths=[str(chd)])
+    assert result['added'] == 0 and result['replaced'] == 1
+    updated = json.loads(target.read_text(encoding='utf-8'))['items'][0]
+    assert updated['path'] == str(chd)
+    assert updated['label'] == '中文游戏名'
+    assert updated['core_path'] == '/cores/custom.so'
+    assert updated['custom'] == 'keep'
+
+
+def test_same_scan_multiple_formats_adds_one_and_skips_the_other(library):
+    root, games_dir, base = library
+    config = playstation_config(base)
+    (games_dir / 'Game.cue').touch()
+    (games_dir / 'Game.chd').touch()
+    (games_dir / 'Other.cue').touch()
+    plan = scan.preview(config)
+    assert len(plan['added']) == 2
+    assert len(plan['format_duplicates']) == 1
+    duplicate = plan['format_duplicates'][0]
+    assert duplicate['existing_index'] is None
+    assert duplicate['replaceable'] is False
+    assert {Path(row['path']).suffix for row in plan['added']} == {'.cue', '.chd'}
+    assert duplicate['new_format'] in {'CUE', 'CHD'}
+    with pytest.raises(ValueError, match='替换条目无效'):
+        scan.apply(plan, replace_paths=[duplicate['path']])

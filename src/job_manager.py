@@ -1,6 +1,10 @@
 """Thread-safe task state shared by HTTP handlers and workers."""
 import threading
 import uuid
+import json
+from pathlib import Path
+import time
+from safe_io import atomic_write_json
 from task_control import TaskCancelled
 
 class JobManager:
@@ -10,6 +14,43 @@ class JobManager:
         self.contexts = {}
         self.stopping = False
         self.lock = threading.Lock()
+        self.journal = None
+        self.last_saved = 0
+
+    def attach_journal(self, path):
+        with self.lock:
+            self.journal = Path(path)
+            if self.journal.exists():
+                rows = json.loads(self.journal.read_text(encoding='utf-8'))
+                if not isinstance(rows, list) or any(not isinstance(row, dict) or not isinstance(row.get('id'), str) for row in rows):
+                    raise ValueError('任务记录无效，请保留并检查：' + str(path))
+                for row in rows:
+                    ident = row.pop('id')
+                    if ident in self.jobs: continue
+                    if row['status'] in ('pending', 'running'):
+                        row.update(status='failed', interrupted=True, error='上次退出时任务尚未完成，请核对目标文件；不会自动重试或删除')
+                    self.jobs[ident] = row
+                    self.cancel_events[ident] = threading.Event()
+            self._save(True)
+
+    def _save(self, force=False):
+        if self.journal is None or (not force and time.monotonic() - self.last_saved < .5): return
+        rows = []
+        for ident, job in list(self.jobs.items())[-30:]:
+            row = {key: value for key, value in job.items() if key not in ('messages', 'result')}
+            result = job.get('result')
+            if isinstance(result, dict):
+                row['result'] = {key: result[key] for key in ('analysis_summary', 'rows', 'applied_count', 'processed_count', 'total_count',
+                    'copied', 'replaced', 'skipped', 'failed', 'remaining', 'leftovers', 'destination', 'cancelled', 'errors', 'items') if key in result}
+            else: row['result'] = None
+            rows.append(dict(row, id=ident))
+        atomic_write_json(self.journal, rows)
+        self.last_saved = time.monotonic()
+
+    def describe(self, ident, title, details=None):
+        with self.lock:
+            self.jobs[ident].update(title=title, details=details or {})
+            self._save(True)
 
     def create_job(self):
         job_id = str(uuid.uuid4())
@@ -26,18 +67,20 @@ class JobManager:
                 'result': None,
                 'error': None
             }
+            self._save(True)
         return job_id
 
     def update_job(self, job_id, progress, total, message):
         with self.lock:
             if job_id in self.jobs:
                 self.jobs[job_id]['progress'] = progress
-                self.jobs[job_id]['total'] = total
+                self.jobs[job_id]['total'] = max(progress, total)
                 messages = self.jobs[job_id]['messages']
                 if message and (not messages or messages[-1] != message):
                     self.jobs[job_id]['messages'] = (messages + [message])[-200:]
                 self.jobs[job_id]['message'] = message
                 self.jobs[job_id]['status'] = 'running'
+                self._save()
 
     def complete_job(self, job_id, result=None):
         with self.lock:
@@ -51,6 +94,7 @@ class JobManager:
                     self.jobs[job_id]['progress'] = result['processed_count']
                 else:
                     self.jobs[job_id]['progress'] = self.jobs[job_id]['total']
+                self._save(True)
 
     def fail_job(self, job_id, error):
         with self.lock:
@@ -58,6 +102,9 @@ class JobManager:
                 self.jobs[job_id]['status'] = 'cancelled' if isinstance(error, TaskCancelled) else 'failed'
                 self.jobs[job_id]['error'] = str(error)
                 if getattr(error, 'code', None): self.jobs[job_id]['code'] = error.code
+                if getattr(error, 'uncertain', False):
+                    self.jobs[job_id].update(uncertain=True, leftovers=getattr(error, 'leftover', []))
+                self._save(True)
 
     def cancelled(self, job_id):
         return self.cancel_events[job_id].is_set()
@@ -69,6 +116,7 @@ class JobManager:
             if self.jobs[job_id]['status'] in ('pending', 'running'):
                 self.cancel_events[job_id].set()
                 self.jobs[job_id]['message'] = '正在取消，将在安全步骤边界停止'
+                self._save(True)
 
     def active(self):
         with self.lock:

@@ -39,24 +39,40 @@ def classify_change(change, options, thumbnails_dir='', system='', readers=None)
     label = (change.get('new_label') or '').strip()
     artwork = change.get('artwork') or {}
     missing = any(image['status'] != 'exists' for image in artwork.values()) if artwork else not change.get('cover_exists')
-    needs_name = options['write_names'] and not HAN.search(current)
+    needs_name = options['write_names'] and not change.get('name_confirmed') and not HAN.search(current)
     needs_artwork = options['download_thumbnails'] and missing
     if change.get('identity', {}).get('requires_review') or not label:
-        return {'rename': False, 'artwork': False, 'manual': bool(needs_name or needs_artwork)}
+        reasons = ['identity']
+        if needs_name:
+            reasons.append('name')
+        if needs_artwork:
+            reasons.append('artwork')
+        return {'rename': False, 'artwork': False, 'manual': bool(needs_name or needs_artwork),
+                'reasons': reasons if needs_name or needs_artwork else []}
     artwork_missing = options['download_thumbnails'] and (
         change.get('artwork_gallery_status') in {'unavailable', 'not_found'}
         or not change.get('thumbnail_source'))
     if artwork_missing:
         change['thumbnail_source'] = None
-    rename = bool(options['write_names'] and label != current)
+    rename = bool(options['write_names'] and not change.get('name_confirmed') and label != current)
     images = bool(needs_artwork and not artwork_missing)
-    manual = bool((needs_name and not HAN.search(label)) or (artwork_missing and needs_artwork))
-    return {'rename': rename, 'artwork': images, 'manual': manual}
+    reasons = []
+    if needs_name and not HAN.search(label):
+        reasons.append('name')
+    if artwork_missing and needs_artwork:
+        reasons.append('artwork')
+    return {'rename': rename, 'artwork': images, 'manual': bool(reasons), 'reasons': reasons}
 
 
-def prepare_review(directory, thumbnails, source, overrides, options, progress, cancel_check):
+def prepare_review(directory, thumbnails, source, overrides, options, progress, cancel_check, selection=None):
     scan = scan_retroarch_target(directory)
     playlists = scan['playlists']
+    if selection is not None:
+        if (not isinstance(selection, dict) or not selection
+                or any(not isinstance(key, str) or not isinstance(value, list) or not value for key, value in selection.items())
+                or not set(selection) <= {row['path'] for row in playlists}):
+            raise ValueError('待补全范围已变化，请重新读取游戏库')
+        playlists = [row for row in playlists if row['path'] in selection]
     if not playlists:
         raise ValueError('没有找到可分析的游戏列表')
     plans, rows = [], []
@@ -64,16 +80,22 @@ def prepare_review(directory, thumbnails, source, overrides, options, progress, 
         checkpoint(cancel_check)
         system, path = entry['system'], entry['path']
         progress(index, len(playlists), '正在分析 ' + system)
-        row = {'system': system, 'path': path, 'names': 0, 'artwork': 0, 'review': 0, 'error': None}
+        row = {'system': system, 'path': path, 'names': 0, 'artwork': 0, 'review': 0,
+               'analyzed': 0, 'review_reasons': {'identity': 0, 'name': 0, 'artwork': 0}, 'error': None}
         try:
             with TemporaryDirectory(prefix='plcn-batch-review-') as staging:
                 local = mtp.materialize(path, staging) if mtp.is_mtp(path) else materialize_adb_file(path, cache_dir=staging) if is_adb_uri(path) else path
                 digest = file_digest(local)
-                changes = playlist_service.analyze_playlist(local, system, source, thumbnails, manual_overrides_path=overrides, verify_artwork=options['download_thumbnails'], source_playlist_path=path)
+                arguments = {'manual_overrides_path':overrides, 'verify_artwork':options['download_thumbnails'], 'source_playlist_path':path}
+                if selection is not None: arguments['selected_entries'] = selection[path]
+                changes = playlist_service.analyze_playlist(local, system, source, thumbnails, **arguments)
+                row['analyzed'] = len(changes)
                 readers, selected = {}, []
                 for change in changes:
                     verdict = classify_change(change, options, thumbnails, system, readers)
                     row['review'] += int(verdict['manual'])
+                    for reason in verdict.get('reasons', []):
+                        row['review_reasons'][reason] = row['review_reasons'].get(reason, 0) + 1
                     if verdict['rename'] or verdict['artwork']:
                         selected.append(change)
                         row['names'] += int(verdict['rename'])

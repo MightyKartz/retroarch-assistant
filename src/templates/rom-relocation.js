@@ -14,7 +14,7 @@ function openRomRelocation(source){
 }
 async function closeRomRelocation(){
     if(romRelocation.busy)return;invalidateRelocation();relocateField('dialog').close();
-    if(romRelocation.changed){romRelocation.changed=false;resetGameLibrary();desktopClearPreview();await refreshDesktop();if(currentDeviceScan?.connected)await scanDevice(false);}
+    if(romRelocation.changed){romRelocation.changed=false;if(typeof invalidateGameLibraryCache==='function')invalidateGameLibraryCache();resetGameLibrary();desktopClearPreview();await refreshDesktop();if(currentDeviceScan?.connected)await scanDevice(false);}
 }
 async function relocationJob(route,payload){
     if(!beginWorkbenchOperation('rom-relocation'))throw new Error('请等待当前任务');

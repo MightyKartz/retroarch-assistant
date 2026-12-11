@@ -3,6 +3,11 @@ const assert = require('node:assert/strict');
 const {deriveWorkbenchState} = require('../src/templates/workflow.js');
 const {downloadTaskOutcome} = require('../src/templates/workflow.js');
 const {repairActionStatus} = require('../src/templates/workflow.js');
+test('confirmed display names do not authorize unidentified artwork', () => {
+    const game = {name_confirmed:true,new_label:'1944',original_item_label:'1944',identity:{requires_review:true}};
+    assert.equal(repairActionStatus(game, 'names'), 'ready');
+    assert.equal(repairActionStatus(game, 'both'), 'incomplete');
+});
 test('identified review and duplicate rows need no individual confirmation', () => {
     const game = {match_status:'review',needs_review:true,new_label:'游戏',original_item_label:'游戏',thumbnail_source:'Game (Japan)'};
     assert.equal(repairActionStatus(game), 'download');
@@ -158,7 +163,7 @@ test('cancelling native picker unlocks without selecting a new path', async () =
 test('late folder responses cannot replace a newer directory or enable stale selection', async () => {
     const elements={fileModal:{open:true},fileList:{textContent:'',innerHTML:'',appendChild:()=>{}},selectDirBtn:{disabled:false},currentPath:{textContent:''}};
     const pending=[];
-    const context={fileListVersion:0,currentPath:'.',workbenchText:zh=>zh,console,
+    const context={fileListVersion:0,filePickerRoot:null,currentPath:'.',URLSearchParams,workbenchText:zh=>zh,console,
         document:{getElementById:id=>elements[id]},desktopRequest:()=>new Promise(resolve=>pending.push(resolve))};
     vm.createContext(context);
     vm.runInContext(source('loadFileList'),context);
@@ -206,10 +211,11 @@ test('an explicit empty override follows the detected directory instead of a sto
 
 test('a manual artwork override belongs to its library and survives only same-library navigation', () => {
     const elements={retroarch_root:{value:'library-a'},thumbnails_override:{value:'custom-images'}};
-    const context={pathSettingsRoot:'library-a',legacyThumbnailsSetting:false,document:{getElementById:id=>elements[id]}};
+    const context={pathSettingsRoot:'library-a',legacyThumbnailsSetting:false,libraryHome:{device:{storages:[{}]}},document:{getElementById:id=>elements[id]}};
     vm.createContext(context);
     vm.runInContext(source('setLibraryRoot'),context);
     context.setLibraryRoot('library-a');
+    assert.equal(context.libraryHome.device,null);
     assert.equal(elements.thumbnails_override.value,'custom-images');
     context.setLibraryRoot('library-b');
     assert.equal(elements.thumbnails_override.value,'');
@@ -235,7 +241,7 @@ test('all-systems completion applies the analyzed preview job and skips apply wh
         'rom_name_cn_path':{value:''},
     };
     const context={workbench:{operation:null},completionJobIds:new Set(),
-        currentDeviceScan:{directories:{playlists:'/lib/playlists',thumbnails_exists:true}},
+        currentDeviceScan:{directories:{playlists:'/lib/playlists',thumbnails_exists:true}},workbenchOverview:{data:null},
         document:{getElementById:id=>elements[id]},
         beginWorkbenchOperation:()=>true,endWorkbenchOperation:()=>{},
         workbenchText:zh=>zh,getThumbnailsDirectory:()=>'/lib/thumbnails',
@@ -513,8 +519,8 @@ test('direct completion reports applied games and counts only review items as ma
     const elements={'playlist_path':{value:'/lib/SNES.lpl'},'system_name':{value:'SNES'}};
     const changes=[
         {index:0,new_label:'暗影狂奔',thumbnail_source:'Shadowrun (USA)',completion:{rename:true,artwork:true,manual:false}},
-        {index:1,new_label:'F-Zero - Maximum Velocity',thumbnail_source:null,completion:{rename:false,artwork:false,manual:true}},
-        {index:2,new_label:'存疑游戏',thumbnail_source:'Dubious',identity:{requires_review:true},completion:{rename:false,artwork:false,manual:true}},
+        {index:1,new_label:'F-Zero - Maximum Velocity',thumbnail_source:null,completion:{rename:false,artwork:false,manual:true,reasons:['name','artwork']}},
+        {index:2,new_label:'存疑游戏',thumbnail_source:'Dubious',identity:{requires_review:true},completion:{rename:false,artwork:false,manual:true,reasons:['identity','name']}},
     ];
     const context={workbench:{operation:null},completionJobIds:new Set(),
         document:{getElementById:id=>elements[id]||{value:'',disabled:false}},
@@ -529,12 +535,12 @@ test('direct completion reports applied games and counts only review items as ma
         watchCompletionJob:async()=>({applied_count:1,download_summary:{types:{}}}),
         showActionToast:toast=>toasts.push(toast),
         workbenchText:zh=>zh,uiText:x=>x,previewTask:scope=>{previewed=scope;},
-        openDesktop:()=>{}};
+        openDesktop:()=>{},currentUILanguage:'zh'};
     vm.createContext(context);
-    vm.runInContext(source('runDirectCompletion'),context);
+    vm.runInContext(source('manualBreakdownText')+source('runDirectCompletion'),context);
     await context.runDirectCompletion();
     assert.equal(toasts.length,1);
-    assert.equal(toasts[0].message,'已补全 1 个游戏，2 个游戏需手动处理');
+    assert.equal(toasts[0].message,'已补全 1 个游戏，2 个游戏需手动处理（2 个尚未使用中文名，1 个无可用封面，1 个待确认）');
     toasts[0].details();
     assert.notEqual(previewed,undefined);
 });
@@ -562,9 +568,9 @@ test('direct completion renames a game with a failed gallery and strips its stal
         currentMatchesWriteName:()=>false,
         watchCompletionJob:async()=>({applied_count:1,download_summary:{types:{}}}),
         showActionToast:toast=>toasts.push(toast),
-        workbenchText:zh=>zh,uiText:x=>x,previewTask:()=>{},openDesktop:()=>{}};
+        workbenchText:zh=>zh,uiText:x=>x,previewTask:()=>{},openDesktop:()=>{},currentUILanguage:'zh'};
     vm.createContext(context);
-    vm.runInContext(source('runDirectCompletion'),context);
+    vm.runInContext(source('manualBreakdownText')+source('runDirectCompletion'),context);
     await context.runDirectCompletion({entries:[[0,'/roms/Game.nes'],[1,'/roms/Other.nes']]});
     assert.equal(applied.changes.length,2);
     assert.deepEqual(applied.changes.map(c=>c.index),[0,1]);
@@ -736,7 +742,7 @@ for (const errors of [[], ['NES: playlist changed']]) {
             batchRunCreatedArtworkDir: false
         };
         vm.createContext(context);
-        vm.runInContext(source('finishBatchRun'), context);
+        vm.runInContext(source('manualBreakdownText')+source('batchManualReasons')+source('finishBatchRun'), context);
         context.finishBatchRun('completed', {rows: []}, {
             applied_count: 2, errors, playlists: [], download_summary: {types: {}}
         });
@@ -750,15 +756,16 @@ test('all-systems completion without apply reports analysis failures separately 
     const context = {
         invalidateWorkbenchPreview: () => {}, workbenchText: zh => zh,
         showActionToast: value => toasts.push(value), openOperationHistory: () => {},
-        batchRunCreatedArtworkDir: false
+        batchRunCreatedArtworkDir: false, currentUILanguage: 'zh'
     };
     vm.createContext(context);
-    vm.runInContext(source('finishBatchRun'), context);
+    vm.runInContext(source('manualBreakdownText')+source('batchManualReasons')+source('finishBatchRun'), context);
     context.finishBatchRun('completed', {rows: [
         {system: 'NES', error: 'Expecting value: line 1', review: 0, names: 0, artwork: 0},
-        {system: 'SNES', error: null, review: 3, names: 0, artwork: 0},
+        {system: 'SNES', error: null, review: 3, names: 0, artwork: 0,
+            review_reasons: {identity: 0, name: 2, artwork: 1}},
     ]}, null);
-    assert.equal(toasts[0].message, '没有需要自动补全的内容，3 个游戏需手动处理，1 个列表分析失败：NES：Expecting value: line 1');
+    assert.equal(toasts[0].message, '没有需要自动补全的内容，3 个游戏需手动处理（2 个尚未使用中文名，1 个无可用封面），1 个列表分析失败：NES：Expecting value: line 1');
     context.finishBatchRun('completed', {rows: [{system: 'NES', error: null, review: 0, names: 0, artwork: 0}]}, null);
     assert.equal(toasts[1].message, '没有需要自动补全的内容');
     context.finishBatchRun('completed', {rows: [

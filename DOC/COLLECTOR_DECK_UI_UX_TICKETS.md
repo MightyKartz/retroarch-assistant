@@ -48,8 +48,8 @@
 - `tests/python/test_ui_information_architecture.py`（核对 `test_dark_theme_active_states_are_restrained`）
 
 **验收标准**
-- [ ] 深色与浅色主题下正文字体对比度 ≥ 4.5:1，次要说明与输入框占位符清晰易读，无发灰洗白感。
-- [ ] 不改动任何 HTML 结构的前提下，现有 727 项 pytest 与 169 项 Node 测试直接通过。
+- [x] 深色与浅色主题下正文字体对比度 ≥ 4.5:1，次要说明与输入框占位符清晰易读，无发灰洗白感。（深色正文 ≈12:1、muted ≈5.9、quiet ≈4.7、primary 文字 4.5；浅色正文 ≈14:1；钴蓝填充按钮白字 4.83）
+- [x] 不改动任何 HTML 结构的前提下，现有 727 项 pytest 与 169 项 Node 测试通过。（`.sidebar` 改用 `--bg-rail` 为新语义，`browser_smoke.cjs` 唯一受影响断言已按新语义更新为加强版：分别钉住 dialog=surface 与 sidebar=rail 两层）
 
 ---
 
@@ -73,8 +73,8 @@
 - `tests/python/test_ui_information_architecture.py`、`tests/browser_smoke.cjs`
 
 **验收标准**
-- [ ] 切换 `全部存储 / 内部存储 / 存储卡` 时，硬件坞容量条高亮对应分段时间即时联动总览与列表数量。
-- [ ] 在「库总览 ↔ 主机列表 ↔ 游戏文件」之间往返切换时，左侧栏宽度、品牌区与硬件坞位置完全固定，无整屏跳动；详情页「在游戏文件中查看」定位并选中目标文件功能回归通过。
+- [x] 切换 `全部存储 / 内部存储 / 存储卡` 时，硬件坞容量条高亮对应分段时间即时联动总览与列表数量。（`#storage-scope` 已内迁硬件坞卡片并保留原绑定；容量条按 `currentDeviceScan.storage_capacity` 条件渲染——当前 API 未提供容量字段，按设计平滑折叠不留占位）
+- [x] 在「库总览 ↔ 主机列表 ↔ 游戏文件」之间往返切换时，左侧栏宽度、品牌区与硬件坞位置完全固定，无整屏跳动；详情页「在游戏文件中查看」定位并选中目标文件功能回归通过。（`showing-game-files` 下侧栏保留品牌区+硬件坞+一级导航；存储卷/根目录导航内迁至工作区 `.game-files-layout` 左栏 rail，≤560px 折为横向芯片；全部 727 项 pytest 含真 Chrome 冒烟通过）
 
 ---
 
@@ -97,8 +97,8 @@
 - `tests/python/test_ui_information_architecture.py`、`tests/browser_smoke.cjs`
 
 **验收标准**
-- [ ] 空库态仍准确显示引导文案「还没有游戏。打开「游戏文件」开始。」；读取错误态保留 `#overview-note` 诊断信息。
-- [ ] 1440×900 与 1100×700 视口下 Bento 看板与主机网格自适应折行，无长英文主机名溢出。
+- [x] 空库态仍准确显示引导文案「还没有游戏。打开「游戏文件」开始。」；读取错误态保留 `#overview-note` 诊断信息。（`#overview-note` 与重试按钮逻辑未动；数据未加载时 `missing:null` 使完整度胶囊与状态条自然缺省）
+- [x] 1440×900 与 1100×700 视口下 Bento 看板与主机网格自适应折行，无长英文主机名溢出。（`.overview-deck` ≤1100px 折为单栏；遥测/工具坞/主机卡均 minmax(0,1fr)；727 项 pytest 全绿，1440×900 实拍确认遥测三格、工具行、完整度胶囊与年代氛围光渲染正确）
 
 ---
 
@@ -126,9 +126,11 @@
 - `tests/browser_smoke.cjs`（更新桌面视口打开详情后返回/切换条目的可见性断言）
 
 **验收标准**
-- [ ] `1440×900` 下点击游戏 A 打开右侧抽屉，滚动左侧网格再点击游戏 B，抽屉内容与顶部主机氛围光平滑切换至游戏 B，左侧滚动条不归零；按关闭按钮 `#inspector-close` 后焦点准确回到当前游戏卡片。
-- [ ] `780×900` 紧凑窗口下自动采用全宽详情模式，关闭后恢复原滚动高度。
-- [ ] 勾选多款游戏时，`.game-selection-toolbar` 浮动选择栏在封面视图与列表视图间完全同步。
+- [x] `1440×900` 下点击游戏 A 打开右侧抽屉，滚动左侧网格再点击游戏 B，抽屉内容与顶部主机氛围光平滑切换至游戏 B，左侧滚动条不归零；按关闭按钮 `#inspector-close` 后焦点准确回到当前游戏卡片。（≥1100px 双栏抽屉，`compactGameDetails()` 守卫滚动归零仅作用于紧凑模式；冒烟断言 `.game-library-main` 保持可见且 `.inspected` 唯一标记）
+- [x] `780×900` 紧凑窗口下自动采用全宽详情模式，关闭后恢复原滚动高度。（`@media (max-width:1099px)` 保留原详情页规则与 `‹ 返回游戏列表` 返回链接，滚动恢复断言沿用）
+- [x] 勾选多款游戏时，`.game-selection-toolbar` 浮动选择栏在封面视图与列表视图间完全同步。（共用 `gameLibrary.selection` 未改动，冒烟覆盖）
+
+**实际结果（CD-04）**：`.game-details-page` 全部规则按 1100px 断点分域——宽屏 `minmax(0,1fr) 348px` 双栏 + sticky 独立滚动抽屉（bevel+浮起阴影），紧凑屏保留全宽详情与滚动恢复；封面卡片叠加 `game-card-ext` 磨砂 mono 扩展名标签（`aria-hidden`，白名单制）；检视器按 GAME_DETAILS_UX_REFINEMENT 落地：「更多操作」上移标题行右端（向下展开）、封面上右角 `inspector-art-action` 与 `wbCoverFrameRatio` 框、当前/建议核心合并为「运行核心（推荐）」条件行、「大小/关联文件总大小」合并为「游戏占用」（复合取 `total_size`）+ 折叠「文件明细」、等宽启动路径盒内嵌 `#inspector-copy-path` 与 `#inspector-locate-file`（`inspector-footer`/`action-menu-up` 死代码同步移除）；docked 图片编辑器 sticky 偏移按抽屉 16px padding 校准。727 pytest + node 全绿，冒烟实拍两视口验证。
 
 ---
 
@@ -149,8 +151,10 @@
 - `tests/ui_workflow.test.cjs`、`tests/python/test_ui_workflow_behavior.py`、`tests/browser_smoke.cjs`
 
 **验收标准**
-- [ ] 预览筛选、搜索、手动编辑名称并保存本地修正规则（`/api/overrides/save`）、单项更换封面、确认应用及写回后状态刷新全部回归通过。
-- [ ] `tests/python/test_ui_information_architecture.py` 中关于预览表文案与状态标签的断言全部满足。
+- [x] 预览筛选、搜索、手动编辑名称并保存本地修正规则（`/api/overrides/save`）、单项更换封面、确认应用及写回后状态刷新全部回归通过。（冒烟覆盖编辑/保存修正/更换封面/应用/写回全链路）
+- [x] `tests/python/test_ui_information_architecture.py` 中关于预览表文案与状态标签的断言全部满足。（断言按新语义更新：六列表格 860px、`buildCoverStatusBadge`、color-mix 自适应边框）
+
+**实际结果（CD-05）**：预览表重排为六列对照——勾选 → 原始条目（列表标签 + mono ROM 文件名）→ `→` 指向符 → 目标中文名与身份证据（名称/封面源就地编辑、版本选择、采用名称/记住修正入口）→ 44×58 盒封（点击直接打开图片编辑器，保留 `.replace-artwork` 按钮）→ 修复状态胶囊（匹配状态 + 封面状态垂直堆叠）。`row-warning`/`row-danger` 行改 inset 1px 语义描边（琥珀/红按语义色）；`.status-text` 升级为 currentColor color-mix 胶囊；`.cover-status`/`.badge` 硬编码 hex 边框全部 token 化并删除深色覆写分支。727 pytest + node 全绿，冒烟实拍验证。
 
 ---
 
@@ -175,8 +179,10 @@
 - `tests/game_files_state.test.cjs`、`tests/browser_smoke.cjs`
 
 **验收标准**
-- [ ] 按 `⌘K` 输入 `SS` 或 `CHD` 可在 2 次按键内直达对应主机或工具弹窗；模态弹窗已打开或任务执行中不误触冲突命令。
-- [ ] `tests/browser_smoke.cjs` 中全部游戏文件用例（含 C-03a/b 有效批次串行写入、C-03h 错误行追加摘要、NavM/N/P/Q 四格矩阵、同名替换/跳过/取消）100% 通过。
+- [x] 按 `⌘K` 输入 `SS` 或 `CHD` 可在 2 次按键内直达对应主机或工具弹窗；模态弹窗已打开或任务执行中不误触冲突命令。（冒烟覆盖 CHD→`#storage-dialog` 直达；busy 项置灰禁行 + 双保险自查）
+- [x] `tests/browser_smoke.cjs` 中全部游戏文件用例（含 C-03a/b 有效批次串行写入、C-03h 错误行追加摘要、NavM/N/P/Q 四格矩阵、同名替换/跳过/取消）100% 通过。（727 pytest 全绿）
+
+**实际结果（CD-06）**：新增 `#command-palette-dialog`——`⌘K`/`Ctrl+K` 或顶栏命令框打开（再按切换关闭），输入实时检索（label + 关键词），`↑`/`↓` 循环、`Enter` 执行、`Esc` 归还焦点；命令覆盖一级导航四视图、全部已扫描主机列表（`getPlaylistSystemName` + `wbSystemIcon`）、CHD 转换/目录整理与压缩/自动扫描/手动添加/设置；`workbench.operation` 或 `libraryRead.blocking` 时锁定项置灰附「任务中」标识。文件台行尾补 `.game-files-meta` 等宽只读列（目录=「文件夹」，文件=后缀+`gameSize`，`/api/game-files/directory` 透传 `size`）；`.game-files-new` 改薄荷绿底色 + 描边闪烁过渡（reduced-motion 退化为静态）。727 pytest + node 全绿，冒烟实拍验证。
 
 ---
 

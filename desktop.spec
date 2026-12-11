@@ -37,6 +37,11 @@ a = Analysis(
     hiddenimports=['tkinter', 'tkinter.filedialog', 'tkinter.messagebox'],
     hookspath=[], hooksconfig={}, runtime_hooks=[], excludes=[], noarchive=False,
 )
+# Source-control and AppleDouble metadata are not runtime resources. In
+# particular, HFS+ copies can attach Finder metadata to a bundled .gitignore.
+a.datas = [entry for entry in a.datas
+           if Path(entry[0]).name not in {'.gitignore', '.DS_Store'}
+           and not Path(entry[0]).name.startswith('._')]
 pyz = PYZ(a.pure)
 exe = EXE(
     pyz, a.scripts, [], exclude_binaries=True, name=BINARY_NAME, debug=False,

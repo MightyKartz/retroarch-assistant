@@ -57,8 +57,11 @@ function watchCompletionJob(jobId, prefix = '') {
                 error.result = job.result;
                 reject(error);
             } else {
+                // Update only the busy label; repainting the workbench per tick
+                // makes the whole library flicker while analysis runs.
                 workbench.taskMessage = prefix + (job.message || '');
-                renderWorkbench();
+                const busyLabel = document.getElementById('workbench-busy-label');
+                if (busyLabel) busyLabel.textContent = workbench.taskMessage;
             }
         };
         // EventSource reconnects; a transient disconnect must not advance the run.
@@ -114,9 +117,11 @@ async function runDirectCompletion(scope = null) {
         renderWorkbench();
         const data = await desktopRequest('/api/playlist/preview', {
             playlist_path: playlistPath, system_name: systemName,
-            thumbnails_dir: thumbnailsDir, options
+            thumbnails_dir: thumbnailsDir, options,
+            ...(scope ? {entries:scope.entries.map(([index,path])=>({index,path}))} : {})
         });
         if (data.error) throw new Error(data.error);
+        if (data.receipt_id) completionJobIds.add(data.receipt_id);
         if (previewKey !== workbenchInputKey()) throw new Error(workbenchText('配置已变化，请重新分析', 'Inputs changed; analyze again'));
         const changes = (data.changes || []).filter(change => !selected || selected.get(change.index) === change.path);
         if (selected && changes.length !== selected.size)
@@ -128,10 +133,15 @@ async function runDirectCompletion(scope = null) {
         const included = prepared.filter(change => verdict(change).rename || verdict(change).artwork);
         // One game counts once, even when a rename applies while its artwork gap stays manual.
         const needsManual = prepared.filter(change => verdict(change).manual).length;
+        const manualReasons = {name: 0, artwork: 0, identity: 0};
+        for (const change of prepared) for (const reason of verdict(change).reasons || []) {
+            if (reason in manualReasons) manualReasons[reason] += 1;
+        }
+        const manualSuffix = needsManual ? manualBreakdownText(manualReasons) : '';
         const openHistory = () => openOperationHistory('completion');
         if (!included.length) {
             showActionToast({message: workbenchText('没有可自动补全的内容', 'Nothing can be completed automatically')
-                + (needsManual ? workbenchText(`，${needsManual} 个游戏需手动处理`, `, ${needsManual} games need manual work`) : ''),
+                + (needsManual ? workbenchText(`，${needsManual} 个游戏需手动处理`, `, ${needsManual} games need manual work`) + manualSuffix : ''),
                 details: needsManual ? () => previewTask(scope) : openHistory});
             return;
         }
@@ -155,7 +165,7 @@ async function runDirectCompletion(scope = null) {
         if (failedImages) message += workbenchText(`，${failedImages} 张封面下载失败`, `, ${failedImages} images failed`);
         if (result?.memory_warning) message += ' · ' + result.memory_warning;
         if (result?.cleanup_warnings?.length) message += ' · ' + result.cleanup_warnings.join(' · ');
-        if (needsManual) message += workbenchText(`，${needsManual} 个游戏需手动处理`, `, ${needsManual} games need manual work`);
+        if (needsManual) message += workbenchText(`，${needsManual} 个游戏需手动处理`, `, ${needsManual} games need manual work`) + manualSuffix;
         showActionToast({message,
             details: needsManual ? () => previewTask(scope) : openHistory});
     } catch (error) {
@@ -172,7 +182,7 @@ async function runDirectCompletion(scope = null) {
     }
 }
 
-async function runAllSystemsCompletion(options = {write_names: true, download_thumbnails: true}) {
+async function runAllSystemsCompletion(options = {write_names: true, download_thumbnails: true}, selection = null) {
     if (workbench.operation || !currentDeviceScan?.directories?.playlists) return;
     if (!beginWorkbenchOperation('apply')) return;
     batchRunStage = '';
@@ -180,17 +190,26 @@ async function runAllSystemsCompletion(options = {write_names: true, download_th
         && !document.getElementById('thumbnails_override').value.trim();
     let analysis = null;
     try {
+        if (!selection && workbenchOverview.data?.playlists) {
+            selection = Object.fromEntries(workbenchOverview.data.playlists.map(playlist => [playlist.path,
+                (playlist.pending_entries || []).filter(entry => workbenchOverview.scope === 'all' || entry.kind === workbenchOverview.scope)
+                    .map(({index,path})=>({index,path}))]).filter(([,entries])=>entries.length));
+        }
+        if (selection && !Object.keys(selection).length) {
+            showActionToast({message:workbenchText('没有待自动补全的条目。','No entries need automatic completion.')}); return;
+        }
         const started = await desktopRequest('/api/batch/preview', {
             batch_dir: currentDeviceScan.directories.playlists,
             thumbnails_dir: getThumbnailsDirectory(),
             rom_name_cn_path: document.getElementById('rom_name_cn_path').value, options,
+            ...(selection ? {selection} : {})
         });
         batchRunJobId = started.job_id;
         completionJobIds.add(batchRunJobId);
         batchRunStage = 'analysis';
         renderWorkbench();
         analysis = await watchCompletionJob(started.job_id,
-            workbenchText('第 1 步 / 共 2 步 · 分析（不写入）：', 'Step 1 of 2 · Analyzing (nothing written): '));
+            workbenchText('第 1 步 / 共 2 步 · 正在分析：', 'Step 1 of 2 · Analyzing: '));
         if (!analysis.can_apply) {
             await desktopRequest('/api/batch/discard', {preview_job_id: started.job_id});
             finishBatchRun('completed', analysis, null);
@@ -202,7 +221,7 @@ async function runAllSystemsCompletion(options = {write_names: true, download_th
         batchRunStage = 'apply';
         renderWorkbench();
         const applyResult = await watchCompletionJob(applied.job_id,
-            workbenchText('第 2 步 / 共 2 步 · 补全：', 'Step 2 of 2 · Applying: '));
+            workbenchText('第 2 步 / 共 2 步 · 正在补全：', 'Step 2 of 2 · Applying: '));
         finishBatchRun(applyResult?.cancelled ? 'cancelled' : 'completed', analysis, applyResult);
     } catch (error) {
         if (batchRunStage === 'analysis' && batchRunJobId) {
@@ -218,6 +237,26 @@ async function runAllSystemsCompletion(options = {write_names: true, download_th
     }
 }
 
+function manualBreakdownText(reasons) {
+    // reasons: {name, artwork, identity} game counts — facets, not a partition.
+    const parts = [];
+    if (reasons.name) parts.push(workbenchText(`${reasons.name} 个尚未使用中文名`, `${reasons.name} still lack Chinese names`));
+    if (reasons.artwork) parts.push(workbenchText(`${reasons.artwork} 个无可用封面`, `${reasons.artwork} lack verified artwork`));
+    if (reasons.identity) parts.push(workbenchText(`${reasons.identity} 个待确认`, `${reasons.identity} unconfirmed`));
+    if (!parts.length) return '';
+    const joined = parts.join(currentUILanguage === 'en' ? ', ' : '，');
+    return currentUILanguage === 'en' ? ` (${joined})` : `（${joined}）`;
+}
+
+function batchManualReasons(analysis) {
+    const reasons = {name: 0, artwork: 0, identity: 0};
+    for (const item of analysis?.rows || []) {
+        const counts = item.review_reasons || {};
+        for (const key of Object.keys(reasons)) reasons[key] += counts[key] || 0;
+    }
+    return reasons;
+}
+
 function finishBatchRun(outcome, analysis, applyResult, errorMessage = '') {
     invalidateWorkbenchPreview();
     const appliedSystems = new Set((applyResult?.playlists || []).map(item => item.system));
@@ -226,6 +265,7 @@ function finishBatchRun(outcome, analysis, applyResult, errorMessage = '') {
         if (!item.error && appliedSystems.has(item.system)) filledArtwork += item.artwork;
         manual += item.review || 0;
     }
+    const manualSuffix = manual ? manualBreakdownText(batchManualReasons(analysis)) : '';
     const completed = applyResult?.applied_count
         ?? (applyResult?.playlists || []).reduce((total, item) => total + (item.applied_count || 0), 0);
     const failedImages = Object.values(applyResult?.download_summary?.types || {})
@@ -255,13 +295,13 @@ function finishBatchRun(outcome, analysis, applyResult, errorMessage = '') {
         const failedPlaylists = applyResult.errors?.length || 0;
         if (failedPlaylists) text += workbenchText(`，${failedPlaylists} 个列表处理失败`, `, ${failedPlaylists} playlists failed`);
         if (failedImages) text += workbenchText(`，${failedImages} 张封面下载失败`, `, ${failedImages} images failed`);
-        if (manual) text += workbenchText(`，${manual} 个游戏需手动处理`, `, ${manual} games need manual work`);
+        if (manual) text += workbenchText(`，${manual} 个游戏需手动处理`, `, ${manual} games need manual work`) + manualSuffix;
         if (applyResult.cleanup_warnings?.length) text += ' · ' + applyResult.cleanup_warnings.join(' · ');
         showActionToast({message: text, details: openHistory});
     } else {
         const failedRows = (analysis?.rows || []).filter(row => row.error);
         let message = workbenchText('没有需要自动补全的内容', 'Nothing needed auto-completion')
-            + (manual ? workbenchText(`，${manual} 个游戏需手动处理`, `, ${manual} games need manual work`) : '');
+            + (manual ? workbenchText(`，${manual} 个游戏需手动处理`, `, ${manual} games need manual work`) + manualSuffix : '');
         if (failedRows.length) {
             const failures = failedRows.map(row => `${row.system}：${row.error}`).join('；');
             message += workbenchText(`，${failedRows.length} 个列表分析失败：${failures}`,
@@ -365,7 +405,8 @@ function trackProgress(jobId, mode = 'single') {
         const terminal = ['completed', 'cancelled', 'failed'].includes(job.status);
         if (!terminal && !job.error) {
             workbench.taskMessage = (job.total ? `${job.progress} / ${job.total} · ` : '') + job.message;
-            renderWorkbench();
+            const busyLabel = document.getElementById('workbench-busy-label');
+            if (busyLabel) busyLabel.textContent = workbench.taskMessage;
             return;
         }
         events.close();

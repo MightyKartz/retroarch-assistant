@@ -12,6 +12,7 @@ import re
 from urllib.parse import unquote, urlsplit
 
 import mtp_runtime as mtp
+from system_resources import is_system_resource
 from content_scan import profiles, folders, read, join
 from library_model import OPTICAL_SYSTEMS, DISC_FORMATS, build_library_model, disc_groups, _source_path
 from rom_paths import rom_title
@@ -142,7 +143,7 @@ def reference_path(parent, value):
 
 def inspect_discs(playlist, system):
     if not isinstance(playlist, str) or not playlist or not playlist.lower().endswith('.lpl') or system not in OPTICAL_SYSTEMS:
-        raise ValueError('请选择 Saturn 或 PlayStation 游戏列表')
+        raise ValueError('请选择 Saturn、PlayStation 或 PC Engine CD 游戏列表')
     if playlist.startswith('adb://'):
         raise ValueError('当前多盘文件检查支持本地与 MTP 游戏库，请使用文件传输连接')
     requested_playlist = playlist
@@ -195,6 +196,8 @@ def inspect_discs(playlist, system):
             entry_total = len(items)
         model = build_library_model(path, system if path == playlist else Path(path).stem, items)
         for index, item in enumerate(items):
+            if is_system_resource(item, system if path == playlist else Path(path).stem):
+                continue
             raw = item['path'].replace('\\','/')
             if not raw or raw == 'DETECT':
                 if path == playlist:

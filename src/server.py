@@ -208,6 +208,7 @@ def local_service(*, activate_window=False):
         return
     try:
         app_paths.initialize()
+        job_manager.attach_journal(app_paths.user_data_dir() / 'recent-jobs.json')
         try:
             httpd = LocalHTTPServer(('127.0.0.1', PORT), ConfigHandler)
         except OSError:

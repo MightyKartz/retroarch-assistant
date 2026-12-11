@@ -1,5 +1,6 @@
 """Lightweight home-screen discovery and a small history of opened libraries."""
 import json
+import re
 import shutil
 from adb_runtime import adb_available, usb_android_devices
 from pathlib import Path
@@ -63,7 +64,16 @@ def mtp_sources():
 
 
 def discover(config_path=None, adb_runner=None, local_candidates=None):
-    devices = scanner.list_adb_devices(adb_runner=adb_runner, include_unavailable=True)
+    devices = []
+    for device in scanner.list_adb_devices(adb_runner=adb_runner, include_unavailable=True):
+        # Android Studio transports and QEMU guests are not connected handhelds.
+        if re.fullmatch(r'emulator-\d+', device['serial']):
+            continue
+        if device['state'] == 'device' and scanner._run_adb(
+                ['-s', device['serial'], 'shell', 'getprop', 'ro.kernel.qemu'],
+                timeout=5, adb_runner=adb_runner).strip() == '1':
+            continue
+        devices.append(device)
     by_serial = {d['serial']: d for d in devices}
     sources = []
     for device in devices:
@@ -83,7 +93,7 @@ def discover(config_path=None, adb_runner=None, local_candidates=None):
                 sources.append({'path': '', 'serial': device['serial'], 'label': device['label'],
                                 'transport': 'adb', 'status': 'usb_only', 'error': mtp_error})
     seen = set()
-    candidates = local_candidates or []
+    candidates = scanner.default_scan_candidates() if local_candidates is None else local_candidates
     for candidate in candidates:
         if not candidate.get('exists'):
             continue
@@ -101,8 +111,6 @@ def discover(config_path=None, adb_runner=None, local_candidates=None):
         if path.startswith('mtp://'):
             source = next((entry for entry in mtp_devices if entry['path'] == path), None)
             recent.append({**entry, 'transport':'mtp', 'status':'ready' if source else 'disconnected'})
-            continue
-        if not scanner.is_adb_uri(path):
             continue
         if scanner.is_adb_uri(path):
             serial, _ = scanner.parse_adb_uri(path)

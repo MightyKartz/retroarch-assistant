@@ -9,7 +9,11 @@ import sys
 def sources(handler, context, payload):
     config_path = context.CONFIG_FILE
     from library_sources import discover
-    reply(handler, discover(config_path))
+    import mtp_health
+    result = discover(config_path)
+    # Discovery probes MTP, so the health report reflects this request.
+    result['mtp'] = mtp_health.report()
+    reply(handler, result)
 
 
 def game_file_storages(handler, context, query):
@@ -25,6 +29,8 @@ def game_file_storages(handler, context, query):
         ]
     except (RuntimeError, OSError) as error:
         response['storage_error'] = str(error)
+    import mtp_health
+    response['mtp'] = mtp_health.report()
     reply(handler, response)
 
 
@@ -54,7 +60,7 @@ def game_file_directory(handler, context, query):
     parent = breadcrumbs[-2]['path'] if len(breadcrumbs) > 1 else None
     entries = sorted(scan.folders(path), key=lambda entry: (not entry['folder'], entry['name'].casefold()))
     reply(handler, {'path': path, 'parent': parent, 'breadcrumbs': breadcrumbs, 'items': [
-        {'name': entry['name'], 'directory': entry['folder'],
+        {'name': entry['name'], 'directory': entry['folder'], 'size': entry.get('size'),
          'path': scan.join(path, entry['name'])}
         # Finder-style browsing skips dotfiles (._*/.DS_Store/hidden dirs).
         for entry in entries if not entry['name'].startswith('.')
@@ -77,11 +83,15 @@ def game_file_ops(handler, context, payload):
     if action == 'add':
         sources, directory, remote, overwrite = game_file_actions.validate_add(payload)
         decisions = game_file_actions.validate_decisions(payload, sources)
+        reviewed_folders = payload.get('reviewed_folders', {})
+        if not isinstance(reviewed_folders, dict):
+            raise ValueError('文件夹确认参数无效')
         manager = context.job_manager
         reply(handler, {'job_id': background(manager, '添加游戏文件', lambda jid: game_file_actions.apply_add(
             sources, directory, remote, overwrite,
             lambda current, total, msg: manager.update_job(jid, current, total, msg),
-            lambda: checkpoint(lambda: manager.cancelled(jid)), decisions))})
+            lambda: checkpoint(lambda: manager.cancelled(jid)), decisions, reviewed_folders),
+            details={'kind':'files', 'action':'add', 'sources':sources, 'directory':directory})})
         return
     if isinstance(payload.get('paths'), list):
         paths, argument, remote = game_file_actions.validate_ops(payload)
@@ -169,8 +179,54 @@ def recent(handler, context, payload):
     reply(handler, remember(payload, config_path))
 
 
+def _handheld_directory(path, root):
+    """Browse one selected device/storage; never fall back to the host filesystem."""
+    import posixpath
+    import shlex
+    from urllib.parse import urlsplit, unquote
+    from pathlib import PurePosixPath
+    import mtp_runtime as mtp
+    from retroarch_scanner import adb_uri, parse_adb_uri
+    from adb_runtime import adb_executable, subprocess_options
+
+    target, boundary = urlsplit(path), urlsplit(root)
+    parts = PurePosixPath(unquote(target.path)).parts
+    root_parts = PurePosixPath(unquote(boundary.path)).parts
+    if (target.scheme not in {'mtp', 'adb'} or not target.netloc
+            or target.scheme != boundary.scheme or target.netloc != boundary.netloc
+            or not root_parts or '..' in parts or '..' in root_parts
+            or target.query or target.fragment or boundary.query or boundary.fragment
+            or parts[:len(root_parts)] != root_parts):
+        raise ValueError('请选择当前掌机存储中的目录')
+    if target.scheme == 'mtp':
+        serial, storage, segments = mtp.parse(path)
+        mtp.parse(root)
+        entries = mtp.directory_listing(path)
+        parent = mtp.uri(serial, storage, '/'.join(segments[:-1]))
+        directories = [{'name': e['name'], 'path': mtp.join(path, e['name']), 'is_dir': True}
+                       for e in entries if e['folder']]
+    else:
+        serial, remote = parse_adb_uri(path)
+        result = subprocess.run([adb_executable(), '-s', serial, 'shell',
+                                 f'find {shlex.quote(remote)} -maxdepth 1 -type d -print0'],
+                                capture_output=True, text=True, timeout=15, **subprocess_options())
+        if result.returncode:
+            raise RuntimeError('无法读取掌机目录，请检查连接和目录权限')
+        parent = adb_uri(serial, posixpath.dirname(remote.rstrip('/')) or '/')
+        directories = [{'name': posixpath.basename(value.rstrip('/')), 'path': adb_uri(serial, value), 'is_dir': True}
+                       for value in result.stdout.split('\0') if value and value.rstrip('/') != remote.rstrip('/')]
+    items = sorted((e for e in directories if not e['name'].startswith('.')), key=lambda e: e['name'].casefold())
+    if len(parts) > len(root_parts):
+        items.insert(0, {'name': '..', 'path': parent, 'is_dir': True})
+    return {'current_path': path, 'items': items}
+
+
 def list_files(handler, context, payload):
     path = payload.get('path', ['.'])[0]
+    root = payload.get('root', [''])[0]
+    if root or path.startswith(('mtp://', 'adb://')):
+        reply(handler, _handheld_directory(path, root))
+        return
     if not os.path.exists(path):
         path = '.'
 

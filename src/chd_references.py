@@ -17,8 +17,8 @@ from rom_paths import split_archive
 EXTENSIONS={'.lpl','.m3u','.cue','.ccd','.toc','.gdi'}
 
 
-def scope(roots,playlist,cancelled=lambda: None):
-    reader=Reader(playlist);documents={};refs=[];errors=[];directories={};pending=list(roots);seen=set()
+def scope(roots,playlist,cancelled=lambda: None,allow_unmapped_cartridges=False):
+    reader=Reader(playlist);documents={};refs=[];errors=[];warnings=[];directories={};pending=list(roots);seen=set()
     while pending:
         cancelled();directory=pending.pop();directory=chd_io.key(directory)
         if directory in seen: continue
@@ -48,10 +48,17 @@ def scope(roots,playlist,cancelled=lambda: None):
                     logical=reference_path(path,value['value'])
                     physical,member=split_archive(logical)
                     access=reader.locate(physical)
-                    if access is None: raise ValueError('引用缺少设备映射：'+logical)
+                    if access is None:
+                        # These direct cartridge files cannot reference an optical disc.
+                        # Archives and descriptors remain blocking, as does all cleanup.
+                        if (allow_unmapped_cartridges and kind=='lpl' and not member
+                                and Path(physical).suffix.lower() in {'.gb','.gbc','.gba','.nes','.sfc','.smc','.md','.gen','.sms','.gg','.n64','.z64','.v64','.nds','.mx1','.mx2'}):
+                            warnings.append(path+' · 未检查无关卡带路径：'+logical)
+                            continue
+                        raise ValueError('引用缺少设备映射：'+logical)
                     refs.append({'owner':path,'kind':kind,'target':chd_io.key(access),'member':member,**value})
             except (OSError,ValueError,RuntimeError) as error: errors.append(path+' · '+str(error))
-    return {'documents':documents,'references':refs,'errors':errors,'directories':directories}
+    return {'documents':documents,'references':refs,'errors':errors,'warnings':warnings,'directories':directories}
 
 
 def edits(checked,selections):

@@ -6,7 +6,7 @@ function harness(){
         showModal(d){d.showModal();},
         beginWorkbenchOperation(op){if(c.workbench.operation)return false;c.workbench.operation=op;return true;},endWorkbenchOperation(){c.workbench.operation=null;},
         desktopRequest:async()=>({job_id:'active'}),EventSource:class{constructor(){events.push(this);}close(){this.closed=true;}}};
-    vm.createContext(c);vm.runInContext(fs.readFileSync(path.join(__dirname,'../src/templates/rom-storage.js'),'utf8')+'\nglobalThis.store=romStorage',c);
+    vm.createContext(c);vm.runInContext(fs.readFileSync(path.join(__dirname,'../src/templates/storage.js'),'utf8')+'\n'+fs.readFileSync(path.join(__dirname,'../src/templates/rom-storage.js'),'utf8')+'\nglobalThis.store=romStorage',c);
     return {c,field:id=>field('rom-storage-'+id),events};
 }
 const deferred=()=>{let resolve;return {promise:new Promise(r=>resolve=r),resolve};};

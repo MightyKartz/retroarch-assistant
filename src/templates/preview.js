@@ -21,7 +21,8 @@ async function previewTask(scope = null) {
     try {
         if (!await saveConfig('single')) throw new Error(uiText('读取失败'));
         const data = await desktopRequest('/api/playlist/preview', {
-            playlist_path: playlistPath, system_name: systemName, thumbnails_dir: thumbnailsDir, options: getProcessingOptions()
+            playlist_path: playlistPath, system_name: systemName, thumbnails_dir: thumbnailsDir, options: getProcessingOptions(),
+            ...(scope ? {entries:scope.entries.map(([index,path])=>({index,path}))} : {})
         });
         if (data.error) throw new Error(data.error);
 
@@ -85,45 +86,32 @@ function renderPreviewTable(changes) {
         tr.appendChild(tdSelect);
 
         const tdOriginal = document.createElement('td');
-        tdOriginal.className = 'name-cell';
-        const tableThumb = document.createElement('div');
-        tableThumb.className = 'table-thumb';
-        const coverUrl = getCoverPreviewUrl(change);
-        const candidateCover = !hasExistingCover(change) && change.artwork_recommended;
-        if (coverUrl) {
-            const img = document.createElement('img');
-            img.alt = candidateCover ? (change.artwork_cover_fallback ? workbenchText('同游戏截图展示图', 'Same-game screenshot') : workbenchText('推荐封面', 'Recommended cover')) : '';
-            if (candidateCover) tableThumb.title = (change.artwork_cover_fallback ? workbenchText('使用同一游戏截图，可更换：', 'Using a same-game screenshot; change if needed: ') : workbenchText('推荐封面，可更换：', 'Recommended cover; change if needed: ')) + change.thumbnail_source;
-            img.loading = 'lazy';
-            img.src = coverUrl;
-            img.onerror = () => {
-                const fallbackUrl = getRemoteCoverUrl(change);
-                if (fallbackUrl && fallbackUrl !== coverUrl) {
-                    img.onerror = () => {
-                        tableThumb.textContent = hasExistingCover(change) ? uiText('本地') : 'IMG';
-                    };
-                    img.src = fallbackUrl;
-                    return;
-                }
-                tableThumb.textContent = hasExistingCover(change) ? uiText('本地') : 'IMG';
-            };
-            tableThumb.appendChild(img);
-            if (candidateCover) {
-                const caption = document.createElement('span'); caption.className = 'candidate-cover-label';
-                caption.textContent = change.artwork_cover_fallback ? workbenchText('截图', 'Snapshot') : workbenchText('推荐', 'Recommended'); tableThumb.appendChild(caption);
-            }
-        } else {
-            tableThumb.textContent = 'IMG';
-        }
-        const originalText = document.createElement('div');
-        originalText.className = 'name-edit';
+        tdOriginal.className = 'original-cell';
         const originalLabel = getCurrentItemLabel(change);
-        originalText.appendChild(buildPreviewEditor(change, index, 'new_label', change.new_label || '', uiText('游戏名称')));
+        const originalName = document.createElement('div');
+        originalName.className = 'original-label';
+        originalName.textContent = originalLabel;
         const originalPath = document.createElement('div');
         originalPath.className = 'name-secondary';
         originalPath.textContent = String(change.path || '').split(/[\\/#]/).pop();
         originalPath.title = change.path || '';
-        originalText.appendChild(originalPath);
+        tdOriginal.append(originalName, originalPath);
+        tdOriginal.title = [originalLabel, getCurrentItemMeta(change),
+            change.display_metadata?.version ? workbenchText('版本信息：', 'Version: ') + change.display_metadata.version : '',
+            change.display_metadata?.side ? workbenchText('原始分盘标记：', 'Original disc marker: ') + change.display_metadata.side : ''].filter(Boolean).join('\n');
+        tr.appendChild(tdOriginal);
+
+        const tdArrow = document.createElement('td');
+        tdArrow.className = 'arrow-cell';
+        tdArrow.setAttribute('aria-hidden', 'true');
+        tdArrow.textContent = '→';
+        tr.appendChild(tdArrow);
+
+        const tdTarget = document.createElement('td');
+        tdTarget.className = 'target-cell';
+        const nameEdit = document.createElement('div');
+        nameEdit.className = 'name-edit';
+        nameEdit.appendChild(buildPreviewEditor(change, index, 'new_label', change.new_label || '', uiText('游戏名称')));
         const identityLabel = previewIdentityLabel(change);
         if (identityLabel) {
             const identity = document.createElement('small'); identity.className = 'preview-identity';
@@ -132,19 +120,10 @@ function renderPreviewTable(changes) {
             identity.title = [workbenchText('名称匹配不代表已验证 ROM 地区、修订或内容。', 'A title match does not verify ROM region, revision or content.'),
                 ...(change.identity?.evidence || []).map(value => [value.source_label || value.source, value.value, value.resolved_name].filter(Boolean).join(' · ')),
                 change.game_id ? 'Game ID: ' + change.game_id : ''].join('\n');
-            originalText.appendChild(identity);
+            nameEdit.appendChild(identity);
         }
-        const nameLayout = document.createElement('div'); nameLayout.className = 'library-name-cell';
-        nameLayout.appendChild(tableThumb); nameLayout.appendChild(originalText);
-        tdOriginal.appendChild(nameLayout);
-        tdOriginal.title = [originalLabel, getCurrentItemMeta(change),
-            change.display_metadata?.version ? workbenchText('版本信息：', 'Version: ') + change.display_metadata.version : '',
-            change.display_metadata?.side ? workbenchText('原始分盘标记：', 'Original disc marker: ') + change.display_metadata.side : ''].filter(Boolean).join('\n');
-        tr.appendChild(tdOriginal);
-        tr.appendChild(buildStatusCell(info, index));
+        tdTarget.appendChild(nameEdit);
 
-        const tdThumb = document.createElement('td');
-        tdThumb.className = 'en-name-col';
         const thumbWrap = document.createElement('div');
         thumbWrap.className = 'thumb-cell';
         thumbWrap.appendChild(buildPreviewEditor(change, index, 'thumbnail_source', change.thumbnail_source || change.artwork_query || '', uiText('封面源英文名')));
@@ -170,21 +149,34 @@ function renderPreviewTable(changes) {
             };
             thumbWrap.appendChild(versions);
         }
+        tdTarget.appendChild(thumbWrap);
+        tdTarget.appendChild(buildPreviewActions(change, index));
+        tr.appendChild(tdTarget);
 
+        const tdThumb = document.createElement('td');
+        tdThumb.className = 'boxart-cell';
+        const openEditor = event => {
+            event.stopPropagation();
+            openArtworkDialog({index: change.index, label: getCurrentItemLabel(change), rom_path: change.path});
+        };
+        const tableThumb = buildTableThumb(change);
+        tableThumb.tabIndex = 0;
+        tableThumb.setAttribute('role', 'button');
+        tableThumb.setAttribute('aria-label', workbenchText('更换封面', 'Change artwork'));
+        tableThumb.addEventListener('click', openEditor);
+        tableThumb.addEventListener('keydown', event => {
+            if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openEditor(event); }
+        });
+        tdThumb.appendChild(tableThumb);
         const artworkButton = document.createElement('button');
         artworkButton.className = 'btn btn-muted replace-artwork';
         artworkButton.type = 'button';
         artworkButton.textContent = workbenchText('更换图片', 'Change artwork');
-        artworkButton.onclick = event => {
-            event.stopPropagation();
-            openArtworkDialog({index: change.index, label: getCurrentItemLabel(change), rom_path: change.path});
-        };
-        thumbWrap.appendChild(artworkButton);
-
-        tdThumb.appendChild(thumbWrap);
+        artworkButton.onclick = openEditor;
+        tdThumb.appendChild(artworkButton);
         tr.appendChild(tdThumb);
 
-        tr.appendChild(buildCoverStatusCell(change));
+        tr.appendChild(buildStatusCell(info, index));
 
         tbody.appendChild(tr);
     });
@@ -192,7 +184,7 @@ function renderPreviewTable(changes) {
     if (!visibleChanges.length && changes.length) {
         const tr = document.createElement('tr');
         const td = document.createElement('td');
-        td.colSpan = 5;
+        td.colSpan = 6;
         td.style.textAlign = 'center';
         td.style.color = 'var(--muted)';
         td.style.padding = '28px';
@@ -200,6 +192,65 @@ function renderPreviewTable(changes) {
         tr.appendChild(td);
         tbody.appendChild(tr);
     }
+}
+
+function buildTableThumb(change) {
+    const tableThumb = document.createElement('div');
+    tableThumb.className = 'table-thumb';
+    const coverUrl = getCoverPreviewUrl(change);
+    const candidateCover = !hasExistingCover(change) && change.artwork_recommended;
+    if (coverUrl) {
+        const img = document.createElement('img');
+        img.alt = candidateCover ? (change.artwork_cover_fallback ? workbenchText('同游戏截图展示图', 'Same-game screenshot') : workbenchText('推荐封面', 'Recommended cover')) : '';
+        if (candidateCover) tableThumb.title = (change.artwork_cover_fallback ? workbenchText('使用同一游戏截图，可更换：', 'Using a same-game screenshot; change if needed: ') : workbenchText('推荐封面，可更换：', 'Recommended cover; change if needed: ')) + change.thumbnail_source;
+        img.loading = 'lazy';
+        img.src = coverUrl;
+        img.onerror = () => {
+            const fallbackUrl = getRemoteCoverUrl(change);
+            if (fallbackUrl && fallbackUrl !== coverUrl) {
+                img.onerror = () => {
+                    tableThumb.textContent = hasExistingCover(change) ? uiText('本地') : 'IMG';
+                };
+                img.src = fallbackUrl;
+                return;
+            }
+            tableThumb.textContent = hasExistingCover(change) ? uiText('本地') : 'IMG';
+        };
+        tableThumb.appendChild(img);
+        if (candidateCover) {
+            const caption = document.createElement('span'); caption.className = 'candidate-cover-label';
+            caption.textContent = change.artwork_cover_fallback ? workbenchText('截图', 'Snapshot') : workbenchText('推荐', 'Recommended'); tableThumb.appendChild(caption);
+        }
+    } else {
+        tableThumb.textContent = 'IMG';
+    }
+    return tableThumb;
+}
+
+function buildPreviewActions(change, index) {
+    const actions = document.createElement('div');
+    actions.className = 'preview-row-actions';
+    if (change.identity?.requires_review && !change.identity_name_edited && change.new_label) {
+        const accept = document.createElement('button'); accept.type = 'button'; accept.className = 'save-row-override';
+        accept.textContent = workbenchText('采用此名称', 'Use this title');
+        accept.title = workbenchText('确认当前显示名称；不代表已验证 ROM 版本', 'Accept the displayed title; this does not verify the ROM release');
+        accept.onclick = () => {
+            markChangeEdited(index, '人工确认当前名称', 'new_label');
+            renderPreviewTable(currentChanges); updateSummary(currentChanges);
+        };
+        actions.appendChild(accept);
+    }
+    if (isEditedChange(change)) {
+        const save = document.createElement('button');
+        save.type = 'button'; save.className = 'save-row-override';
+        save.dataset.saveOverride = index;
+        save.textContent = workbenchText('记住修正', 'Remember correction');
+        save.title = workbenchText('保存为本地修正规则', 'Save as a local correction');
+        save.disabled = !canSaveOverride(change);
+        save.onclick = () => saveChangeOverride(index);
+        actions.appendChild(save);
+    }
+    return actions;
 }
 
 function buildPreviewEditor(change, index, key, value, label) {
@@ -281,15 +332,13 @@ function getCurrentItemMeta(change) {
     return [parsedName, change?.path].filter(Boolean).join(' / ');
 }
 
-function buildCoverStatusCell(change) {
-    const tdCoverStatus = document.createElement('td');
+function buildCoverStatusBadge(change) {
     const coverInfo = getCoverStatusInfo(change);
     const coverStatus = document.createElement('span');
     coverStatus.className = `cover-status${coverInfo.className ? ` ${coverInfo.className}` : ''}`;
     coverStatus.textContent = coverInfo.label;
     coverStatus.title = coverInfo.title;
-    tdCoverStatus.appendChild(coverStatus);
-    return tdCoverStatus;
+    return coverStatus;
 }
 
 function refreshPreviewRowState(index) {
@@ -310,13 +359,13 @@ function refreshPreviewRowState(index) {
         rowCheck.disabled = !canSelect;
     }
 
-    const identity = row.querySelector('.preview-identity');
+    const targetCell = row.children[3];
+    const identity = targetCell?.querySelector('.preview-identity');
     if (identity) { identity.textContent = previewIdentityLabel(change); identity.dataset.state = change.identity_name_edited ? 'manual' : change.identity?.state || ''; }
-    const statusCell = row.children[2];
-    if (statusCell) statusCell.replaceWith(buildStatusCell(info, index));
+    targetCell?.querySelector('.preview-row-actions')?.replaceWith(buildPreviewActions(change, index));
 
-    const coverCell = row.children[4];
-    if (coverCell) coverCell.replaceWith(buildCoverStatusCell(change));
+    const statusCell = row.children[5];
+    if (statusCell) statusCell.replaceWith(buildStatusCell(info, index));
 }
 
 function buildStatusCell(info, index) {
@@ -336,27 +385,7 @@ function buildStatusCell(info, index) {
     }
     statusMainline.appendChild(status);
     statusStack.appendChild(statusMainline);
-    const change = currentChanges[index];
-    if (change.identity?.requires_review && !change.identity_name_edited && change.new_label) {
-        const accept = document.createElement('button'); accept.type = 'button'; accept.className = 'save-row-override';
-        accept.textContent = workbenchText('采用此名称', 'Use this title');
-        accept.title = workbenchText('确认当前显示名称；不代表已验证 ROM 版本', 'Accept the displayed title; this does not verify the ROM release');
-        accept.onclick = () => {
-            markChangeEdited(index, '人工确认当前名称', 'new_label');
-            renderPreviewTable(currentChanges); updateSummary(currentChanges);
-        };
-        statusStack.appendChild(accept);
-    }
-    if (isEditedChange(change)) {
-        const save = document.createElement('button');
-        save.type = 'button'; save.className = 'save-row-override';
-        save.dataset.saveOverride = index;
-        save.textContent = workbenchText('记住修正', 'Remember correction');
-        save.title = workbenchText('保存为本地修正规则', 'Save as a local correction');
-        save.disabled = !canSaveOverride(change);
-        save.onclick = () => saveChangeOverride(index);
-        statusStack.appendChild(save);
-    }
+    statusStack.appendChild(buildCoverStatusBadge(currentChanges[index]));
     tdStatus.appendChild(statusStack);
     return tdStatus;
 }

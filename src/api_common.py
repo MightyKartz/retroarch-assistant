@@ -12,14 +12,16 @@ def reply(handler, data, status=200):
     handler.wfile.write(body)
 
 
-def background(jobs, title, work):
+def background(jobs, title, work, details=None):
     job_id = jobs.create_job()
-    with jobs.lock:
-        jobs.jobs[job_id]['title'] = title
+    jobs.describe(job_id, title, details)
     def run():
         try:
-            jobs.update_job(job_id, 0, 1, title)
-            result = work(job_id)
+            jobs.update_job(job_id, 0, 0, title)
+            from mtp_rpc import operation
+            from task_control import checkpoint
+            with operation(lambda: checkpoint(lambda: jobs.cancelled(job_id))):
+                result = work(job_id)
             jobs.complete_job(job_id, result)
         except Exception as error:
             jobs.fail_job(job_id, error)

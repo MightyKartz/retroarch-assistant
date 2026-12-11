@@ -4,6 +4,7 @@ let isDirectoryMode = false;
 let currentPath = '.';
 let fileListVersion = 0;
 let filePickerReturnFocus = null;
+let filePickerRoot = null;
 
 let pathSettingsRoot = '';
 let legacyThumbnailsSetting = false;
@@ -14,6 +15,7 @@ function getThumbnailsDirectory() {
 }
 
 function setLibraryRoot(path) {
+    if (!/^(mtp|adb):\/\//.test(path)) libraryHome.device = null;
     if (pathSettingsRoot && pathSettingsRoot !== path) {
         document.getElementById('thumbnails_override').value = '';
         legacyThumbnailsSetting = false;
@@ -92,18 +94,26 @@ async function changePreviewOptions(control) {
     await previewTask(workbench.previewScope);
 }
 
-function openFilePicker(inputId, directoryMode, returnFocus = document.activeElement) {
+function openFilePicker(inputId, directoryMode, returnFocus = document.activeElement, options = {}) {
     filePickerReturnFocus = returnFocus;
     currentTargetInputId = inputId;
     isDirectoryMode = directoryMode;
+    filePickerRoot = options.root || null;
+    const storageField = document.getElementById('file-picker-storage-field');
+    const storageSelect = document.getElementById('file-picker-storage');
+    const storages = options.storages || [];
+    storageField.hidden = storages.length < 2;
+    storageSelect.replaceChildren(...storages.map(source => new Option(source.label, handheldStorageRoot(source.path))));
+    if (filePickerRoot) storageSelect.value = filePickerRoot;
 
-    document.getElementById('modalTitle').textContent = directoryMode ? workbenchText('选择目录', 'Choose folder') : workbenchText('选择文件', 'Choose file');
+    document.getElementById('modalTitle').textContent = filePickerRoot ? workbenchText('选择掌机中的游戏目录', 'Choose a folder on handheld')
+        : directoryMode ? workbenchText('选择目录', 'Choose folder') : workbenchText('选择文件', 'Choose file');
     document.getElementById('file-picker-close').setAttribute('aria-label', workbenchText('关闭文件选择器', 'Close file picker'));
     document.getElementById('selectDirBtn').style.display = directoryMode ? 'inline-flex' : 'none';
     showModal(document.getElementById('fileModal'));
 
     const currentVal = document.getElementById(inputId).value;
-    loadFileList(currentVal || '.');
+    loadFileList(options.initial || currentVal || '.');
 }
 
 function closeModal() {
@@ -118,12 +128,13 @@ async function loadFileList(path) {
     selectDir.disabled = true;
     listEl.textContent = workbenchText('正在读取目录…', 'Loading folder…');
     try {
-        const data = await desktopRequest(`/api/fs/list?path=${encodeURIComponent(path)}`);
+        const query = new URLSearchParams({path});
+        if (filePickerRoot) query.set('root', filePickerRoot);
+        const data = await desktopRequest('/api/fs/list?' + query);
         if (version !== fileListVersion || !document.getElementById('fileModal').open) return;
 
         if (data.error) {
-            if (path !== '.') await loadFileList('.');
-            else listEl.textContent = data.error;
+            listEl.textContent = data.error;
             return;
         }
 
@@ -138,8 +149,10 @@ async function loadFileList(path) {
             const button = document.createElement('button');
             button.type = 'button';
             button.className = 'file-item';
-            const icon = item.is_dir ? 'DIR' : 'FILE';
-            button.innerHTML = `<span class="file-icon">${icon}</span> <span>${escapeHtml(item.name)}</span>`;
+            const icon = document.createElement('span'); icon.className = 'file-icon';
+            icon.append(wbIcon(item.is_dir ? 'folder' : 'file'));
+            const name = document.createElement('span'); name.textContent = item.name;
+            button.append(icon, name);
             button.disabled = isDirectoryMode && !item.is_dir;
 
             button.onclick = () => {

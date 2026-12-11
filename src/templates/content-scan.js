@@ -120,7 +120,7 @@ async function browseContentDirectory(path) {
         if (current) select.value = current.root;
         const caption = document.getElementById('content-directory-path');
         caption.textContent = current ? current.label + ' / ' + decodeURIComponent(data.path.slice(current.root.length)) : decodeURIComponent(data.path);
-        caption.title = data.path;
+        caption.title = /^(mtp|adb):\/\//.test(data.path) ? '' : data.path;
         const entries = document.getElementById('content-directory-entries'); entries.replaceChildren();
         for (const item of data.directories) {
             const button = document.createElement('button'); button.type = 'button'; button.className = 'btn btn-muted';
@@ -174,6 +174,39 @@ async function contentJob(path, payload) {
         endWorkbenchOperation();
     }
 }
+function updateContentScanApplyVisibility(result) {
+    contentField('apply').hidden = !(result?.can_apply || document.querySelector('[data-content-replace]:checked'));
+}
+function renderContentScanDuplicates(result) {
+    const preview = contentField('preview');
+    let section = document.getElementById('content-scan-duplicates');
+    if (!section) {
+        section = wbElement('div', 'content-scan-duplicates');
+        section.id = 'content-scan-duplicates';
+        preview.append(section);
+    }
+    section.replaceChildren();
+    const duplicates = result?.format_duplicates || [];
+    section.hidden = !duplicates.length;
+    if (!duplicates.length) return;
+    section.append(wbElement('h3', '', workbenchText(`已有其他格式（默认跳过）`, `Already present in another format (skipped)`)));
+    for (const dup of duplicates) {
+        const row = wbElement(dup.replaceable ? 'label' : 'div', 'content-scan-duplicate');
+        if (dup.replaceable) {
+            const input = document.createElement('input');
+            input.type = 'checkbox'; input.dataset.contentReplace = '1'; input.value = dup.path;
+            input.onchange = () => updateContentScanApplyVisibility(result);
+            row.append(input);
+        }
+        const details = wbElement('div', '');
+        details.append(wbElement('strong', '', dup.replaceable ? dup.existing_label : dup.label),
+            wbElement('small', '', dup.replaceable
+                ? workbenchText(`已有 ${dup.existing_format}，发现 ${dup.new_format} · 勾选以替换为 ${dup.new_format}（保留原名称与核心配置）`, `Existing ${dup.existing_format}, found ${dup.new_format} · check to replace with ${dup.new_format} (keeps original name & core config)`)
+                : workbenchText(`本次扫描同目录已有 ${dup.existing_format}，已跳过 ${dup.new_format} 以避免重复`, `Same folder already has ${dup.existing_format}; skipped ${dup.new_format} to avoid duplicates`)));
+        row.append(details);
+        section.append(row);
+    }
+}
 async function previewContentScan() {
     if (contentScan.busy) return;
     const setup = contentScan.setup;
@@ -217,16 +250,17 @@ async function previewContentScan() {
             for (const text of [item.label,item.path]) { const cell = document.createElement('td'); cell.textContent = text; row.appendChild(cell); }
             rows.appendChild(row);
         }
-        contentField('preview').hidden = false; contentField('apply').hidden = !result.can_apply;
-        contentField('status').textContent = result.can_apply ? uiText('扫描完成，请核对后确认更新列表。') : uiText('没有新增游戏或配置变化。');
+        contentField('preview').hidden = false; renderContentScanDuplicates(result); updateContentScanApplyVisibility(result);
+        contentField('status').textContent = result.can_apply ? uiText('扫描完成，请核对后确认更新列表。') : result.format_duplicates?.length ? uiText('没有新增游戏；发现已有其他格式的游戏，默认跳过。') : uiText('没有新增游戏或配置变化。');
     } catch (error) { contentField('status').textContent = error.message; }
 }
 async function applyContentScan() {
     if (!contentScan.previewId) return;
     try {
-        const {result} = await contentJob('/api/content/apply', {preview_job_id: contentScan.previewId});
+        const replace_paths = [...document.querySelectorAll('[data-content-replace]:checked')].map(input => input.value);
+        const {result} = await contentJob('/api/content/apply', {preview_job_id: contentScan.previewId, replace_paths});
         contentScan.previewId = null; contentScan.imported = result; contentField('apply').hidden = true; contentField('complete').hidden = false;
-        contentField('status').textContent = workbenchText(`已更新列表，新增 ${result.added} 项、保留 ${result.retained} 项。`,`Playlist updated: ${result.added} added, ${result.retained} retained. `) + (result.warning || '');
+        contentField('status').textContent = workbenchText(`已更新列表，新增 ${result.added} 项、保留 ${result.retained} 项。`,`Playlist updated: ${result.added} added, ${result.retained} retained. `) + (result.replaced > 0 ? workbenchText(`替换 ${result.replaced} 项。如确认新版本可用，可手动删除旧格式文件释放空间。`, `Replaced ${result.replaced} entries. If the new version works as expected, you can manually delete the old format file to free space.`) : '') + (result.warning || '');
     } catch (error) { invalidateContentScan(); contentField('status').textContent = error.message; }
 }
 async function completeImportedContent() {
@@ -235,7 +269,10 @@ async function completeImportedContent() {
     document.getElementById('retroarch_root').value = contentScan.setup.root;
     closeContentScan(); await scanDevice();
     const index = currentDeviceScan?.playlists?.findIndex(p => p.path === imported.playlist_path);
-    if (index >= 0) { await selectScannedPlaylist(index); await runDirectCompletion(); }
+    if (index >= 0 && imported.completion_entries?.length) {
+        await selectScannedPlaylist(index);
+        await runDirectCompletion({entries:imported.completion_entries.map(({index,path})=>[index,path])});
+    }
 }
 async function downloadContentCore() {
     try {

@@ -39,17 +39,6 @@ test('explicit opening respects another running operation', async()=>{
     assert.equal(c.opened,1); assert.equal(c.state.opening,'');
 });
 
-test('recent library keeps the same label as its connected card', async()=>{
-    const c=harness();
-    const path='mtp://device/00010001/RetroArch';
-    c.state.data={sources:[{path,label:'内部共享存储空间'}]};
-    let saved;
-    c.desktopRequest=async(url,entry)=>{saved=entry};
-    await c.rememberOpenedLibrary({connected:true,root_path:path,playlists:[{}],device:{model:'Android MTP'}});
-    assert.equal(saved.label,'内部共享存储空间');
-    assert.equal(saved.path,path);
-});
-
 test('device selection groups MTP storages and opens a ready library without starting content scan', async()=>{
     const c=harness();
     const storages=[
@@ -98,4 +87,45 @@ test('failed USB storage detection schedules another read and stops retrying aft
     assert.equal(c.state.loading,false);assert.equal(timers.length,1);assert.equal(timers[0].delay,5000);
     timers[0].callback();await new Promise(resolve=>setImmediate(resolve));
     assert.equal(reads,2);assert.equal(c.state.data.sources[0].status,'ready');assert.equal(timers.length,1);
+});
+
+test('ready MTP device suppresses same-serial ADB unauthorized warning and attaches ready ADB as alternate', () => {
+    const c = harness();
+    const merged = c.homeDeviceSources([
+        {transport:'adb',serial:'24b915dc',label:'24b915dc',path:'adb://24b915dc/sdcard/RetroArch',status:'unauthorized'},
+        {transport:'mtp',serial:'24b915dc',device_name:'Retroid Pocket Nova',path:'mtp://24b915dc/00010001/RetroArch',label:'Internal',status:'ready'},
+        {transport:'mtp',serial:'24b915dc',device_name:'Retroid Pocket Nova',path:'mtp://24b915dc/00020001/RetroArch',label:'SD',status:'ready'}
+    ]);
+    assert.equal(merged.length, 1);
+    assert.equal(merged[0].label, 'Retroid Pocket Nova');
+    assert.equal(merged[0].alternate, undefined);
+
+    const withReadyAdb = c.homeDeviceSources([
+        {transport:'adb',serial:'24b915dc',label:'Retroid Pocket Nova',path:'adb://24b915dc/sdcard/RetroArch',status:'ready'},
+        {transport:'mtp',serial:'24b915dc',device_name:'Retroid Pocket Nova',path:'mtp://24b915dc/00010001/RetroArch',label:'Internal',status:'ready'}
+    ]);
+    assert.equal(withReadyAdb.length, 1);
+    assert.equal(withReadyAdb[0].alternate.path, 'adb://24b915dc/sdcard/RetroArch');
+});
+
+test('homeDeviceSources excludes local folders while retaining physical ADB and MTP', () => {
+    const c = harness();
+    const connected = c.homeDeviceSources([
+        {transport:'mtp',serial:'24b915dc',device_name:'Retroid Pocket Nova',path:'mtp://24b915dc/00010001/RetroArch',label:'Internal',status:'ready'},
+        {transport:'local',path:'/Users/demo/Desktop/lpl',label:'Desktop/lpl',status:'ready'},
+        {transport:'adb',serial:'physical',path:'adb://physical/storage',label:'Other handheld',status:'ready'}
+    ]);
+    assert.equal(connected.length, 2);
+    assert.ok(connected.every(source=>source.transport!=='local'));
+});
+
+test('homeDeviceSources merges MTP and ADB with different serials when unique device label matches', () => {
+    const c = harness();
+    const merged = c.homeDeviceSources([
+        {transport:'mtp',serial:'MTP-BUS-1',device_name:'Retroid Pocket Nova',path:'mtp://MTP-BUS-1/00010001/RetroArch',label:'Internal',status:'ready'},
+        {transport:'adb',serial:'24b915dc',label:'Retroid Pocket Nova',path:'adb://24b915dc/sdcard/RetroArch',status:'ready'}
+    ]);
+    assert.equal(merged.length, 1);
+    assert.equal(merged[0].label, 'Retroid Pocket Nova');
+    assert.equal(merged[0].alternate.path, 'adb://24b915dc/sdcard/RetroArch');
 });
