@@ -342,11 +342,20 @@ async function main() {
     assert.equal(await evaluate(() => document.activeElement?.id), 'search-palette-input');
     await evaluate(() => { const input = document.getElementById('search-palette-input'); input.value = 'Shadowrun'; input.dispatchEvent(new Event('input')); });
     await waitFor(() => document.querySelector('#search-palette-list .palette-item'), 'game result listed');
-    await evaluate(() => document.getElementById('search-palette-input').dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true})));
-    await waitFor(() => gameLibrary.activeIndex !== null, 'search result opened game inspector');
+    await evaluate(() => {
+        const request = window.desktopRequest;
+        window.desktopRequest = (route, ...args) => {
+            if (route !== '/api/games/details') return request(route, ...args);
+            window.desktopRequest = request;
+            const response = request(route, ...args);
+            return new Promise(resolve => { window.releaseSearchDetails = () => resolve(response); });
+        };
+        document.querySelector('#search-palette-input').dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));
+    });
+    await waitFor(() => gameLibrary.activeIndex !== null && Boolean(window.releaseSearchDetails), 'search result opened game inspector');
     await screenshot('01-search-palette-game');
-    await evaluate(() => closeGameDetails());
-    await waitFor(() => gameLibrary.activeIndex === null, 'inspector closed');
+    await evaluate(() => { closeGameDetails(); window.releaseSearchDetails(); });
+    await waitFor(() => gameLibrary.activeIndex === null && gameInspectorDetailsCache.size > 0, 'closed search details cached');
     await evaluate(() => selectAllLibrarySystems());
 
     assert.equal(await evaluate(() => document.querySelector('#overview-complete-button').disabled), false);
@@ -1444,8 +1453,13 @@ async function main() {
     await evaluate(()=>{
         gameFilesClipboard={root:document.getElementById('retroarch_root').value,
             items:[{path:window.__extD+'/PasteTwo.bin',name:'PasteTwo.bin',folder:false}]};
-        document.querySelector('.game-files-toolbar button[aria-label="Paste"]:not([disabled])')?.click();
     });
+    await waitFor(()=>{
+        const paste=document.querySelector('.game-files-toolbar button[aria-label="Paste"]:not([disabled])');
+        if (!paste || workbench.operation) return false;
+        paste.click();
+        return true;
+    },'paste starts while parent navigation is held');
     await waitFor(()=>document.querySelector('.game-files-status').textContent.match(/Pasted|已粘贴/),'fail-branch paste done');
     await evaluate(()=>window.__navReady());   // parent applies → deferred refresh will reject
     await waitFor(()=>document.querySelector('.game-files-status').textContent.includes('disk gone'),'read error surfaced');
