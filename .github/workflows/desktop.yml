@@ -20,13 +20,6 @@ jobs:
       - run: python -m PyInstaller --noconfirm retroarch_assistant.spec
       - run: ./dist/retroarch-assistant --help
       - run: tar -czf dist/RetroArchAssistant-Linux-x64.tar.gz -C dist retroarch-assistant
-      - name: Preserve failed browser diagnostics
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: package-browser-${{ runner.os }}-${{ matrix.arch }}
-          path: output/playwright/browser-smoke/
-          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
           name: RetroArchAssistant-Linux-x64-unsigned
