@@ -1628,19 +1628,25 @@ async function main() {
     const enterDir=async name=>{
         await evaluate(n=>{[...document.querySelectorAll('.game-files-row')]
             .find(r=>r.dataset.folder==='true'&&portablePath(r.dataset.path).endsWith('/'+n))?.querySelector('.btn')?.click();},name);
-        await waitFor(n=>document.querySelector('.game-files-location [aria-current]')?.textContent===n,
-            'inside '+name,name);
+        await waitFor(n=>{
+            const state=gameFilesView.snapshot();
+            return !state.navInFlight && !state.directoryLoading && !state.changing
+                && document.querySelector('.game-files-location [aria-current]')?.textContent===n;
+        },'navigation settled inside '+name,name);
     };
-    const dropFile=async(file,nonce,ts)=>evaluate((f,n,t)=>{
-        const t2=document.querySelector('.game-files-table');
-        t2.dispatchEvent(new Event('dragover',{bubbles:true}));
-        const drop=new Event('drop',{bubbles:true});
-        Object.defineProperty(drop,'timeStamp',{value:t});
-        Object.defineProperty(drop,'dataTransfer',{value:{
-            files:[{name:'x'}],getData:tt=>tt==='org.plcn.dropid'?n:'',types:['Files']}});
-        t2.dispatchEvent(drop);
-        gameFilesDropSource({nonce:n,paths:[f]});
-    },file,nonce,ts);
+    const dropFiles=(...items)=>evaluate(batch=>{
+        const table=document.querySelector('.game-files-table');
+        for(const [file,nonce,timeStamp] of batch) {
+            table.dispatchEvent(new Event('dragover',{bubbles:true}));
+            const drop=new Event('drop',{bubbles:true});
+            Object.defineProperty(drop,'timeStamp',{value:timeStamp});
+            Object.defineProperty(drop,'dataTransfer',{value:{
+                files:[{name:'x'}],getData:type=>type==='org.plcn.dropid'?nonce:'',types:['Files']}});
+            table.dispatchEvent(drop);
+            gameFilesDropSource({nonce,paths:[file]});
+        }
+    },items);
+    const dropFile=(...item)=>dropFiles(item);
     // Shared per-cell verification for the two-batch matrix: exactly one
     // write — batch 1's sources into the right target — its bytes on disk,
     // batch 2's target absent.
@@ -1726,8 +1732,7 @@ async function main() {
     await enterDir('NavM');
     await evaluate(dir=>{window.__holdDir=dir;window.__failDir=dir+'/MSub';window.__failNow=true;
         window.__refReady=null;window.__navFail=null;window.__foCalls=[];window.__foFull=[];},browsePath+'/NavM');
-    await dropFile(path.join(extC,'MDrop1.bin'),'m1',1801);
-    await dropFile(path.join(extC,'MDrop2.bin'),'m2',1802);
+    await dropFiles([path.join(extC,'MDrop1.bin'),'m1',1801],[path.join(extC,'MDrop2.bin'),'m2',1802]);
     await waitFor(()=>Boolean(window.__refReady),'M write refresh held');
     assert.equal(await evaluate(()=>window.__foCalls.filter(a=>a==='add').length),1,'M first batch wrote once');
     await evaluate(()=>{[...document.querySelectorAll('.game-files-row')]
@@ -1756,8 +1761,7 @@ async function main() {
     await enterDir('NavN');
     await evaluate(dir=>{window.__holdDir=dir;window.__failDir=dir+'/NSub';window.__failNow=false;
         window.__refReady=null;window.__navFail=null;window.__foCalls=[];window.__foFull=[];},browsePath+'/NavN');
-    await dropFile(path.join(extC,'NDrop1.bin'),'n1',1901);
-    await dropFile(path.join(extC,'NDrop2.bin'),'n2',1902);
+    await dropFiles([path.join(extC,'NDrop1.bin'),'n1',1901],[path.join(extC,'NDrop2.bin'),'n2',1902]);
     await waitFor(()=>Boolean(window.__refReady),'N write refresh held');
     assert.equal(await evaluate(()=>window.__foCalls.filter(a=>a==='add').length),1,'N first batch wrote once');
     await evaluate(()=>{[...document.querySelectorAll('.game-files-row')]
@@ -1790,8 +1794,7 @@ async function main() {
     await enterDir('NavP');
     await evaluate(dir=>{window.__holdDir=dir;window.__navHoldDir=dir+'/PSub';
         window.__refReady=null;window.__navReady=null;window.__foCalls=[];window.__foFull=[];},browsePath+'/NavP');
-    await dropFile(path.join(extC,'PDrop1.bin'),'p1',2001);
-    await dropFile(path.join(extC,'PDrop2.bin'),'p2',2002);
+    await dropFiles([path.join(extC,'PDrop1.bin'),'p1',2001],[path.join(extC,'PDrop2.bin'),'p2',2002]);
     await waitFor(()=>Boolean(window.__refReady),'P write refresh held');
     assert.equal(await evaluate(()=>window.__foCalls.filter(a=>a==='add').length),1,'P first batch wrote once');
     await evaluate(()=>{[...document.querySelectorAll('.game-files-row')]
@@ -1822,8 +1825,7 @@ async function main() {
     await enterDir('NavQ');
     await evaluate(dir=>{window.__holdDir=dir;window.__navHoldDir=dir+'/QSub';
         window.__refReady=null;window.__navReady=null;window.__foCalls=[];window.__foFull=[];},browsePath+'/NavQ');
-    await dropFile(path.join(extC,'QDrop1.bin'),'q1',2101);
-    await dropFile(path.join(extC,'QDrop2.bin'),'q2',2102);
+    await dropFiles([path.join(extC,'QDrop1.bin'),'q1',2101],[path.join(extC,'QDrop2.bin'),'q2',2102]);
     await waitFor(()=>Boolean(window.__refReady),'Q write refresh held');
     assert.equal(await evaluate(()=>window.__foCalls.filter(a=>a==='add').length),1,'Q first batch wrote once');
     await evaluate(()=>{[...document.querySelectorAll('.game-files-row')]
