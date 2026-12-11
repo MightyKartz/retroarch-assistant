@@ -160,6 +160,21 @@ def test_online_source_search_and_preview_are_distinct(context, monkeypatch):
     assert art.search({'system': 'GBA', 'query': 'not found'})['names'] == []
 
 
+def test_artwork_suggestions_read_configured_catalog_as_utf8(tmp_path, monkeypatch):
+    from name_suggestions import source_path
+
+    source = tmp_path / '名称目录'
+    config = tmp_path / 'config.json'
+    config.write_text(json.dumps({'rom_name_cn_path': str(source)}, ensure_ascii=False), encoding='utf-8')
+    read_text = Path.read_text
+
+    def read_with_windows_default(path, encoding=None, **kwargs):
+        return read_text(path, encoding=encoding or 'cp1252', **kwargs)
+
+    monkeypatch.setattr(Path, 'read_text', read_with_windows_default)
+    assert source_path(config) == source
+
+
 def test_a_chinese_query_expands_through_the_name_catalog(monkeypatch):
     monkeypatch.setattr(art, 'catalog_names', lambda *args: ['Romance of the Three Kingdoms III - Dragon of Destiny (USA)',
         'Sangokushi III (Japan)', 'Romance of the Three Kingdoms II (USA)', 'Sangokushi II (Japan)'])
