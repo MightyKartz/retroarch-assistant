@@ -1259,7 +1259,11 @@ async function main() {
     assert.equal(await evaluate(()=>window.__addCalls.at(-1).overwrite===true),true,'replace carries the overwrite flag');
     assert.equal(fs.readFileSync(path.join(browsePath,'Clash2.sfc'),'utf8'),'drop-replace-bytes','target holds the dropped bytes');
     assert.equal(fs.readdirSync(browsePath).some(n=>n.startsWith('Clash2.sfc.plcn-')),false,'replace keeps no retained or staged copy');
-    await waitFor(()=>document.querySelector('.game-files-status').textContent.match(/Replaced|已替换/),'replace summary shown');
+    await waitFor(()=>{
+        const state=gameFilesView.snapshot();
+        return !state.changing && !state.directoryLoading && !workbench.operation
+            && /Replaced|已替换/.test(document.querySelector('.game-files-status').textContent);
+    },'replacement finished before the next drop');
     for(const name of fs.readdirSync(browsePath)) if(name.startsWith('Clash2.sfc')) fs.rmSync(path.join(browsePath,name),{recursive:true,force:true});
     // Finder-style skip: the same prompt, user picks skip — the write runs
     // once without overwrite and the existing target is untouched.
