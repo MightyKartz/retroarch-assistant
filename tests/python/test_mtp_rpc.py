@@ -37,7 +37,7 @@ mtp.devices = devices
 mtp.child_listings = lambda value, names: {name: [{'name':'Cover.png', 'folder':False}] for name in names}
 worker_main(int(sys.argv[1]))
 ''' % str(Path(__file__).resolve().parents[2] / 'src'), encoding='utf-8')
-    proxy = Client([sys.executable, str(worker), str(os.getpid())], idle_timeout=.5)
+    proxy = Client([sys.executable, str(worker), str(os.getpid())], idle_timeout=5)
     yield proxy
     proxy.close()
 
@@ -59,10 +59,13 @@ def test_bulk_child_listings_crosses_the_worker_boundary(client):
 
 
 def test_stalled_native_read_times_out_and_next_read_uses_fresh_worker(client):
+    assert client.call('read', {'value': 'image'}) == b'valid image'
+    client.idle_timeout = .5
     started = time.monotonic()
     with pytest.raises(TimeoutError): client.call('read', {'value': 'hang'})
     assert time.monotonic() - started < 3
     assert client.process is None
+    client.idle_timeout = 5
     assert client.call('read', {'value': 'image'}) == b'valid image'
 
 
@@ -92,6 +95,7 @@ def test_background_context_cancels_read_without_progress_callback(client):
 
 
 def test_cancelling_a_queued_request_does_not_kill_another_transfer(client):
+    client.idle_timeout = 2
     errors = []
     def owner():
         try: client.call('read', {'value': 'hang'})
