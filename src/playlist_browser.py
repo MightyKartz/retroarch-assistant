@@ -20,6 +20,11 @@ def open_artwork_reader(thumbnails, system):
     if is_adb_uri(thumbnails) or mtp.is_mtp(thumbnails):
         from single_artwork import remote_inventory
         try:
+            if mtp.is_mtp(thumbnails):
+                inventory = mtp.child_listings(mtp.join(thumbnails, system), THUMBNAIL_TYPES)
+                return None, {kind: {'type': 'mtp', 'uri': mtp.join(thumbnails, system, kind),
+                                     'filenames': {entry['name'] for entry in inventory[kind] if not entry['folder']}}
+                              for kind in THUMBNAIL_TYPES}, ''
             return None, {kind: remote_inventory(thumbnails, system, kind) for kind in THUMBNAIL_TYPES}, ''
         except Exception as error:
             return None, {}, str(error)
@@ -83,7 +88,7 @@ def read_playlist(path, system='', thumbnails=''):
     for index, item in enumerate(playlist.items):
         if is_system_resource(item, system):
             continue
-        disc_key = disc_group(item.get('path'), item.get('label'), [entry.get('path') for entry in playlist.items])
+        disc_key = disc_group(item.get('path'), item.get('label'))
         if disc_key and disc_key in preferred and preferred[disc_key] != index:
             continue
 

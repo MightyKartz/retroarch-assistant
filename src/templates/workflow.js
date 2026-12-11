@@ -176,7 +176,10 @@ function renderWorkbench() {
     const backToSystems = document.getElementById('back-to-systems');
     backToSystems.hidden = !playlistPath || !state.hasLibrary || state.previewValid;
     backToSystems.disabled = state.busy;
-    backToSystems.textContent = workbenchText('全部主机', 'All systems');
+    const backLabel = workbenchText('返回全部主机', 'Back to all systems');
+    backToSystems.title = backLabel;
+    backToSystems.setAttribute('aria-label', backLabel);
+    if (typeof wbIcon === 'function' && !backToSystems.querySelector?.('.icon')) backToSystems.replaceChildren(wbIcon('arrow-left'));
     renderLibraryOverview(showOverview);
     document.getElementById('workspace-empty').hidden = showOverview || state.previewValid
         || Boolean(playlistPath && workbench.operation !== 'preview');
@@ -205,7 +208,7 @@ function renderWorkbench() {
         ? (libraryRoot.startsWith('mtp://') ? 'MTP · ' : libraryRoot.startsWith('adb://') ? 'ADB · ' : workbenchText('本地 · ', 'Local · ')) + shortPath(libraryRoot)
         : workbenchText('手动选择的列表', 'Manually selected list');
     renderDeviceStorage();
-    document.getElementById('library-location').title = document.getElementById('retroarch_root').value;
+    document.getElementById('library-location').title = /^(mtp|adb):\/\//.test(libraryRoot) ? '' : libraryRoot;
     document.querySelectorAll('[data-input-control], #scanned-playlists button').forEach(control => {
         control.disabled = state.busy;
     });

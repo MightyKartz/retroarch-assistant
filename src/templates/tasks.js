@@ -117,9 +117,11 @@ async function runDirectCompletion(scope = null) {
         renderWorkbench();
         const data = await desktopRequest('/api/playlist/preview', {
             playlist_path: playlistPath, system_name: systemName,
-            thumbnails_dir: thumbnailsDir, options
+            thumbnails_dir: thumbnailsDir, options,
+            ...(scope ? {entries:scope.entries.map(([index,path])=>({index,path}))} : {})
         });
         if (data.error) throw new Error(data.error);
+        if (data.receipt_id) completionJobIds.add(data.receipt_id);
         if (previewKey !== workbenchInputKey()) throw new Error(workbenchText('配置已变化，请重新分析', 'Inputs changed; analyze again'));
         const changes = (data.changes || []).filter(change => !selected || selected.get(change.index) === change.path);
         if (selected && changes.length !== selected.size)
@@ -180,7 +182,7 @@ async function runDirectCompletion(scope = null) {
     }
 }
 
-async function runAllSystemsCompletion(options = {write_names: true, download_thumbnails: true}) {
+async function runAllSystemsCompletion(options = {write_names: true, download_thumbnails: true}, selection = null) {
     if (workbench.operation || !currentDeviceScan?.directories?.playlists) return;
     if (!beginWorkbenchOperation('apply')) return;
     batchRunStage = '';
@@ -188,10 +190,19 @@ async function runAllSystemsCompletion(options = {write_names: true, download_th
         && !document.getElementById('thumbnails_override').value.trim();
     let analysis = null;
     try {
+        if (!selection && workbenchOverview.data?.playlists) {
+            selection = Object.fromEntries(workbenchOverview.data.playlists.map(playlist => [playlist.path,
+                (playlist.pending_entries || []).filter(entry => workbenchOverview.scope === 'all' || entry.kind === workbenchOverview.scope)
+                    .map(({index,path})=>({index,path}))]).filter(([,entries])=>entries.length));
+        }
+        if (selection && !Object.keys(selection).length) {
+            showActionToast({message:workbenchText('没有待自动补全的条目。','No entries need automatic completion.')}); return;
+        }
         const started = await desktopRequest('/api/batch/preview', {
             batch_dir: currentDeviceScan.directories.playlists,
             thumbnails_dir: getThumbnailsDirectory(),
             rom_name_cn_path: document.getElementById('rom_name_cn_path').value, options,
+            ...(selection ? {selection} : {})
         });
         batchRunJobId = started.job_id;
         completionJobIds.add(batchRunJobId);

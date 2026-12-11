@@ -22,6 +22,36 @@ test('Chinese display-name counts follow the selected storage scope',()=>{
  assert.equal(workbenchGroups(data,'internal')[0].nonChineseNames,1);
 });
 
+test('platform fan displays the first cover while other MTP images are pending', () => {
+    const {context} = runtime();
+    const images = [];
+    function node(tag) {
+        const value = {tag, children: [], parent: null, style: {setProperty() {}},
+            classList: {add() {}, remove() {}}, setAttribute() {},
+            append(...children) {for (const child of children) {child.remove(); child.parent = this; this.children.push(child);}},
+            replaceChildren(...children) {for (const child of this.children) child.parent = null; this.children = []; this.append(...children);},
+            remove() {if (this.parent) this.parent.children.splice(this.parent.children.indexOf(this), 1); this.parent = null;}};
+        if (tag === 'img') images.push(value);
+        return value;
+    }
+    context.document.createElement = node;
+    context.getSystemAbbreviation = () => 'NES';
+    const art = vm.runInContext("renderPlatformFan({system:'NES',covers:[0,1,2,3,4].map(i=>({url:'/cover-'+i,label:String(i)}))},{})", context);
+    const fan = art.children[0];
+    assert.equal(images.length, 5);
+    images[0].naturalWidth = 180; images[0].naturalHeight = 240;
+    images[0].onload();
+    assert.equal(fan.children[1].children[0], images[0]);
+    images[1].onerror();
+    assert.equal(fan.children[1].children[0], images[0]);
+    for (const i of [2, 3, 4]) {
+        images[i].naturalWidth = i === 4 ? 320 : 180;
+        images[i].naturalHeight = 240;
+        images[i].onload();
+    }
+    assert.deepEqual(fan.children.map(slot => slot.children[0]), [images[0], images[2], images[3]]);
+});
+
 test('overview refresh reuses unchanged rows and fetches only changed playlists', async () => {
     const requested = [];
     const {context, workbenchOverview:state, loadWorkbenchOverview} = runtime(async url => {
@@ -51,4 +81,109 @@ test('initial blocking read offers device switching while retry remains failure-
  assert.equal(elements.get('library-read-retry').hidden,true);
  finishLibraryRead('overview','Connection lost');
  assert.equal(elements.get('library-read-retry').hidden,false);
+});
+
+test('showModal refreshes role="dialog" after open and Escape closes idle modal dialogs', () => {
+    const docListeners = new Map();
+    const timers = [];
+    const attrs = new Map();
+    const dlgListeners = new Map();
+    const dialog = {
+        open: false,
+        modal: false,
+        setAttribute(k, v) { attrs.set(k, v); },
+        removeAttribute(k) { attrs.delete(k); },
+        getAttribute(k) { return attrs.get(k) ?? null; },
+        addEventListener(type, fn) {
+            if (!dlgListeners.has(type)) dlgListeners.set(type, []);
+            dlgListeners.get(type).push(fn);
+        },
+        dispatchEvent(ev) {
+            for (const fn of (dlgListeners.get(ev.type) || [])) fn(ev);
+            return !ev.defaultPrevented;
+        },
+        matches(sel) { return sel === ':modal' ? this.modal : false; },
+        contains() { return false; },
+        showModal() { this.open = true; this.modal = true; },
+        close() {
+            this.open = false; this.modal = false;
+            this.dispatchEvent({type: 'close', defaultPrevented: false});
+        },
+    };
+    const context = {
+        URLSearchParams,
+        Event: class { constructor(type, opts = {}) { this.type = type; this.cancelable = !!opts.cancelable; this.defaultPrevented = false; } preventDefault() { if (this.cancelable) this.defaultPrevented = true; } },
+        setTimeout(fn) { timers.push(fn); return timers.length; },
+        clearTimeout() {},
+        module: {exports: {}},
+        document: {
+            activeElement: null,
+            createElementNS() { return {classList: {add() {}}, setAttribute() {}, append() {}}; },
+            addEventListener(type, fn) {
+                if (!docListeners.has(type)) docListeners.set(type, []);
+                docListeners.get(type).push(fn);
+            },
+            getElementById(id) { return id === 'auto-scan-dialog' ? dialog : {addEventListener() {}, classList: {add() {}, toggle() {}}}; },
+            querySelectorAll(sel) { return sel === 'dialog[open]' && dialog.open ? [dialog] : []; },
+            querySelector() { return null; },
+        },
+        workbenchText: zh => zh,
+    };
+    vm.createContext(context);
+    vm.runInContext(fs.readFileSync('src/templates/workbench.js', 'utf8'), context);
+
+    context.showModal(dialog);
+    assert.equal(dialog.open, true);
+    assert.equal(attrs.get('aria-modal'), 'true');
+    assert.equal(attrs.has('role'), false);
+    assert.equal(timers.length, 1);
+    timers.pop()();
+    assert.equal(attrs.get('role'), 'dialog');
+
+    let blocked = true;
+    dialog.addEventListener('cancel', ev => { if (blocked) ev.preventDefault(); });
+    const fireEscape = () => {
+        const ev = {key: 'Escape', defaultPrevented: false, isComposing: false, preventDefault() { this.defaultPrevented = true; }};
+        for (const fn of (docListeners.get('keydown') || [])) fn(ev);
+    };
+    fireEscape();
+    assert.equal(dialog.open, true);
+
+    blocked = false;
+    fireEscape();
+    assert.equal(dialog.open, false);
+    assert.equal(attrs.has('role'), false);
+});
+
+test('playlist overview sync updates Chinese-name and pending counts immediately', () => {
+    const {context, workbenchOverview:state, buildPlaylistOverviewFromItems, syncWorkbenchOverviewPlaylist} = runtime();
+    vm.runInContext('renderWorkbenchOverview = () => { this.rendered = (this.rendered || 0) + 1; }; renderWorkbenchChrome = () => {}; workbenchSnapshot = () => ({});', context);
+    const item = {index:0, label:'Shadowrun', rom_path:'/storage/CARD/Roms/Shadowrun.sfc', name_confirmed:false,
+        image_url:'/cover.png', artwork_status:{Named_Boxarts:'exists'}};
+    const overview = buildPlaylistOverviewFromItems('/library/SNES.lpl', 'SNES', [item]);
+    assert.equal(overview.locations.card.non_chinese_names, 1);
+    assert.equal(overview.pending_entries.length, 1);
+    assert.equal(JSON.stringify(overview.locations.card.covers), JSON.stringify([{url:'/cover.png', label:'Shadowrun'}]));
+    state.data = {playlists:[{path:'/library/SNES.lpl', locations:{card:{count:1, missing:0, non_chinese_names:1, covers:[]}}, pending_entries:[{index:0}]}]};
+    item.label = '𠀀';
+    syncWorkbenchOverviewPlaylist({playlist_path:'/library/SNES.lpl', system:'SNES', items:[item]});
+    assert.equal(state.data.playlists[0].locations.card.non_chinese_names, 0);
+    assert.equal(state.data.playlists[0].pending_entries.length, 0);
+    assert.equal(vm.runInContext('searchPalette.indexKey', context), '');
+    item.label = 'Shadowrun';
+    item.name_confirmed = true;
+    syncWorkbenchOverviewPlaylist({playlist_path:'/library/SNES.lpl', system:'SNES', items:[item]});
+    assert.equal(state.data.playlists[0].locations.card.non_chinese_names, 0);
+    assert.equal(state.data.playlists[0].pending_entries.length, 0);
+});
+
+test('playlist overview pending rows fall back to image presence and count missing artwork', () => {
+    const {buildPlaylistOverviewFromItems} = runtime();
+    const overview = buildPlaylistOverviewFromItems('/library/NES.lpl', 'NES', [
+        {index:2, label:'游戏', rom_path:'/storage/emulated/0/a.nes', name_confirmed:true, image_url:null},
+        {index:3, label:'English', rom_path:'/storage/emulated/0/b.nes', name_confirmed:true, image_url:'/cover-b.png'},
+    ]);
+    assert.equal(overview.locations.internal.missing, 1);
+    assert.equal(overview.pending_entries.length, 1);
+    assert.deepEqual(Array.from(overview.pending_entries.map(row => row.index)), [2]);
 });

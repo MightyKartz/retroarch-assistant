@@ -93,6 +93,7 @@ function reflectM3uResult(result){
         const entry=currentDeviceScan.playlists.find(item=>normalize(item.path)===normalize(result.playlist_path));
         if(entry){entry.item_count=result.playlist_count;currentDeviceScan.totals.items=currentDeviceScan.playlists.reduce((sum,item)=>sum+item.item_count,0);renderDeviceScan(currentDeviceScan);}
     }
+    if (typeof invalidateGameLibraryCache === 'function') invalidateGameLibraryCache();
     resetGameLibrary();renderWorkbench();
 }
 m3uField('fields').addEventListener('input',invalidateM3uPreview);

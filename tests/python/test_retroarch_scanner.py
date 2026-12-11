@@ -330,3 +330,19 @@ def test_push_adb_directory_creates_remote_dirs(tmp_path):
     assert any(command.startswith("mkdir -p") and "thumbnails" in command for command in shell)
     pushes = [call for call in calls if call[:3] == ["-s", "serial", "push"]]
     assert pushes and pushes[0][-1] == "/sdcard/thumbnails"
+
+
+def test_playlist_item_count_collapses_nonpreferred_disc_entries(tmp_path):
+    root = tmp_path / 'RetroArch'
+    playlists = root / 'playlists'
+    playlists.mkdir(parents=True)
+    system = 'Sony - PlayStation'
+    items = [
+        {'path':'/roms/ps/Game.cue','label':'Game','db_name':system + '.lpl'},
+        {'path':'/roms/ps/Game.bin','label':'Game','db_name':system + '.lpl'},
+        {'path':'/roms/ps/Other.chd','label':'Other','db_name':system + '.lpl'},
+    ]
+    (playlists / (system + '.lpl')).write_text(json.dumps({'items':items}), encoding='utf-8')
+    scan = scan_retroarch_target(str(root))
+    assert scan['playlists'][0]['item_count'] == 2
+    assert scan['totals']['items'] == 2

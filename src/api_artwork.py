@@ -45,6 +45,51 @@ def apply(handler, context, payload):
     reply(handler, {'job_id': background(jobs, '更新单个游戏图片', write_image)})
 
 
+def _allowed_preview_roots(context):
+    """Directories the preview endpoint may read from.
+
+    Preview URLs only ever point at library artwork, staged previews or the
+    app's own caches, so any other location is a probe rather than a feature.
+    """
+    import app_paths
+    from pathlib import Path
+    roots = [app_paths.cache_dir(), app_paths.user_data_dir()]
+    try:
+        config = context.load_server_config()
+    except Exception:
+        config = {}
+    if isinstance(config, dict):
+        for key in ('retroarch_root', 'thumbnails_dir', 'playlist_path'):
+            value = config.get(key)
+            if isinstance(value, str) and value.strip():
+                candidate = Path(value).expanduser()
+                roots.append(candidate if candidate.is_dir() else candidate.parent)
+    return roots
+
+
+def _resolve_local_preview(target_path, context):
+    """Return the resolved file when it sits inside an allowed root, else None.
+
+    Resolving first means a symlink or `..` segment cannot smuggle the read
+    outside the roots the caller is allowed to see.
+    """
+    from pathlib import Path
+    try:
+        resolved = Path(os.path.expanduser(target_path)).resolve(strict=True)
+    except (OSError, RuntimeError):
+        return None
+    if not resolved.is_file():
+        return None
+    for root in _allowed_preview_roots(context):
+        try:
+            base = Path(root).expanduser().resolve()
+        except (OSError, RuntimeError):
+            continue
+        if base == resolved or base in resolved.parents:
+            return resolved
+    return None
+
+
 def serve_thumbnail_preview(handler, context, payload):
     target_path = payload.get('path', [''])[0]
     allowed_exts = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
@@ -81,16 +126,22 @@ def serve_thumbnail_preview(handler, context, payload):
                 raise FileNotFoundError(target_path)
             content = result.stdout
         else:
-            local_path = os.path.abspath(os.path.expanduser(target_path))
-            if not os.path.isfile(local_path):
-                raise FileNotFoundError(local_path)
+            local_path = _resolve_local_preview(target_path, context)
+            if local_path is None:
+                # Outside every allowed root; answer like a missing file so the
+                # response never reveals whether the path exists.
+                raise FileNotFoundError(target_path)
             with open(local_path, "rb") as f:
                 content = f.read()
 
         content_type = mimetypes.guess_type(target_path)[0] or "image/png"
         handler.send_response(200)
         handler.send_header("Content-type", content_type)
-        handler.send_header("Cache-Control", "no-store")
+        # Each library read owns a new version. Keep that read's images reusable
+        # without caching mutable, unversioned previews or single-image edits.
+        version = payload.get('v', [''])[0]
+        handler.send_header("Cache-Control", "private, max-age=300" if version.startswith('read-') else "no-store")
+        handler.send_header('Vary', 'Cookie')
         handler.send_header("Content-Length", str(len(content)))
         handler.end_headers()
         handler.wfile.write(content)

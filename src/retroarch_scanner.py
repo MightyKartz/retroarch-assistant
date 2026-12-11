@@ -7,6 +7,7 @@ import subprocess
 import time
 from pathlib import Path
 from system_resources import is_system_resource
+from rom_paths import disc_group, preferred_disc_entry
 
 
 PLAYLIST_DIR_NAMES = {"playlists", "playlist"}
@@ -60,6 +61,17 @@ def _unique_paths(paths):
         seen.add(text)
         unique.append(path)
     return unique
+
+
+def _collapsed_playlist_items(items):
+    preferred = preferred_disc_entry(items)
+    collapsed = []
+    for index, item in enumerate(items):
+        key = disc_group(item.get('path'), item.get('label')) if isinstance(item, dict) else None
+        if key and key in preferred and preferred[key] != index:
+            continue
+        collapsed.append(item)
+    return collapsed
 
 
 def default_scan_candidates():
@@ -239,7 +251,7 @@ def _read_playlist_summary(path):
                 break
 
         system = _system_from_db_name(db_name) or base['system']
-        items = [item for item in items if not is_system_resource(item, system)]
+        items = _collapsed_playlist_items([item for item in items if not is_system_resource(item, system)])
         sample_labels = [
             item.get("label") or os.path.basename(item.get("path", ""))
             for item in items[:3]
@@ -387,7 +399,7 @@ def _read_adb_playlist_summary(serial, remote_path, adb_runner=None):
                 break
 
         system = _system_from_db_name(db_name) or base['system']
-        items = [item for item in items if not is_system_resource(item, system)]
+        items = _collapsed_playlist_items([item for item in items if not is_system_resource(item, system)])
         base.update({
             "system": system,
             "db_name": db_name,

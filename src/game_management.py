@@ -142,11 +142,16 @@ def details(payload):
     physical, member = split_archive(item['path'])
     location = reader.locate(reference_path(path, physical))
     probe = reader.probe(location)
-    core_name = item.get('core_name') or 'DETECT'
-    core_path = item.get('core_path') or 'DETECT'
-    if core_path == 'DETECT':
+    item_core_path = item.get('core_path') or 'DETECT'
+    item_core_name = item.get('core_name') or 'DETECT'
+    if item_core_path != 'DETECT' or item_core_name != 'DETECT':
+        core_path, core_name, core_source = item_core_path, item_core_name, 'item'
+    elif (data.get('default_core_path') or 'DETECT') != 'DETECT' or (data.get('default_core_name') or 'DETECT') != 'DETECT':
         core_path = data.get('default_core_path') or 'DETECT'
         core_name = data.get('default_core_name') or 'DETECT'
+        core_source = 'playlist_default'
+    else:
+        core_path, core_name, core_source = 'DETECT', 'DETECT', 'detect'
     import rom_updates
     system = payload.get('system') or (item.get('db_name') or '').removesuffix('.lpl')
     supported = rom_updates.supports(system, physical, member, probe)
@@ -186,7 +191,7 @@ def details(payload):
     common_title = titles[0] if titles and len({title.casefold() for title in titles}) == 1 else ''
     recommended = scan.SYSTEMS.get(system)
     return {'rom_update_supported': supported, 'index': index, 'label': label,
-            'core_path': core_path, 'core_name': core_name, 'system': system,
+            'core_path': core_path, 'core_name': core_name, 'core_source': core_source, 'system': system,
             'recommended_core': recommended[1].split('（', 1)[0] if recommended else '',
             'english_name': english, 'english_title': common_title, 'english_candidates': candidates, 'chinese_name': chinese, 'name_error': name_error,
             'filename': filename, 'format': file_format, 'compound': compound, 'files': files, 'total_size': total_size,
@@ -426,8 +431,7 @@ def apply(plan, progress=lambda *args: None, cancelled=lambda: None):
             raise ValueError('来源已变化，请重新预览：' + entry['source'])
         target = entry['target']
         if mtp.is_mtp(target):
-            with mtp.session(target) as (handle, storage, parts):
-                mtp.resolve(handle, storage, parts[:-1], create=True)
+            mtp.ensure_directory(target.rsplit('/', 1)[0])
         else:
             Path(target).parent.mkdir(parents=True, exist_ok=True)
         stage = target + '.import-' + uuid.uuid4().hex + '.part'

@@ -2,10 +2,18 @@
 let currentUILanguage = 'zh';
 let currentTheme = 'light';
 let themePreference = 'system';
+let stylePreference = 'default';
+const STYLE_THEMES = {bento: 'dark', pvm: 'dark', archive: 'light'};
 const systemAppearance = matchMedia('(prefers-color-scheme: dark)');
 
 const UI_EN = {
     '简体中文': 'Simplified Chinese',
+    '界面风格': 'Style',
+    '默认': 'Default',
+    'Bento 玻璃': 'Bento Glass',
+    'PVM 工业': 'PVM Industrial',
+    '典藏档案': 'Collector Archive',
+    '典藏': 'Archive',
     '补全记录': 'Completion history',
     '列表修改记录': 'Playlist history',
     '操作记录': 'History',
@@ -73,7 +81,11 @@ const UI_EN = {
     '关闭': 'Close',
 
     "设置": "Settings",
-    "设备与游戏库": "Device & library",
+    "连接掌机": "Connect handheld",
+    "掌机连接状态": "Handheld connection",
+    "掌机存储": "Handheld storage",
+    "本地游戏库": "Local library",
+    "打开本地目录": "Open local folder",
     "资料来源": "Data sources",
     "偏好设置": "Preferences",
     "界面语言": "Interface language",
@@ -101,6 +113,7 @@ const UI_EN = {
     '范围': 'Scope',
     '当前主机': 'Current system',
     '全部主机': 'All systems',
+    '返回全部主机': 'Back to all systems',
     '处理全部主机': 'Process all systems',
     '处理游戏库中的全部主机，自动应用已识别的名称和图片源。': 'Process all systems in this library and automatically apply identified names and artwork sources.',
     '游戏库目录': 'Library folder',
@@ -686,18 +699,45 @@ function toggleTheme() {
     showStatus(uiText(currentTheme === 'dark' ? '深色模式已开启' : '浅色模式已开启'), 'info');
 }
 
-function applyTheme(theme) {
-    themePreference = theme === 'dark' || theme === 'light' ? theme : 'system';
-    currentTheme = themePreference === 'system' ? (systemAppearance.matches ? 'dark' : 'light') : themePreference;
+function syncDisplayPreferenceInputs() {
+    document.querySelectorAll('#preference-theme input').forEach(option => { option.checked = option.value === themePreference; });
+    document.querySelectorAll('#preference-style input').forEach(option => { option.checked = option.value === stylePreference; });
+}
+
+function syncNativeWindowTheme() {
+    try { if (typeof window !== 'undefined') window.pywebview?.api?.set_theme?.(currentTheme); }
+    catch (error) {}
+}
+
+if (typeof window !== 'undefined') window.addEventListener('pywebviewready', syncNativeWindowTheme);
+
+function applyStyle(style) {
+    stylePreference = Object.prototype.hasOwnProperty.call(STYLE_THEMES, style) ? style : 'default';
+    document.body.dataset.style = stylePreference;
+    currentTheme = STYLE_THEMES[stylePreference] || (themePreference === 'system' ? (systemAppearance.matches ? 'dark' : 'light') : themePreference);
     document.body.dataset.theme = currentTheme;
     renderThemeButton();
+    syncDisplayPreferenceInputs();
+    syncNativeWindowTheme();
+}
+
+function saveStylePreference(style) {
+    applyStyle(style);
+    localStorage.setItem('plcn-style', stylePreference);
+}
+
+function applyTheme(theme) {
+    themePreference = theme === 'dark' || theme === 'light' ? theme : 'system';
+    applyStyle(stylePreference);
 }
 
 systemAppearance.addEventListener('change', () => {
-    if (themePreference === 'system') applyTheme('system');
+    if (themePreference === 'system' && stylePreference === 'default') applyTheme('system');
 });
 
 function saveThemePreference(theme) {
+    stylePreference = 'default';
+    localStorage.setItem('plcn-style', 'default');
     applyTheme(theme);
     localStorage.setItem('plcn-theme', themePreference);
 }
@@ -705,6 +745,7 @@ function saveThemePreference(theme) {
 function initializeDisplayPreferences() {
     applyUILanguage(localStorage.getItem('plcn-ui-language') || 'zh');
     applyTheme(localStorage.getItem('plcn-theme'));
+    applyStyle(localStorage.getItem('plcn-style'));
 }
 
 function shortPath(path) {

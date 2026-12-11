@@ -34,6 +34,7 @@ def test_read_only_scan_and_browser(monkeypatch):
         names = ['RetroArch'] if path == root else ['playlists', 'thumbnails'] if path == library else ['NES.lpl', 'bad.lpl'] if path == playlists else ['A.png'] if path == mtp.join(thumbnails, 'NES', 'Named_Boxarts') else []
         return [{'name': name, 'folder': not name.endswith(('.lpl', '.png'))} for name in names]
     monkeypatch.setattr(mtp, 'listing', listing)
+    monkeypatch.setattr(mtp, 'child_listings', lambda path, names: {name: listing(mtp.join(path, name)) for name in names})
     monkeypatch.setattr(mtp, 'read', lambda path: content if path == playlist else b'[]')
     monkeypatch.setattr(mtp, 'write', lambda *a, **k: pytest.fail('read-only flow wrote to device'))
     scan = mtp.scan(root)
@@ -42,6 +43,43 @@ def test_read_only_scan_and_browser(monkeypatch):
     result = playlist_browser.read_playlist(playlist, 'NES', thumbnails)
     assert result['items'][0]['image_path'] == mtp.join(thumbnails, 'NES', 'Named_Boxarts', 'A.png')
     assert playlist_artwork.find_existing_boxart(thumbnails, 'NES', 'A')[0]
+
+
+def test_child_listings_resolves_common_parent_once_and_reads_fresh_contents(monkeypatch):
+    @contextmanager
+    def session(value):
+        yield None, 65537, ['RetroArch', 'thumbnails', 'NES']
+    resolved, requested = [], []
+    directories = {3: [{'name': 'Named_Boxarts', 'id': 4, 'folder': True},
+                       {'name': 'Named_Snaps', 'id': 5, 'folder': True}],
+                   4: [{'name': 'A.png', 'folder': False}], 5: []}
+    def resolve(handle, storage, parts):
+        resolved.append(parts)
+        return {'id': 3, 'folder': True}
+    def children(handle, storage, parent):
+        requested.append(parent)
+        return directories[parent]
+    monkeypatch.setattr(mtp, 'session', session)
+    monkeypatch.setattr(mtp, 'resolve', resolve)
+    monkeypatch.setattr(mtp, 'children', children)
+    names = ('Named_Boxarts', 'Named_Snaps', 'Named_Titles')
+    result = mtp.child_listings('mtp://d/00010001/RetroArch/thumbnails/NES', names)
+    assert len(resolved) == 1 and requested == [3, 4, 5]
+    assert result == {'Named_Boxarts': directories[4], 'Named_Snaps': [], 'Named_Titles': []}
+    directories[4] = [{'name': 'Updated.png', 'folder': False}]
+    assert mtp.child_listings('mtp://d/00010001/RetroArch/thumbnails/NES', names)['Named_Boxarts'] == directories[4]
+    directories[3][0]['folder'] = False
+    with pytest.raises(ValueError, match='不是目录'):
+        mtp.child_listings('mtp://d/00010001/RetroArch/thumbnails/NES', names)
+
+
+def test_child_listings_missing_parent_has_empty_inventories(monkeypatch):
+    @contextmanager
+    def session(value):
+        yield None, 65537, ['missing']
+    monkeypatch.setattr(mtp, 'session', session)
+    monkeypatch.setattr(mtp, 'resolve', lambda *args: None)
+    assert mtp.child_listings('mtp://d/00010001/missing', ['Named_Boxarts']) == {'Named_Boxarts': []}
 
 
 @pytest.fixture
@@ -651,3 +689,15 @@ def test_remove_stays_retryable_when_identity_confirmed_after_readback_error(dev
     with pytest.raises(RuntimeError, match='download error'):
         mtp.remove_file(target, b'sha', expected_id=approved)
     assert not deleted and files[target] == b'track'
+
+
+def test_mtp_playlist_summary_collapses_nonpreferred_disc_entries(monkeypatch):
+    playlist = mtp.uri('device', 65537, 'RetroArch/playlists/PS.lpl')
+    system = 'Sony - PlayStation'
+    content = json.dumps({'items': [
+        {'path':'/storage/CARD/Game.cue', 'label':'Game', 'db_name':system + '.lpl'},
+        {'path':'/storage/CARD/Game.bin', 'label':'Game', 'db_name':system + '.lpl'},
+        {'path':'/storage/CARD/Other.chd', 'label':'Other', 'db_name':system + '.lpl'},
+    ]}).encode()
+    monkeypatch.setattr(mtp, 'read', lambda path: content)
+    assert mtp.read_playlist_summary(playlist)['item_count'] == 2

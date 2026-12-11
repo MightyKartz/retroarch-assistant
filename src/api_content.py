@@ -17,16 +17,21 @@ def auto_preview(handler, context, payload):
 
 def auto_apply(handler, context, payload):
     ident, targets = payload.get('preview_job_id'), payload.get('targets')
+    replace_duplicates = payload.get('replace_duplicates') or {}
+    valid_replacements = isinstance(replace_duplicates, dict) and all(
+        isinstance(target, str) and isinstance(paths, list) and all(isinstance(path, str) for path in paths)
+        for target, paths in replace_duplicates.items())
     job = context.job_manager.get_job(ident)
-    if not job or job['status'] != 'completed' or not isinstance(targets, list) or not targets or any(not isinstance(target, str) for target in targets):
+    if not valid_replacements or not job or job['status'] != 'completed' or not isinstance(targets, list) or any(not isinstance(target, str) for target in targets) or (not targets and not any(replace_duplicates.values())):
         raise ValueError('请先完成扫描并选择要更新的列表')
     with context.job_manager.lock:
         result = context.job_manager.contexts.get(ident, {}).get('automatic_plan')
-        if not result or any(target not in result['plans'] for target in targets) or len(set(targets)) != len(targets):
+        if not result or any(target not in result['plans'] for target in targets) or any(target not in result['plans'] for target in replace_duplicates) or len(set(targets)) != len(targets):
             raise ValueError('扫描结果无效，请重新分析')
         context.job_manager.contexts[ident].pop('automatic_plan')
     reply(handler, {'job_id': background(context.job_manager, '导入新增游戏', lambda jid: automatic_scan.apply(result, targets,
-        lambda a, b, text: context.job_manager.update_job(jid, a, b, text), lambda: context.job_manager.cancelled(jid)))})
+        lambda a, b, text: context.job_manager.update_job(jid, a, b, text), lambda: context.job_manager.cancelled(jid),
+        replace_duplicates=replace_duplicates))})
 
 
 def setup(handler, context, query):
@@ -43,20 +48,23 @@ def preview(handler, context, payload):
         plan = scan.preview(config, lambda a, b, text: context.job_manager.update_job(jid, a, b, text),
                             lambda: context.job_manager.cancelled(jid))
         context.job_manager.contexts[jid] = {'content_plan': plan}
-        return {key: plan[key] for key in ('target', 'added', 'retained', 'skipped', 'can_apply', 'core_status', 'note')}
+        return {key: plan[key] for key in ('target', 'added', 'retained', 'skipped', 'format_duplicates', 'can_apply', 'core_status', 'note')}
     reply(handler, {'job_id': background(context.job_manager, '扫描游戏目录（不会写入列表）', work)})
 
 
 def apply(handler, context, payload):
     ident = payload.get('preview_job_id')
+    replace_paths = payload.get('replace_paths') or []
+    if not isinstance(replace_paths, list) or any(not isinstance(path, str) for path in replace_paths):
+        raise ValueError('替换条目无效，请重新扫描')
     job = context.job_manager.get_job(ident)
     if not job or job['status'] != 'completed':
         raise ValueError('请先完成扫描预览')
     with context.job_manager.lock:
         plan = context.job_manager.contexts.get(ident, {}).pop('content_plan', None)
-    if not plan or not plan['can_apply']:
+    if not plan or (not plan['can_apply'] and not replace_paths):
         raise ValueError('预览无效或已经应用，请重新扫描')
-    reply(handler, {'job_id': background(context.job_manager, '更新游戏列表', lambda jid: scan.apply(plan))})
+    reply(handler, {'job_id': background(context.job_manager, '更新游戏列表', lambda jid: scan.apply(plan, replace_paths=replace_paths))})
 
 
 def core_download(handler, context, payload):

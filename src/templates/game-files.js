@@ -701,8 +701,12 @@ function openGameFiles(opener, target = null) {
                 const total = job.total || 0, done = job.progress || 0;
                 track.classList.toggle('indeterminate', !total);
                 fill.style.width = total ? Math.round(done / total * 100) + '%' : '';
+                const units = bytes
+                    ? ((payload.directory || payload.paths?.[0] || payload.path)?.startsWith('mtp://')
+                        ? tr(' · 读写及校验 ', ' · I/O and verification ') : ' · ')
+                    : ' · ';
                 detail.textContent = jobDetail(job) + (total
-                    ? ` ${bytes ? gameSize(done) + ' / ' + gameSize(total) : done + '/' + total}` : '');
+                    ? units + (bytes ? gameSize(done) + ' / ' + gameSize(total) : done + '/' + total) : '');
             });
             return result;
         } finally {
@@ -1092,7 +1096,7 @@ function openGameFiles(opener, target = null) {
                and its response can have changed the landing, so the stale
                preview is discarded and the landing is sampled again. */
             const opAt = writeVersion;
-            status.textContent = tr('正在检查同名项…', 'Checking for name conflicts…');
+            status.textContent = tr('正在检查来源和同名项…', 'Checking sources and name conflicts…');
             try {
                 preview = await desktopRequest('/api/game-files/import-preview', {sources, directory, root, light: true});
             } catch (error) {
@@ -1112,9 +1116,24 @@ function openGameFiles(opener, target = null) {
             const losers = new Set(preview.duplicates.flatMap(group => group.sources.slice(1)));
             const conflicts = preview.items.filter((item, index) => item.conflict && !losers.has(index));
             const submitSources = sources.filter((source, index) => !losers.has(index));
-            if (!conflicts.length) { await submitAdd(submitSources, directory, false, batch); return; }
+            const folders = directory.startsWith('mtp://')
+                ? preview.items.filter((item, index) => item.folder && !losers.has(index)) : [];
+            const reviewedFolders = Object.fromEntries(folders.map(item => [item.source, [item.file_count, item.size]]));
+            if (folders.length) {
+                const count = folders.reduce((sum, item) => sum + item.file_count, 0);
+                const size = gameSize(folders.reduce((sum, item) => sum + item.size, 0));
+                const names = folders.slice(0, 4).map(item => item.name).join('、') + (folders.length > 4 ? '…' : '');
+                const approved = await desktopConfirm(tr(
+                    `复制 ${folders.length} 个文件夹（${names}），包含 ${count} 个文件，原始大小 ${size}？`,
+                    `Copy ${folders.length} folder(s) (${names}) with ${count} files totaling ${size}?`
+                ), tr('复制文件夹', 'Copy folders'));
+                if (!approved || gameFilesView !== view) return;
+                if (!batchValid(batch)) { showDropExpired(); return; }
+                if (workbenchBusy() || opAt !== writeVersion) continue;
+            }
+            if (!conflicts.length) { await submitAdd(submitSources, directory, false, batch, reviewedFolders); return; }
             status.textContent = '';
-            const outcome = await openOverwriteDialog(conflicts, submitSources, directory, batch, opAt, losers.size);
+            const outcome = await openOverwriteDialog(conflicts, submitSources, directory, batch, opAt, losers.size, reviewedFolders);
             if (outcome === 'busy') continue;
             return;
         }
@@ -1123,7 +1142,7 @@ function openGameFiles(opener, target = null) {
     /* Finder-style overwrite prompt: one question for every same-named item —
        cancel keeps the batch unsubmitted, skip keeps the existing content,
        replace overwrites it with the new content outright. */
-    function openOverwriteDialog(conflicts, sources, directory, batch = null, opAt = writeVersion, trimmed = 0) {
+    function openOverwriteDialog(conflicts, sources, directory, batch, opAt, trimmed, reviewedFolders) {
         const dialog = wbElement('dialog', 'desktop-confirm app-dialog game-file-overwrite-dialog');
         const heading = wbElement('h2', '', tr('处理同名项', 'Resolve name conflicts'));
         heading.id = 'game-file-overwrite-title';
@@ -1153,7 +1172,7 @@ function openGameFiles(opener, target = null) {
                 dialog.close();
                 return;
             }
-            finish(submitAdd(sources, directory, result === 'replace', batch));
+            finish(submitAdd(sources, directory, result === 'replace', batch, reviewedFolders));
             dialog.close();
         };
         const cancel = gmButton('取消', 'Cancel', decide('skip'));
@@ -1173,7 +1192,7 @@ function openGameFiles(opener, target = null) {
         return settled;
     }
 
-    async function submitAdd(sources, directory, overwrite = false, batch = null) {
+    async function submitAdd(sources, directory, overwrite, batch, reviewedFolders) {
         if (!directory || changing || !sources.length) return;
         if (!batchValid(batch)) {
             showDropExpired();
@@ -1185,6 +1204,7 @@ function openGameFiles(opener, target = null) {
         clearResultState();
         status.textContent = tr('正在复制…', 'Copying…');
         const payload = {action:'add', sources, directory, root};
+        if (Object.keys(reviewedFolders).length) payload.reviewed_folders = reviewedFolders;
         if (overwrite) payload.overwrite = true;
         try {
             const result = await runOpsJob(tr('正在复制…', 'Copying…'), payload);

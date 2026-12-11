@@ -38,8 +38,20 @@ def resolve(proposals, translators):
             db = translators[system].db
             systems = db.expand_system_mapping(system)
             placeholders = ','.join('?' for _ in systems)
-            catalogs[system] = db.get_connection().execute(
+            records = db.get_connection().execute(
                 f'SELECT english_name, chinese_name FROM translations WHERE system_base(system) IN ({placeholders})', systems).fetchall()
+            # Release metadata and aliases belong to the catalog, not the query.
+            catalogs[system] = []
+            for record in records:
+                english, chinese = record['english_name'], record['chinese_name']
+                if not chinese:
+                    continue
+                title = base_title(english)
+                aliases = [title] + [tag for tag in re.findall(r'\(([^()]*)\)', english)
+                                     if len(tag.split()) >= 3 and not re.search(r'edition|version|demo|prototype|hack', tag, re.I)]
+                catalogs[system].append((english, chinese, release_tags(english), family_key(title),
+                                        family_key(chinese), numbers(title),
+                                        [(family_key(alias), numbers(alias)) for alias in aliases]))
         query = search_title(rom_title(row['path']))
         key = family_key(query)
         if not key or len(key) < 4:
@@ -49,23 +61,20 @@ def resolve(proposals, translators):
             continue
         parent = PurePosixPath(str(row['path']).replace('\\', '/')).parent.name
         parent_title = re.split(r'\s+[-–]\s+', parent)[0]
+        parent_key = family_key(parent_title)
+        query_numbers = numbers(base_title(query))
         ranked = {}
         constraints = release_tags(query) - {'a', 'b', 'chs', 'cht'}
-        for record in catalogs[system]:
-            english, chinese = record['english_name'], record['chinese_name']
-            if not chinese or not constraints <= release_tags(english):
+        for english, chinese, tags, group, chinese_key, title_numbers, aliases in catalogs[system]:
+            if not constraints <= tags:
                 continue
-            title = base_title(english)
-            aliases = [title] + [tag for tag in re.findall(r'\(([^()]*)\)', english)
-                                 if len(tag.split()) >= 3 and not re.search(r'edition|version|demo|prototype|hack', tag, re.I)]
-            score = max((ratio(key, family_key(alias)) for alias in aliases
-                         if numbers(base_title(query)) == numbers(alias)), default=0)
+            score = max((ratio(key, alias) for alias, alias_numbers in aliases
+                         if query_numbers == alias_numbers), default=0)
             # Short ROM aliases need independent, precise Chinese folder evidence.
-            corroborated = (family_key(parent_title) == family_key(chinese) and len(key) <= 12
-                            and key[:4] == family_key(title)[:4] and numbers(base_title(query)) == numbers(title))
+            corroborated = (parent_key == chinese_key and len(key) <= 12
+                            and key[:4] == group[:4] and query_numbers == title_numbers)
             if corroborated:
                 score = max(score, 99)
-            group = family_key(title)
             if group not in ranked or score > ranked[group][0]:
                 ranked[group] = (score, english, chinese)
         best = sorted(ranked.values(), reverse=True)

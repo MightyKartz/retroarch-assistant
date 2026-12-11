@@ -201,3 +201,38 @@ def test_infer_prefers_saved_profile_for_custom_folders(tmp_path, monkeypatch):
     result = auto.infer(root, directory)
     assert result['system'] == 'Nintendo - Game Boy Advance' and result['playlist_name'] == 'GBA 收藏.lpl'
     assert result['android_directory'] == '/storage/CARD/Roms/Handheld'
+
+
+def test_auto_scan_reports_format_duplicates_and_replacement_only_apply(tmp_path, monkeypatch):
+    monkeypatch.setenv('RETROARCH_ASSISTANT_HOME', str(tmp_path / 'home'))
+    root = tmp_path / 'RetroArch'; (root / 'playlists').mkdir(parents=True)
+    games = tmp_path / 'Roms' / 'PS'; games.mkdir(parents=True)
+    cue = games / 'Game.cue'; cue.touch()
+    chd = games / 'Game.chd'; chd.touch()
+    system = 'Sony - PlayStation'
+    target = root / 'playlists' / (system + '.lpl')
+    original = {'path':str(cue), 'label':'保留中文名', 'core_path':'/cores/pcsx.so', 'core_name':'PCSX',
+                'db_name':system + '.lpl'}
+    target.write_text(json.dumps({'items':[original]}), encoding='utf-8')
+    result = auto.preview(str(root), [str(tmp_path)])
+    row = auto.public_result(result)['rows'][0]
+    assert row['added'] == 0
+    assert len(row['format_duplicates']) == 1
+    duplicate = row['format_duplicates'][0]
+    assert duplicate['path'] == str(chd) and duplicate['replaceable'] is True
+    outcome = auto.apply(result, [], replace_duplicates={row['target']:[str(chd)]})
+    assert outcome['added'] == 0 and outcome['replaced'] == 1
+    updated = json.loads(target.read_text(encoding='utf-8'))['items'][0]
+    assert updated['path'] == str(chd)
+    assert updated['label'] == '保留中文名'
+    assert updated['core_path'] == '/cores/pcsx.so'
+
+
+def test_overview_pending_names_use_full_chinese_unicode_range(monkeypatch):
+    monkeypatch.setattr(workbench_library, 'scan_retroarch_target', lambda root: {
+        'playlists': [{'path': 'games.lpl', 'system': 'GBA', 'valid': True}], 'directories': {}})
+    rows = [{'index':0, 'label':'𠀀', 'rom_path':'/storage/CARD/a.gba', 'image_url':'', 'artwork_status':{'Named_Boxarts':'exists'}},
+            {'index':1, 'label':'カービィ', 'rom_path':'/storage/CARD/b.gba', 'image_url':'', 'artwork_status':{'Named_Boxarts':'exists'}}]
+    monkeypatch.setattr(workbench_library, 'read_playlist', lambda *args: {'items': rows})
+    pending = workbench_library.overview('root')['playlists'][0]['pending_entries']
+    assert [row['index'] for row in pending] == [1]

@@ -5,6 +5,34 @@ sys.path.insert(0, str(Path(__file__).parent / 'src'))
 import library_sources as sources
 
 
+def test_emulator_and_qemu_transports_are_filtered_before_library_probes(tmp_path, monkeypatch):
+    monkeypatch.setattr(sources, 'history_path', lambda: tmp_path / 'recent.json')
+    probes = []
+    def adb(args, timeout=10):
+        if args == ['devices', '-l']:
+            return ('List of devices attached\nemulator-5584 device model:Android_SDK_built_for_arm64\n'
+                    'tcp-guest device model:Guest\nhandheld device model:Retroid_Pocket\nlocked unauthorized\n')
+        serial = args[1]
+        probes.append((serial, args[2:]))
+        if args[2:] == ['shell', 'getprop', 'ro.kernel.qemu']:
+            return '1\n' if serial == 'tcp-guest' else '0\n'
+        assert serial == 'handheld'
+        return '/sdcard/RetroArch\n'
+    result = sources.discover(adb_runner=adb, local_candidates=[])
+    assert [d['serial'] for d in result['sources']] == ['handheld', 'locked']
+    assert all(serial not in {'emulator-5584', 'locked'} for serial, _ in probes)
+    assert all(command == ['shell', 'getprop', 'ro.kernel.qemu'] for serial, command in probes if serial == 'tcp-guest')
+
+
+def test_sdk_model_name_alone_does_not_hide_physical_adb_device(tmp_path, monkeypatch):
+    monkeypatch.setattr(sources, 'history_path', lambda: tmp_path / 'recent.json')
+    def adb(args, timeout=10):
+        if args == ['devices', '-l']:
+            return 'List of devices attached\nphysical device model:Android_SDK_built_for_arm64\n'
+        return '0\n' if args[2:] == ['shell', 'getprop', 'ro.kernel.qemu'] else '/sdcard/RetroArch\n'
+    assert sources.discover(adb_runner=adb, local_candidates=[])['sources'][0]['status'] == 'ready'
+
+
 def test_discovery_exposes_authorized_unauthorized_and_offline_devices(tmp_path, monkeypatch):
     monkeypatch.setattr(sources, 'history_path', lambda: tmp_path / 'recent.json')
     def adb(args, timeout=10):

@@ -64,9 +64,15 @@ def classify_change(change, options, thumbnails_dir='', system='', readers=None)
     return {'rename': rename, 'artwork': images, 'manual': bool(reasons), 'reasons': reasons}
 
 
-def prepare_review(directory, thumbnails, source, overrides, options, progress, cancel_check):
+def prepare_review(directory, thumbnails, source, overrides, options, progress, cancel_check, selection=None):
     scan = scan_retroarch_target(directory)
     playlists = scan['playlists']
+    if selection is not None:
+        if (not isinstance(selection, dict) or not selection
+                or any(not isinstance(key, str) or not isinstance(value, list) or not value for key, value in selection.items())
+                or not set(selection) <= {row['path'] for row in playlists}):
+            raise ValueError('待补全范围已变化，请重新读取游戏库')
+        playlists = [row for row in playlists if row['path'] in selection]
     if not playlists:
         raise ValueError('没有找到可分析的游戏列表')
     plans, rows = [], []
@@ -75,12 +81,15 @@ def prepare_review(directory, thumbnails, source, overrides, options, progress, 
         system, path = entry['system'], entry['path']
         progress(index, len(playlists), '正在分析 ' + system)
         row = {'system': system, 'path': path, 'names': 0, 'artwork': 0, 'review': 0,
-               'review_reasons': {'identity': 0, 'name': 0, 'artwork': 0}, 'error': None}
+               'analyzed': 0, 'review_reasons': {'identity': 0, 'name': 0, 'artwork': 0}, 'error': None}
         try:
             with TemporaryDirectory(prefix='plcn-batch-review-') as staging:
                 local = mtp.materialize(path, staging) if mtp.is_mtp(path) else materialize_adb_file(path, cache_dir=staging) if is_adb_uri(path) else path
                 digest = file_digest(local)
-                changes = playlist_service.analyze_playlist(local, system, source, thumbnails, manual_overrides_path=overrides, verify_artwork=options['download_thumbnails'], source_playlist_path=path)
+                arguments = {'manual_overrides_path':overrides, 'verify_artwork':options['download_thumbnails'], 'source_playlist_path':path}
+                if selection is not None: arguments['selected_entries'] = selection[path]
+                changes = playlist_service.analyze_playlist(local, system, source, thumbnails, **arguments)
+                row['analyzed'] = len(changes)
                 readers, selected = {}, []
                 for change in changes:
                     verdict = classify_change(change, options, thumbnails, system, readers)

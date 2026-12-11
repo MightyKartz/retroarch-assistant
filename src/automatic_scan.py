@@ -170,6 +170,11 @@ def preview(root, sources, progress=lambda *args: None, cancel_check=None):
             merged['added'].extend(added)
             merged['document']['items'].extend(added)
             merged['skipped'] += plan['skipped']
+            seen_duplicates = {dup['path'] for dup in merged.get('format_duplicates', [])}
+            for dup in plan.get('format_duplicates', []):
+                if dup['path'] not in seen_duplicates:
+                    merged.setdefault('format_duplicates', []).append(dup)
+                    seen_duplicates.add(dup['path'])
         plans[target]['can_apply'] = bool(plans[target]['added'])
     for source in sources:
         name = (mtp.parse(source)[2][-1] if mtp.is_mtp(source) and mtp.parse(source)[2] else Path(source).name).casefold()
@@ -217,20 +222,34 @@ def infer(root, directory):
 def public_result(result):
     return {'rows': [{'system': plan['config']['system'], 'added': len(plan['added']),
                       'retained': plan['retained'], 'skipped': plan['skipped'], 'target': target,
+                      'format_duplicates': plan.get('format_duplicates', []),
                       'suggested': bool(plan['config'].get('suggested')),
                       'core': scan.CORE_NAMES.get(plan['config']['core_id'], plan['config']['core_id'])}
                      for target, plan in result['plans'].items()], 'unclassified': result['unclassified']}
 
 
-def apply(result, targets, progress=lambda *args: None, cancel_check=None):
+def apply(result, targets, progress=lambda *args: None, cancel_check=None, replace_duplicates=None):
+    targets = list(dict.fromkeys(list(targets) + [target for target in (replace_duplicates or {}) if target not in targets]))
+    replace_duplicates = replace_duplicates or {}
     completed = []
+    applied = []
     for index, target in enumerate(targets):
         checkpoint(cancel_check)
         plan = result['plans'][target]
-        if plan['can_apply']:
+        replacements = list(replace_duplicates.get(target) or [])
+        if plan['can_apply'] or replacements:
             progress(index, len(targets), '导入：' + plan['config']['playlist_name'])
-            completed.append(scan.apply(plan))
-    outcome = {'playlists': completed, 'added': sum(p['added'] for p in completed)}
+            outcome = scan.apply(plan, replace_paths=replacements)
+            completed.append(outcome)
+            applied.append(target)
+    scope = {}
+    for target in applied:
+        plan = result['plans'][target]
+        added = {row['path'] for row in plan['added']}
+        entries = [{'index':index, 'path':row['path']} for index, row in enumerate(plan['document']['items']) if row['path'] in added]
+        if entries: scope[target] = entries
+    outcome = {'playlists': completed, 'added': sum(p['added'] for p in completed),
+               'replaced': sum(p.get('replaced', 0) for p in completed), 'completion_scope':scope}
     cores = stage_cores(result, targets, progress, cancel_check)
     if cores:
         outcome['cores'] = cores

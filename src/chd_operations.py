@@ -30,7 +30,7 @@ def analyze(payload,cancelled=lambda: None,progress=lambda message: None):
     playlist,system=payload.get('playlist_path'),payload.get('system')
     workspace=payload.get('workspace') or str(app_paths.user_data_dir())
     if not isinstance(playlist,str) or not isinstance(system,str) or system not in OPTICAL_SYSTEMS or not isinstance(workspace,str):
-        raise ValueError('请选择 Saturn／PlayStation 列表与电脑工作目录')
+        raise ValueError('请选择受支持的光盘列表与电脑工作目录')
     if workspace.startswith(('mtp://','adb://')): raise ValueError('工作目录必须位于电脑')
     workspace=Path(workspace).expanduser().resolve()
     if not workspace.is_dir(): raise ValueError('电脑工作目录不存在')
@@ -134,6 +134,7 @@ def convert(plan,selected,cancelled=lambda: None,progress=lambda message: None):
     record={'id':ident,'created_at':datetime.now(timezone.utc).isoformat(),'playlist':plan['playlist'],
             'status':'running','system':plan['system'],'transfer_sources':plan.get('transfer_sources',[]),'tool':tool,'output_directory':str(output),'mode':'from_mtp' if plan.get('transfer_sources') else 'local_copy','error':None,
             'results':[],'sources':[file for file in plan['sources'] if any(file['path'] in row['files'] for row in rows)]}
+    record['source_playlists'] = sorted({reference['playlist'] for row in rows for reference in row['references']})
     atomic_write_json(manifest,record)
     try:
         output.mkdir()

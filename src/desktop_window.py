@@ -72,6 +72,29 @@ def _capture_drop_urls(queue, window=None):
 
 
 
+def _install_webcontent_recovery(delegate_cls=None, max_reloads=3, window_seconds=60.0, clock=time.monotonic):
+    if delegate_cls is None:
+        from webview.platforms.cocoa import BrowserView
+        delegate_cls = BrowserView.BrowserDelegate
+    if getattr(delegate_cls, '_plcn_webcontent_recovery', False):
+        return True
+    reloads = {}
+
+    def webViewWebContentProcessDidTerminate_(self, webview):
+        now = clock()
+        recent = [stamp for stamp in reloads.get(webview, []) if now - stamp < window_seconds]
+        print('WKWebView 内容进程意外退出，正在重新加载界面…', flush=True)
+        if len(recent) < max_reloads:
+            recent.append(now)
+            reloads[webview] = recent
+            webview.reload()
+        else:
+            reloads[webview] = recent
+            print('WKWebView 内容进程短时间内多次退出，已停止自动重载。', flush=True)
+
+    delegate_cls.webViewWebContentProcessDidTerminate_ = webViewWebContentProcessDidTerminate_
+    delegate_cls._plcn_webcontent_recovery = True
+    return True
 
 
 def run_window():
@@ -85,7 +108,33 @@ def run_window():
         if httpd is None:
             return
 
-        window = webview.create_window(NAME, url, width=1280, height=820, min_size=(720, 540))
+        class WindowApi:
+            def set_theme(self, theme):
+                if sys.platform != 'darwin':
+                    return
+                try:
+                    import AppKit
+                    from PyObjCTools import AppHelper
+                    name = (AppKit.NSAppearanceNameDarkAqua if theme == 'dark'
+                            else AppKit.NSAppearanceNameAqua)
+                    def apply():
+                        try:
+                            appearance = AppKit.NSAppearance.appearanceNamed_(name)
+                            native = getattr(window, 'native', None)
+                            if native is not None:
+                                native.setAppearance_(appearance)
+                            else:
+                                for win in AppKit.NSApplication.sharedApplication().windows():
+                                    win.setAppearance_(appearance)
+                        except Exception:
+                            pass
+                    AppHelper.callAfter(apply)
+                except Exception:
+                    pass
+
+        window = webview.create_window(
+            NAME, url, width=1280, height=820, min_size=(720, 540), js_api=WindowApi(),
+        )
         service = Thread(target=httpd.serve_forever, name='retroarch-assistant-http')
         closing = Event()
 
@@ -186,11 +235,18 @@ def run_window():
         window.events.closing += allow_close
         httpd.activate_window = activate_window
         httpd.pick_file = pick_file
+        if sys.platform == 'darwin':
+            try:
+                _install_webcontent_recovery()
+            except Exception as error:
+                print('网页内容恢复绑定失败：' + str(error), flush=True)
         service.start()
         try:
             webview.start(
                 started, gui='edgechromium' if sys.platform == 'win32' else None,
                 private_mode=False, storage_path=str(app_paths.cache_dir() / 'webview'),
+                # Opt-in only: the Web Inspector is a local debugging surface.
+                debug=bool(os.environ.get('RETROARCH_ASSISTANT_DEBUG')),
             )
         finally:
             if not closing.is_set():

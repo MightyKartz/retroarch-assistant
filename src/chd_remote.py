@@ -53,7 +53,7 @@ def convert(plan,selected,cancelled,progress):
         by_path={str(Path(mirror['path']).resolve()):row for mirror,row in zip(mirrors,rows)}
         for row in prepared['rows']:
             original=by_path[str(Path(row['path']).resolve())]
-            row.update(id=original['id'],origin_path=original['path'],output_name=original['output_name'])
+            row.update(id=original['id'],origin_path=original['path'],output_name=original['output_name'],references=original['references'])
         if (prepared['tool'].get('sha256'),prepared['tool'].get('version'))!=(plan['tool'].get('sha256'),plan['tool'].get('version')):
             raise ValueError('工具在拉取期间变化，请重新分析')
         prepared.update(id=plan['id'],playlist=plan['playlist'],output_directory=plan['output_directory'],transfer_sources=record['transfer_sources'])

@@ -73,6 +73,7 @@ def preview(handler, context, payload):
             rom_name_cn_path,
             thumbnails_dir,
             manual_overrides_path=manual_overrides_path, verify_artwork=options['download_thumbnails'], source_playlist_path=playlist_path,
+            selected_entries=data.get('entries'),
         )
         # The direct-completion entries reuse the same per-game verdict as the
         # whole-library review: executable rename, executable artwork download
@@ -81,12 +82,19 @@ def preview(handler, context, payload):
         readers = {}
         for change in changes:
             change['completion'] = classify_change(change, options, thumbnails_dir, system_name, readers)
+        receipt = context.job_manager.create_job()
+        context.job_manager.describe(receipt, '补全分析完成（未写入）', {'kind':'completion', 'playlist':playlist_path})
+        context.job_manager.complete_job(receipt, {'analysis_summary': {
+            'games':len(changes), 'names':sum(bool(row['completion']['rename']) for row in changes),
+            'artwork':sum(bool(row['completion']['artwork']) for row in changes),
+            'manual':sum(bool(row['completion']['manual']) for row in changes)}})
 
         handler.send_response(200)
         handler.send_header("Content-type", "application/json")
         handler.end_headers()
         handler.wfile.write(json.dumps({
             "changes": changes,
+            "receipt_id": receipt,
             "source": {
                 "playlist_path": playlist_path,
                 "local_playlist_path": effective_playlist_path if is_adb_uri(playlist_path) or mtp.is_mtp(playlist_path) else None,
@@ -132,14 +140,20 @@ def batch_preview(handler, context, payload):
         source = os.path.join(sys._MEIPASS, source)
     overrides = context.configured_overrides_path(config)
     def work(jid):
+        arguments = {}
+        if payload.get('selection') is not None: arguments['selection'] = payload['selection']
         review = prepare_review(directory, thumbnails, source, overrides, options,
                                 lambda a, b, text: context.job_manager.update_job(jid, a, b, text),
-                                lambda: context.job_manager.cancelled(jid))
+                                lambda: context.job_manager.cancelled(jid), **arguments)
         context.job_manager.contexts[jid] = {'batch_review': review}
-        return {'rows': review['rows'], 'options': options,
+        return {'rows': review['rows'], 'options': options, 'analysis_summary': {
+                    'games':sum(row['analyzed'] for row in review['rows']),
+                    'names':sum(row['names'] for row in review['rows']), 'artwork':sum(row['artwork'] for row in review['rows']),
+                    'manual':sum(row['review'] for row in review['rows'])},
                 'can_apply': any(plan['changes'] for plan in review['plans'])
                              and (not options['download_thumbnails'] or bool(thumbnails))}
-    reply(handler, {'job_id': background(context.job_manager, '分析全部主机（不会写入）', work)})
+    reply(handler, {'job_id': background(context.job_manager, '分析待补全游戏（不会写入）', work,
+                                        details={'kind':'completion'})})
 
 
 def batch_apply(handler, context, payload):

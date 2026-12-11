@@ -35,7 +35,7 @@ def prepare(payload,cancelled=lambda: None,progress=lambda message: None):
     results={result['id']:result for result in record['results'] if result['status']=='content_verified'}
     if not set(selected)<=set(results): raise ValueError('请选择已有内容验证记录的 CHD')
     system=record.get('system') or payload.get('system')
-    if not isinstance(system,str) or system not in OPTICAL_SYSTEMS: raise ValueError('请选择 Saturn／PlayStation 列表')
+    if not isinstance(system,str) or system not in OPTICAL_SYSTEMS: raise ValueError('请选择 Saturn／PlayStation／PC Engine CD 列表')
     runtime=payload.get('runtime',{})
     if not isinstance(runtime,dict) or not isinstance(runtime.get('version',''),str) or not isinstance(runtime.get('confirmed',False),bool) or not isinstance(payload.get('scope_confirmed',False),bool):
         raise ValueError('运行验证与引用范围信息无效')

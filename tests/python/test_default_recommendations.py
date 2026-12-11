@@ -11,7 +11,7 @@ from playlist_analysis import analyze_playlist
     'Nintendo - Game Boy Color', 'Nintendo - Game Boy Advance', 'Sony - PlayStation',
     'Sega - Mega Drive - Genesis', 'FBNeo - Arcade Games',
 ])
-def test_candidates_use_default_on_every_system_and_keep_existing_label(tmp_path, monkeypatch, system):
+def test_candidates_remain_manual_on_every_system_and_keep_existing_label(tmp_path, monkeypatch, system):
     source = tmp_path / 'names'; source.mkdir()
     with (source / (system + '.csv')).open('w', newline='', encoding='utf-8') as f:
         writer = csv.writer(f);writer.writerow(['Name EN', 'Name CN'])
@@ -21,8 +21,8 @@ def test_candidates_use_default_on_every_system_and_keep_existing_label(tmp_path
     path.write_text(json.dumps({'items': [{'path': '/roms/边境使命.bin', 'label': '边境使命'}]}), encoding='utf-8')
     before = path.read_bytes()
     row = analyze_playlist(str(path), system, str(source), verify_artwork=True)[0]
-    assert row['identity']['state'] == 'recommended'
-    assert not row['identity']['requires_review']
+    assert row['identity']['state'] == 'candidate'
+    assert row['identity']['requires_review']
     assert not row['identity']['release_verified']
     assert row['new_label'] == '边境使命'
     assert row['thumbnail_source'] == 'Frontier (Japan)'
@@ -52,5 +52,5 @@ def test_specialized_system_candidates_follow_the_same_default_policy(tmp_path, 
     resolve([row], {system: SimpleNamespace(db=db)})
     assert row['thumbnail_source'] == 'Frontier (Japan)'
     assert row['new_label'] == '边境使命'
-    assert identity_state(row)['state'] == 'recommended'
-    assert not identity_state(row)['requires_review']
+    assert identity_state(row)['state'] == 'candidate'
+    assert identity_state(row)['requires_review']

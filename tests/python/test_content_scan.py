@@ -301,3 +301,51 @@ def test_arm64_n64_download_uses_official_gles3_artifact_and_preserves_playlist_
     assert urls[0].endswith('/mupen64plus_next_gles3_libretro_android.so.zip')
     assert result['filename']=='mupen64plus_next_libretro_android.so'
     assert next(tmp_path.rglob(result['filename'])).read_bytes()==binary
+
+
+def playstation_config(config):
+    return {**config, 'system':'Sony - PlayStation', 'playlist_name':'Sony - PlayStation.lpl', 'extensions':'cue chd pbp'}
+
+
+def test_existing_format_is_reported_as_duplicate_and_replacement_preserves_metadata(library):
+    root, games_dir, base = library
+    config = playstation_config(base)
+    cue = games_dir / 'Game.cue'; cue.touch()
+    chd = games_dir / 'Game.chd'; chd.touch()
+    target = root / 'playlists' / config['playlist_name']
+    existing = {'path':str(cue), 'label':'中文游戏名', 'core_path':'/cores/custom.so', 'core_name':'Custom', 'custom':'keep'}
+    target.write_text(json.dumps({'items':[existing]}), encoding='utf-8')
+    plan = scan.preview(config)
+    assert plan['added'] == []
+    assert len(plan['format_duplicates']) == 1
+    duplicate = plan['format_duplicates'][0]
+    assert duplicate['path'] == str(chd)
+    assert duplicate['existing_index'] == 0
+    assert duplicate['existing_format'] == 'CUE'
+    assert duplicate['new_format'] == 'CHD'
+    assert duplicate['replaceable'] is True
+    result = scan.apply(plan, replace_paths=[str(chd)])
+    assert result['added'] == 0 and result['replaced'] == 1
+    updated = json.loads(target.read_text(encoding='utf-8'))['items'][0]
+    assert updated['path'] == str(chd)
+    assert updated['label'] == '中文游戏名'
+    assert updated['core_path'] == '/cores/custom.so'
+    assert updated['custom'] == 'keep'
+
+
+def test_same_scan_multiple_formats_adds_one_and_skips_the_other(library):
+    root, games_dir, base = library
+    config = playstation_config(base)
+    (games_dir / 'Game.cue').touch()
+    (games_dir / 'Game.chd').touch()
+    (games_dir / 'Other.cue').touch()
+    plan = scan.preview(config)
+    assert len(plan['added']) == 2
+    assert len(plan['format_duplicates']) == 1
+    duplicate = plan['format_duplicates'][0]
+    assert duplicate['existing_index'] is None
+    assert duplicate['replaceable'] is False
+    assert {Path(row['path']).suffix for row in plan['added']} == {'.cue', '.chd'}
+    assert duplicate['new_format'] in {'CUE', 'CHD'}
+    with pytest.raises(ValueError, match='替换条目无效'):
+        scan.apply(plan, replace_paths=[duplicate['path']])

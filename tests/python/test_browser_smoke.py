@@ -109,7 +109,12 @@ def test_home_to_library_to_preview(tmp_path, monkeypatch, chrome_binary, viewpo
     (browse / 'Alpha.txt').write_bytes(b'alpha')
     home = str(Path.home())
 
+    home_local_selected = False
     def fake_pick(kind='directory', initial=''):
+        nonlocal home_local_selected
+        if kind == 'directory' and not initial and not home_local_selected:
+            home_local_selected = True
+            return str(tmp_path / '游戏库')
         if kind in ('files', 'items'):
             return [str(incoming / 'Imported demo.sfc')]
         if kind == 'rom':

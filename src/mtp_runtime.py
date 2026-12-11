@@ -14,6 +14,7 @@ from urllib.parse import quote, unquote, urlsplit
 import uuid
 
 import app_paths
+from rom_paths import disc_group, preferred_disc_entry
 
 
 class Entry(C.Structure):
@@ -100,6 +101,52 @@ def library():
 
 
 
+class MTPDeviceError(RuntimeError):
+    """MTP failure carrying a stable code so callers can pick recovery guidance."""
+    code = 'mtp_error'
+
+
+class MTPDetectFailed(MTPDeviceError):
+    """Enumerating USB devices failed; nothing was opened."""
+    code = 'mtp_detect_failed'
+
+
+class MTPOpenFailed(MTPDeviceError):
+    """The USB node itself could not be opened.
+
+    No device handle exists at this point, so the handheld's USB gadget is
+    wedged or gone. Unlocking the screen cannot recover this; only replugging
+    the cable or restarting the handheld does.
+    """
+    code = 'mtp_open_failed'
+
+
+class MTPStorageUnavailable(MTPDeviceError):
+    """A handle is open but its storage cannot be read.
+
+    The device is still reachable over USB, so the usual causes apply: the
+    screen is locked, file transfer was not selected, or storage is unmounted.
+    """
+    code = 'mtp_storage_unavailable'
+
+
+def _error_detail(handle):
+    """Read and clear the libmtp error stack; diagnostics must never mask the failure."""
+    try:
+        lib = library()
+        pointer = lib.LIBMTP_Get_Errorstack(handle)
+        if not pointer:
+            return ''
+        try:
+            text = C.string_at(pointer).decode('utf-8', errors='replace').strip()
+        finally:
+            _libc.free(pointer)
+            lib.LIBMTP_Clear_Errorstack(handle)
+        return text
+    except Exception:
+        return ''
+
+
 def close():
     with _lock:
         for handle in _sessions.values():
@@ -135,25 +182,32 @@ def join(root, *parts):
 def devices():
     with _lock:
         if _sessions:
+            healthy = True
             for handle in list(_sessions.values()):
                 if library().probe_storage(handle, 0):
-                    close()
-                    raise RuntimeError('掌机存储暂不可用，请解锁掌机后重试')
-            else:
+                    healthy = False
+                    break
+            if healthy:
                 return list(_device_list)
+            # Drop the stale handle so the next call re-detects and reports the
+            # current USB state instead of this cached one.
+            close()
+            raise MTPStorageUnavailable('掌机存储暂不可用，请解锁掌机后重试')
         lib = library()
         raw, count = C.POINTER(Raw)(), C.c_int()
         result = lib.LIBMTP_Detect_Raw_Devices(C.byref(raw), C.byref(count))
         if result == 5:  # LIBMTP_ERROR_NO_DEVICE_ATTACHED
             return []
         if result:
-            raise RuntimeError('MTP 设备枚举失败')
+            raise MTPDetectFailed('MTP 设备枚举失败')
         found = []
         try:
             for index in range(count.value):
                 handle = lib.LIBMTP_Open_Raw_Device_Uncached(C.byref(raw[index]))
                 if not handle:
-                    raise RuntimeError('无法打开 MTP 设备，请解锁掌机并关闭其它文件传输程序')
+                    # No handle means the USB node itself is unusable. Telling the
+                    # user to unlock the handheld here sends them down a dead end.
+                    raise MTPOpenFailed('无法打开 MTP 设备，掌机的 USB 连接可能已卡死')
                 serial_ptr = lib.LIBMTP_Get_Serialnumber(handle)
                 serial = C.string_at(serial_ptr).decode() if serial_ptr else f'{raw[index].bus}-{raw[index].number}'
                 if serial_ptr:
@@ -164,8 +218,10 @@ def devices():
                 else:
                     _sessions[serial] = handle
                 if lib.probe_storage(handle, 0):
+                    detail = _error_detail(handle)
                     close()
-                    raise RuntimeError('无法读取掌机存储，请解锁并允许文件传输')
+                    raise MTPStorageUnavailable('无法读取掌机存储，请解锁并允许文件传输'
+                                                + (f'（{detail}）' if detail else ''))
                 device_name = ''
                 for getter in (lib.LIBMTP_Get_Friendlyname, lib.LIBMTP_Get_Modelname):
                     name_ptr = getter(handle)
@@ -211,12 +267,47 @@ def listing(value):
         return children(handle, storage, parent['id'])
 
 
+def child_listings(value, names):
+    """Read sibling directories without resolving their shared parents again."""
+    with session(value) as (handle, storage, parts):
+        parent = resolve(handle, storage, parts)
+        if parent is None:
+            return {name: [] for name in names}
+        if not parent['folder']:
+            raise ValueError('图片目录不是目录')
+        folders = {entry['name']: entry for entry in children(handle, storage, parent['id'])}
+        result = {}
+        for name in names:
+            entry = folders.get(name)
+            if entry is not None and not entry['folder']:
+                raise ValueError('图片目录不是目录：' + name)
+            result[name] = children(handle, storage, entry['id']) if entry else []
+        return result
+
+
+def directory_listing(value):
+    with session(value) as (handle, storage, parts):
+        entry = resolve(handle, storage, parts)
+        if entry is None or not entry['folder']:
+            raise ValueError('游戏目录不存在或不是目录')
+        return children(handle, storage, entry['id'])
+
+
+def ensure_directory(value):
+    with session(value) as (handle, storage, parts):
+        resolve(handle, storage, parts, create=True)
+
+
 def children(handle, storage, parent):
     lib = library()
     lib.LIBMTP_Clear_Errorstack(handle)
     node = lib.LIBMTP_Get_Files_And_Folders(handle, storage, parent or 0xffffffff)
-    if not node and lib.LIBMTP_Get_Errorstack(handle):
-        raise RuntimeError('无法读取 MTP 目录，请确认掌机已解锁并选择文件传输')
+    if not node:
+        detail = _error_detail(handle)
+        if detail:
+            raise MTPStorageUnavailable('无法读取 MTP 目录，请确认掌机已解锁并选择文件传输'
+                                        + (f'（{detail}）' if detail else ''))
+        return []
     result = []
     while node:
         file = node.contents
@@ -350,9 +441,16 @@ def read_playlist_summary(path):
         data = json.loads(content.decode('utf-8-sig'))
         if not isinstance(data, dict) or not isinstance(data.get('items'), list) or not all(isinstance(item, dict) for item in data['items']):
             raise ValueError('游戏列表 items 必须为对象数组')
-        items = data['items']
-        system = next((str(item['db_name']).removesuffix('.lpl') for item in items if item.get('db_name')), base['system'])
-        base.update(system=system, valid=True, item_count=sum(not is_system_resource(item, system) for item in items))
+        system = next((str(item['db_name']).removesuffix('.lpl') for item in data['items'] if item.get('db_name')), base['system'])
+        items = [item for item in data['items'] if not is_system_resource(item, system)]
+        preferred = preferred_disc_entry(items)
+        item_count = 0
+        for index, item in enumerate(items):
+            key = disc_group(item.get('path'), item.get('label'))
+            if key and key in preferred and preferred[key] != index:
+                continue
+            item_count += 1
+        base.update(system=system, valid=True, item_count=item_count)
     except ValueError as error:
         base['error'] = str(error)
     return base

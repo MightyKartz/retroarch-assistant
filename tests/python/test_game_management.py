@@ -359,3 +359,29 @@ def test_game_detail_sizes_only_selected_discs_and_reports_missing_dependencies(
     details = games.details(payload)
     assert details['total_size'] is None
     assert any(file['status'] == 'missing' for file in details['files'])
+
+
+def test_details_reports_core_source_for_item_default_and_detect(library):
+    root, source, target, playlist, old, config = library
+    rom = source / 'demo.gba'
+    rom.write_bytes(b'game')
+
+    def write(item, **fields):
+        data = {'items': [item], **fields}
+        playlist.write_text(json.dumps(data))
+        return {'playlist': str(playlist), 'index': 0, 'expected': mtp.digest(playlist.read_bytes())}
+
+    details = games.details(write({'path': str(rom), 'label': 'Demo', 'core_path': '/cores/custom.so', 'core_name': 'Custom'},
+                                  default_core_path='/cores/default.so', default_core_name='Default'))
+    assert details['core_source'] == 'item'
+    assert details['core_name'] == 'Custom'
+
+    details = games.details(write({'path': str(rom), 'label': 'Demo', 'core_path': 'DETECT', 'core_name': 'DETECT'},
+                                  default_core_path='/cores/default.so', default_core_name='Default'))
+    assert details['core_source'] == 'playlist_default'
+    assert details['core_path'] == '/cores/default.so'
+    assert details['core_name'] == 'Default'
+
+    details = games.details(write({'path': str(rom), 'label': 'Demo', 'core_path': 'DETECT', 'core_name': 'DETECT'}))
+    assert details['core_source'] == 'detect'
+    assert details['core_path'] == 'DETECT'

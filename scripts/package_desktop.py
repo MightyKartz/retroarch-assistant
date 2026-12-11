@@ -46,14 +46,14 @@ def main():
         run([str(binary), '--self-check'], env=env, cwd=temp, timeout=60)
         assert json.loads((Path(temp) / 'self-check.json').read_text())['ok']
     if sys.platform == 'darwin':
-        staging = Path('dist/RetroArchAssistant-dmg-staging')
-        if staging.exists():
-            raise RuntimeError('DMG staging already exists; use a clean build directory')
-        staging.mkdir()
-        # ditto preserves symlinks and bundle metadata.
-        run(['ditto', str(Path('dist') / BUNDLE_NAME), str(staging / BUNDLE_NAME)])
-        (staging / 'Applications').symlink_to('/Applications')
-        run(['hdiutil', 'create', '-volname', ENGLISH_NAME, '-srcfolder', str(staging), '-ov', '-format', 'UDZO', f'dist/{BINARY_NAME}-macOS-{args.arch}.dmg'])
+        # APFS staging avoids ExFAT AppleDouble files and inferred DMG formats.
+        with tempfile.TemporaryDirectory(prefix='plcn-dmg-') as temporary:
+            staging = Path(temporary)
+            bundle = staging / BUNDLE_NAME
+            run(['ditto', '--noextattr', '--norsrc', str(Path('dist') / BUNDLE_NAME), str(bundle)])
+            run(['codesign', '--verify', '--deep', '--strict', str(bundle)])
+            (staging / 'Applications').symlink_to('/Applications')
+            run(['hdiutil', 'create', '-volname', ENGLISH_NAME, '-srcfolder', str(staging), '-fs', 'HFS+', '-ov', '-format', 'UDZO', f'dist/{BINARY_NAME}-macOS-{args.arch}.dmg'])
     elif sys.platform == 'win32':
         shutil.make_archive(f'dist/{BINARY_NAME}-Windows-{args.arch}-Portable', 'zip', 'dist', BINARY_NAME)
         if args.installer:

@@ -21,6 +21,7 @@ def overview(root):
 def playlist_overview(playlist, thumbnails):
     library = read_playlist(playlist['path'], playlist['system'], thumbnails)
     locations = {}
+    pending = []
     for item in library['items']:
         kind = storage_kind(item['rom_path'])
         location = locations.setdefault(kind, {'count': 0, 'covers': [], 'missing': 0, 'non_chinese_names': 0})
@@ -33,4 +34,7 @@ def playlist_overview(playlist, thumbnails):
                 covers.append({'url': item['image_url'], 'label': item['label']})
         if item['artwork_status'].get('Named_Boxarts') != 'exists':
             location['missing'] += 1
-    return {'system': playlist['system'], 'path': playlist['path'], 'locations': locations}
+        if item.get('index') is not None and (item['artwork_status'].get('Named_Boxarts') != 'exists'
+                or (not item.get('name_confirmed') and not re.search(r'[\u3400-\u4dbf\u4e00-\u9fff\U00020000-\U000323af]', item['label']))):
+            pending.append({'index':item['index'], 'path':item['rom_path'], 'kind':kind, 'label':item['label']})
+    return {'system': playlist['system'], 'path': playlist['path'], 'locations': locations, 'pending_entries':pending}

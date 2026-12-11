@@ -143,7 +143,7 @@ def reference_path(parent, value):
 
 def inspect_discs(playlist, system):
     if not isinstance(playlist, str) or not playlist or not playlist.lower().endswith('.lpl') or system not in OPTICAL_SYSTEMS:
-        raise ValueError('请选择 Saturn 或 PlayStation 游戏列表')
+        raise ValueError('请选择 Saturn、PlayStation 或 PC Engine CD 游戏列表')
     if playlist.startswith('adb://'):
         raise ValueError('当前多盘文件检查支持本地与 MTP 游戏库，请使用文件传输连接')
     requested_playlist = playlist

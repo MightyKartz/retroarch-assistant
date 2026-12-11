@@ -402,6 +402,42 @@ def _stamp_verifiable(stamp):
         return False
 
 
+def _import_source(path, remote, cancelled):
+    cancelled()
+    folders, files = [], []
+    if not path.is_dir():
+        return [path], folders, path.stat().st_size
+    resolved = path.resolve()
+    home = Path.home().resolve()
+    if remote and (resolved == home or resolved in home.parents or os.path.ismount(resolved)):
+        raise ValueError('不能导入用户主目录、其上级目录或卷根目录，请选择具体的游戏文件夹')
+    from content_scan import SYSTEMS
+    extensions = {ext for _, _, formats in SYSTEMS.values() for ext in formats.split()}
+    pending = [path]
+    entries, size, has_game = 0, 0, False
+    while pending:
+        cancelled()
+        with os.scandir(pending.pop()) as children:
+            for child in children:
+                cancelled()
+                if child.name.startswith('._') or child.is_symlink():
+                    continue
+                entries += 1
+                if remote and entries > 10000:
+                    raise ValueError('文件夹超过 10,000 项，请分批选择更小的游戏文件夹')
+                entry = Path(child.path)
+                if child.is_dir(follow_symlinks=False):
+                    folders.append(entry)
+                    pending.append(entry)
+                elif child.is_file(follow_symlinks=False):
+                    files.append(entry)
+                    size += child.stat().st_size
+                    has_game |= entry.suffix.lower().lstrip('.') in extensions
+    if remote and not has_game:
+        raise ValueError(f'文件夹「{path.name}」中未发现可识别的游戏文件，请选择具体文件')
+    return sorted(files), sorted(folders), size
+
+
 def preview_import(sources, directory, remote, light=False):
     """Server-side conflict preview for local sources copied into `directory`.
 
@@ -421,6 +457,10 @@ def preview_import(sources, directory, remote, light=False):
         path = Path(source)
         folder = path.is_dir()
         stat = path.stat()
+        size, file_count = (None, None) if folder else (stat.st_size, 1)
+        if remote and folder:
+            files, _, size = _import_source(path, remote, lambda: None)
+            file_count = len(files)
         target = mtp.join(directory, path.name) if remote else str(Path(directory) / path.name)
         conflict = None
         if remote:
@@ -440,7 +480,7 @@ def preview_import(sources, directory, remote, light=False):
                         'modified': None if target_stat is None else target_stat.st_mtime,
                         'stamp': stamp_of(target)}
         items.append({'source': str(path), 'name': path.name, 'folder': folder,
-                      'size': None if folder else stat.st_size, 'modified': stat.st_mtime,
+                      'size': size, 'file_count': file_count, 'modified': stat.st_mtime,
                       'target': target, 'conflict': conflict, 'duplicate': False})
     groups = {}
     for index, item in enumerate(items):
@@ -493,8 +533,7 @@ def apply_rename(path, name, remote):
 
 
 def _ensure_remote_dir(path):
-    with mtp.session(path) as (handle, storage, parts):
-        mtp.resolve(handle, storage, parts, create=True)
+    mtp.ensure_directory(path)
 
 
 def apply_delete(path, remote, progress=lambda *args: None, cancelled=lambda: None):
@@ -672,6 +711,7 @@ def apply_copy(path, directory, remote, progress=lambda *args: None, cancelled=l
     except Exception as error:
         partial = CopyPartial(str(error))
         partial.report = {'path': destination, 'name': name, 'written': written}
+        if getattr(error, 'uncertain', False): partial.report['leftovers'] = getattr(error, 'leftover', [destination])
         partial.cancelled = isinstance(error, TaskCancelled)
         raise partial from error
     return {'path': destination, 'name': name}
@@ -685,6 +725,8 @@ def apply_copy_single(path, directory, remote, progress=lambda *args: None, canc
     try:
         return apply_copy(path, directory, remote, progress, cancelled)
     except CopyPartial as error:
+        if getattr(error.__cause__, 'uncertain', False):
+            raise error.__cause__
         if getattr(error, 'cancelled', False):
             raise TaskCancelled(str(error)) from error
         raise RuntimeError(str(error)) from error
@@ -776,7 +818,9 @@ def _upload_local(source, destination, cancelled, note=None):
     stage = destination + '.plcn-' + uuid.uuid4().hex
     try:
         mtp.upload_file(destination, str(source), expected, stage, cancelled, note)
-    except Exception:
+    except Exception as error:
+        if getattr(error, 'uncertain', False):
+            raise
         try:
             mtp.delete_object(stage)
         except Exception:
@@ -922,7 +966,7 @@ def _publish_replace(target, staged, remote):
 
 
 def apply_add(sources, directory, remote, overwrite=False, progress=lambda *args: None,
-              cancelled=lambda: None, decisions=None):
+              cancelled=lambda: None, decisions=None, reviewed_folders=None):
     """Copy local sources into the browsed directory.
 
     Same-named top-level items are skipped, or — when overwrite is set — staged,
@@ -934,28 +978,24 @@ def apply_add(sources, directory, remote, overwrite=False, progress=lambda *args
     remaining/kept lists even after cancellation.
     """
     items = []
+    progress(0, 0, '正在检查来源文件…')
     for source in sources:
         path = Path(source)
-        if path.is_dir():
-            # AppleDouble sidecars (._*) materialize and vanish on their own
-            # on ExFAT volumes; they are not content and must never stage.
-            files = sorted(entry for entry in path.rglob('*') if entry.is_file()
-                           and not any(part.startswith('._') for part in entry.relative_to(path).parts))
-            folders = sorted(entry for entry in path.rglob('*') if entry.is_dir()
-                             and not any(part.startswith('._') for part in entry.relative_to(path).parts))
-        else:
-            files, folders = [path], []
-        items.append({'source': path, 'name': path.name, 'files': files, 'folders': folders})
+        files, folders, size = _import_source(path, remote, cancelled)
+        if remote and reviewed_folders is not None and (path.is_dir() or source in reviewed_folders):
+            if not path.is_dir() or reviewed_folders.get(source) != [len(files), size]:
+                raise ValueError('文件夹未经确认或内容体积已变化，请重新预览后确认复制')
+        items.append({'source': path, 'name': path.name, 'files': files, 'folders': folders, 'bytes': size})
     meter = _Meter(progress)
     factor = 6 if remote else 1
-    for item in items:
-        item['bytes'] = sum(_safe_size(entry) for entry in item['files'])
     meter.total = sum(item['bytes'] for item in items) * factor
     result = {'copied': [], 'replaced': [], 'skipped': [], 'failed': [], 'remaining': [],
               'leftovers': [], 'kept': [], 'destination': directory}
     for index, item in enumerate(items):
         name = item['name']
         target = mtp.join(directory, name) if remote else str(Path(directory) / name)
+        cancelled()
+        meter.say('检查目标位置：' + name)
         exists = mtp.stat_file(target) is not None if remote else (Path(target).exists() or Path(target).is_symlink())
         decision = (decisions or {}).get(str(item['source'])) or {}
         mode = decision.get('action') or ('replace' if overwrite else 'copy')
@@ -1054,6 +1094,8 @@ def apply_add(sources, directory, remote, overwrite=False, progress=lambda *args
                 elif source:
                     leftovers.extend(source)
             leftovers = list(dict.fromkeys(leftovers))
+            if getattr(error, 'uncertain', False) and staged not in leftovers:
+                leftovers.append(staged)
             if staged not in leftovers:
                 _remove_destination(staged, remote)
             result['failed'].append({'name': name, 'error': str(error), 'target': target})

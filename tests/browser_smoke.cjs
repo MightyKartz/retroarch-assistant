@@ -12,8 +12,8 @@ let sequence = 0;
 let holdOverview = false;
 let holdSources = true;
 let heldSources = null;
-let holdRecent = false;
-let heldRecent = null;
+let holdConfigSave = false;
+let heldConfigSave = null;
 let heldOverview = null;
 let expectedOverviewFailure = false;
 
@@ -47,8 +47,8 @@ socket.addEventListener('message', event => {
         const {url, status} = message.params.response;
         if (url.startsWith(baseUrl + '/') && status >= 400 && !(expectedOverviewFailure && url.includes('/api/library/overview') && status === 503)) errors.push(`HTTP ${status}: ${url}`);
     } else if (message.method === 'Fetch.requestPaused') {
-        if (message.params.request.url.includes('/api/library/recent')) {
-            if (holdRecent) heldRecent = message.params.requestId;
+        if (message.params.request.url.includes('/api/config')) {
+            if (holdConfigSave && message.params.request.method === 'POST') heldConfigSave = message.params.requestId;
             else send('Fetch.continueRequest', {requestId:message.params.requestId}).catch(error=>errors.push(error.message));
             return;
         }
@@ -149,7 +149,7 @@ async function main() {
     await send('Runtime.enable');
     await send('Page.enable');
     await send('Network.enable');
-    await send('Fetch.enable', {patterns: [{urlPattern: 'https://thumbnails.libretro.com/*'}, {urlPattern: '*api/library/overview*'}, {urlPattern: '*api/library/sources*'}, {urlPattern: '*api/library/recent*'}]});
+    await send('Fetch.enable', {patterns: [{urlPattern: 'https://thumbnails.libretro.com/*'}, {urlPattern: '*api/library/overview*'}, {urlPattern: '*api/library/sources*'}, {urlPattern: '*api/config*'}]});
     await send('Emulation.setDeviceMetricsOverride', {width: Number(width), height: Number(height), deviceScaleFactor: 1, mobile: false});
     await send('Page.navigate', {url: baseUrl});
     await waitFor(() => document.readyState === 'complete' && !document.querySelector('#library-onboarding').hidden && !document.querySelector('#library-read-dialog').open, 'home is visible while device discovery is pending');
@@ -168,6 +168,9 @@ async function main() {
     assert.equal(await evaluate(()=>document.getElementById('scan-default-btn').textContent.trim()),'');
     assert.equal(await evaluate(()=>document.getElementById('scan-default-btn').getAttribute('aria-label')),'重新检测');
     assert.equal(await evaluate(()=>document.getElementById('home-library-folder')),null);
+    assert.equal(await evaluate(()=>document.querySelector('#home-recent, #home-recent-title')),null);
+    assert.equal(await evaluate(()=>document.querySelector('#home-title').textContent),'连接掌机');
+    assert.equal(await evaluate(()=>document.querySelector('#topbar-device-name').textContent),'连接掌机');
     await screenshot('01-home');
     assert.equal(await evaluate(()=>document.querySelector('.workbench-nav, #workbench-task')),null);
     assert.equal(await evaluate(()=>document.querySelector('#task-center-button,#task-popover,[data-desktop-view="tasks"]')),null);
@@ -193,6 +196,17 @@ async function main() {
     assert.equal(await evaluate(()=>localStorage.getItem('plcn-theme')),'light');
     await send('Emulation.setEmulatedMedia', {features:[]});
     await screenshot('01-preferences');
+    await click('#preference-style input[value="pvm"]');
+    assert.equal(await evaluate(() => document.body.dataset.style), 'pvm');
+    assert.equal(await evaluate(() => document.body.dataset.theme), 'dark');
+    assert.equal(await evaluate(() => localStorage.getItem('plcn-style')), 'pvm');
+    await click('#preference-style input[value="archive"]');
+    assert.equal(await evaluate(() => document.body.dataset.style), 'archive');
+    assert.equal(await evaluate(() => document.body.dataset.theme), 'light');
+    await click('#preference-style input[value="default"]');
+    assert.equal(await evaluate(() => document.body.dataset.style), 'default');
+    assert.equal(await evaluate(() => document.body.dataset.theme), 'light');
+    assert.equal(await evaluate(() => localStorage.getItem('plcn-style')), 'default');
     assert.equal(await evaluate(() => [...document.querySelectorAll('#preference-settings .preference-row')].every(row => {
         const label = row.firstElementChild.getBoundingClientRect();
         const control = row.lastElementChild.getBoundingClientRect();
@@ -216,16 +230,12 @@ async function main() {
     }), true, 'Dialog uses the surface layer and the sidebar uses the rail layer');
     await click('#desktop-close');
 
-    await click('#workbench-device');
-    await waitFor(visible, 'library path dialog', '#path-settings');
-    assert.equal(await evaluate(() => document.querySelectorAll('#path-settings input[type="text"]').length), 2);
+    await click('#settings-button');
+    assert.equal(await evaluate(visible, '#settings-local-open'),true);
     assert.equal(await evaluate(() => document.querySelector('.topbar .mode-switch')), null);
-    await screenshot('01-path-settings');
-    await evaluate(() => { const input = document.querySelector('#retroarch_root'); input.focus(); input.select(); });
-    await send('Input.insertText', {text: libraryPath});
     await waitFor(()=>!workbenchOverview.loading,'preceding task refresh');
     holdOverview = true;
-    await click('#scan-device-btn');
+    await click('#settings-local-open');
     for(let attempt=0;!heldOverview&&attempt<150;attempt++)await delay(100);
     assert.ok(heldOverview,'overview request held for loading verification');
     assert.equal(await evaluate(()=>document.querySelector('#library-read-dialog').open),true);
@@ -244,11 +254,11 @@ async function main() {
     await waitFor(()=>!document.querySelector('#library-read-dialog').open,'read retry closes overlay');
     const cardCount=await evaluate(()=>document.querySelectorAll('.workbench-cards > button').length);
     assert.equal(await evaluate(()=>document.querySelectorAll('.platform-locations').length),0);
-    assert.match(await evaluate(()=>document.querySelector('.overview-subtitle').textContent),/^\d+ 个游戏 · \d+ 个主机$/);
-    assert.equal(await evaluate(()=>document.querySelector('.overview-subtitle').textContent.includes('待分类')),false);
+    assert.equal(await evaluate(()=>document.querySelector('.overview-subtitle')),null);
     assert.equal(await evaluate(()=>document.querySelector('#automatic-scan-button')),null);
     assert.equal(await evaluate(()=>document.querySelector('.completion-entry').hidden),true);
     await waitFor(()=>document.querySelector('#overview-status'),'artwork status bar after overview load');
+    assert.equal(await evaluate(()=>document.querySelectorAll('.telemetry-meter > span').length > 0),true);
     assert.match(await evaluate(()=>document.querySelector('.overview-status-text').textContent),/^\d+ 个游戏缺少封面 · 1 个游戏尚未使用中文名$/);
     assert.equal(await evaluate(()=>document.querySelector('#overview-complete-button').title),'自动补全中文名与封面；补全后仍提示的项目需手动处理');
     assert.match(await evaluate(()=>document.querySelector('#overview-complete-button').textContent),/^一键补全 · \d+ 项$/);
@@ -445,14 +455,15 @@ async function main() {
     const system = '.playlist-system-tab[aria-label="Nintendo - Super Nintendo Entertainment System"]';
     await click(system);
     await waitFor(() => document.querySelector('#workspace-title')?.textContent.includes('SNES')
-        && document.querySelector('.game-library-table tbody')?.textContent.includes('Shadowrun (USA)'), 'selected SNES games');
+        && document.querySelector('#game-library-grid')?.textContent.includes('Shadowrun (USA)'), 'selected SNES games');
     assert.equal(await evaluate(selector => document.querySelector(selector).getAttribute('aria-pressed'), system), 'true');
     assert.equal(await evaluate(visible, '#game-library'), true);
     assert.equal(await evaluate(visible, '#library-onboarding'), false);
     assert.equal(await evaluate(visible, '#preview-area'), false);
     assert.equal(await evaluate(visible, '#image-directory-notice'), false);
     assert.equal(await evaluate(() => document.querySelector('#game-library-filter-problem').textContent), '需检查 0');
-    assert.equal(await evaluate(() => document.querySelector('#game-library-rows .game-image-placeholder').getAttribute('aria-label')), '缺封面');
+    assert.ok(await evaluate(() => document.querySelector('#game-library-grid .game-card-art').textContent.includes('缺封面')));
+    assert.equal(await evaluate(() => document.querySelectorAll('#game-library-rows tr').length), 0);
     assert.equal(await evaluate(visible, '#game-library-grid'), true);
     assert.ok(await evaluate(()=>{
         const card = document.querySelector('#game-library-grid .game-card-art').getBoundingClientRect();
@@ -467,23 +478,24 @@ async function main() {
     assert.equal(await evaluate(()=>document.querySelector('#game-library-grid .game-card-ext').textContent),'SFC');
     assert.equal(await evaluate(()=>document.querySelector('#game-library-grid .game-card-ext').getAttribute('aria-hidden')),'true');
     assert.equal(await evaluate(()=>document.querySelector('#workspace-title .workspace-count').textContent),'1 个游戏');
+    assert.equal(await evaluate(()=>document.querySelector('#workspace-title').textContent),'SNES 1 个游戏');
+    assert.equal(await evaluate(()=>document.querySelector('#game-library-grid .game-card-open').getAttribute('aria-pressed')),null);
+    assert.equal(await evaluate(()=>document.querySelector('#game-library-grid .game-card-select').type),'checkbox');
     assert.equal(await evaluate(() => document.querySelector('.completion-entry').hidden), true);
     assert.equal(await evaluate(() => document.querySelector('#game-selection-toolbar').hidden), false);
     assert.equal(await evaluate(() => document.querySelector('#game-selection-toolbar').classList.contains('has-status')), true);
-    assert.equal(await evaluate(() => document.querySelector('#game-selection-toolbar .overview-status-text').textContent), '1 款游戏的图片待补全');
+    assert.equal(await evaluate(() => document.querySelector('#game-selection-toolbar .overview-status-text').textContent), '1 款游戏缺少封面与截图/标题图');
     assert.equal(await evaluate(() => document.querySelector('#games-complete-button').textContent), '补全当前列表');
     assert.equal(await evaluate(() => document.querySelector('#games-complete-button').disabled), false);
-    assert.equal(await evaluate(() => document.querySelector('#game-library-filter-missing').textContent), '图片待补全 1');
-    assert.equal(await evaluate(() => document.querySelector('#game-library-search').placeholder), '搜索 SNES 游戏');
+    assert.equal(await evaluate(() => document.querySelector('#game-library-filter-missing').textContent), '缺封面/配图 1');
+    assert.equal(await evaluate(() => document.querySelector('#game-library-search')), null);
+    assert.equal(await evaluate(() => document.querySelector('#workspace-title').title), '');
     assert.equal(await evaluate(() => document.querySelector('#game-library-note')), null);
     assert.equal(await evaluate(() => document.querySelector('#games-status')), null);
     await screenshot('02-games');
     await send('Emulation.setDeviceMetricsOverride', {width:390,height:460,deviceScaleFactor:1,mobile:false});
     await send('Emulation.setEmulatedMedia', {features:[{name:'prefers-reduced-motion',value:'reduce'}]});
     const gameScrollTop = await evaluate(()=>{
-        const search = document.getElementById('game-library-search');
-        search.value = 'Shadowrun';
-        search.dispatchEvent(new Event('input'));
         setGameLibraryFilter('missing');
         const panel = document.querySelector('.main-panel');
         panel.scrollTop = 115;
@@ -496,12 +508,11 @@ async function main() {
     assert.equal(await evaluate(visible,'.game-library-main'),false);
     assert.equal(await evaluate(()=>document.querySelector('.main-panel').scrollTop),0);
     assert.equal(await evaluate(()=>getComputedStyle(document.getElementById('game-inspector')).animationName),'none');
-    assert.equal(await evaluate(()=>document.getElementById('inspector-close').textContent),'返回游戏列表');
+    assert.equal(await evaluate(()=>document.getElementById('inspector-close').textContent),'返回 SNES 游戏列表');
     assert.equal(await evaluate(()=>document.getElementById('inspector-artwork').textContent),'添加封面');
     await screenshot('02-game-details-narrow');
     await click('#inspector-close');
     assert.equal(await evaluate(()=>document.querySelector('.main-panel').scrollTop),gameScrollTop);
-    assert.equal(await evaluate(()=>document.getElementById('game-library-search').value),'Shadowrun');
     assert.equal(await evaluate(()=>gameLibrary.filter),'missing');
     assert.equal(await evaluate(()=>document.activeElement.matches('.game-card-open')),true);
     await send('Emulation.setDeviceMetricsOverride', {width:Number(width),height:Number(height),deviceScaleFactor:1,mobile:false});
@@ -509,8 +520,7 @@ async function main() {
 
     await click('#game-library-grid .game-card-open');
     await waitFor(()=>gameInspector.details,'inspector metadata loaded');
-    assert.equal(await evaluate(visible,'.game-library-main'),true);
-    assert.equal(await evaluate(()=>document.querySelectorAll('#game-library-grid .game-cover-card.inspected').length),1);
+    assert.equal(await evaluate(visible,'.game-library-main'),false);
     const detailFields = await evaluate(()=>Array.from(document.querySelectorAll('.inspector-info > dl dt'),node=>node.textContent));
     for (const label of ['文件名称','英文名称','中文名称','主机平台','当前核心','建议核心','游戏占用','启动路径']) assert.ok(detailFields.includes(label), label);
     assert.equal(await evaluate(visible,'#game-inspector'),true);
@@ -518,6 +528,27 @@ async function main() {
     assert.equal(await evaluate(()=>Boolean(document.querySelector('#inspector-more'))&&!document.querySelector('#inspector-more').open),true);
     assert.equal(await evaluate(()=>document.querySelector('#inspector-remove')),null);
     assert.ok(await evaluate(()=>document.querySelector('#inspector-locate-file')));
+    const coreDisplay = await evaluate(()=>{
+        const original = gameInspector.details;
+        const value = label => Array.from(document.querySelectorAll('.inspector-pair'))
+            .find(row => row.querySelector('dt')?.textContent === label)?.querySelector('dd')?.textContent;
+        gameInspector.details = {...original, core_name:'Snes9x', core_path:'DETECT', core_source:'playlist_default', recommended_core:''};
+        renderGameInspector();
+        const inherited = value('当前核心');
+        gameInspector.details = {...gameInspector.details, core_source:'item'};
+        renderGameInspector();
+        const explicit = value('当前核心');
+        gameInspector.details = {...original, file_status:'unmapped', file_path:null, file_directory:null};
+        renderGameInspector();
+        const mappingHelp = Boolean(document.querySelector('.inspector-path-help'))
+            && document.querySelector('.inspector-path-help').textContent.includes('什么是路径映射？');
+        gameInspector.details = original;
+        renderGameInspector();
+        return {inherited, explicit, mappingHelp};
+    });
+    assert.equal(coreDisplay.inherited,'Snes9x（列表默认）');
+    assert.equal(coreDisplay.explicit,'Snes9x');
+    assert.equal(coreDisplay.mappingHelp,true);
     await screenshot('02-game-inspector');
     await click('#inspector-artwork');
     await waitFor(()=>document.querySelector('#game-inspector #artwork-dialog')?.open,'docked artwork editor');
@@ -536,17 +567,6 @@ async function main() {
     assert.equal(await evaluate(()=>workbench.operation),null);
     assert.equal(await evaluate(()=>document.querySelector('#artwork-dialog').open),false);
 
-    await click('#inspector-edit-name');
-    await evaluate(()=>{const input=document.querySelector('#inspector-name');input.value='My Shadowrun';input.dispatchEvent(new Event('input',{bubbles:true}));});
-    assert.equal(await evaluate(()=>document.querySelector('#inspector-preview-name')),null);
-    await click('#inspector-save');
-    await waitFor(()=>gameLibrary.data?.items[0]?.label==='My Shadowrun','name saved in playlist');
-    await waitFor(()=>gameLibrary.activeIndex===0&&Boolean(gameInspector.details),'inspector retained after name edit');
-    assert.equal(await evaluate(()=>gameLibrary.filter),'missing');
-    assert.equal(await evaluate(()=>document.getElementById('game-library-search').value),'Shadowrun');
-    await click('#inspector-close');
-    await click('#game-view-list');
-    assert.ok(await evaluate(visible, '#game-library-table'));
     await click('#inspector-confirm-name');
     await waitFor(()=>gameLibrary.data?.items[0]?.name_confirmed===true,'name confirmation read back');
     await waitFor(()=>document.querySelector('#inspector-confirm-name')?.getAttribute('aria-pressed')==='true','confirmed name projected in inspector');
@@ -556,13 +576,23 @@ async function main() {
     await click('#inspector-confirm-name');
     await waitFor(()=>gameLibrary.data?.items[0]?.name_confirmed===true,'name confirmation restored');
     await waitFor(()=>!document.querySelector('#inspector-edit-name')?.disabled,'name editor enabled');
+    await click('#inspector-edit-name');
+    await evaluate(()=>{const input=document.querySelector('#inspector-name');input.value='My Shadowrun';input.dispatchEvent(new Event('input',{bubbles:true}));});
+    assert.equal(await evaluate(()=>document.querySelector('#inspector-preview-name')),null);
+    await click('#inspector-save');
+    await waitFor(()=>gameLibrary.data?.items[0]?.label==='My Shadowrun','name saved in playlist');
+    await waitFor(()=>gameLibrary.activeIndex===0&&Boolean(gameInspector.details),'inspector retained after name edit');
+    assert.equal(await evaluate(()=>gameLibrary.data.items[0].name_confirmed),false);
+    assert.equal(await evaluate(()=>gameLibrary.filter),'missing');
+    await click('#inspector-close');
+    await click('#game-view-list');
+    assert.ok(await evaluate(visible, '#game-library-table'));
     assert.deepEqual(await evaluate(() => Array.from(document.querySelectorAll('#game-library-table th'), th => th.textContent)), ['', '封面', '游戏名称']);
     assert.deepEqual(await evaluate(() => Array.from(document.querySelector('#game-library-rows tr').cells, td => td.textContent)), ['', '', 'My Shadowrun']);
     assert.equal(await evaluate(() => document.querySelectorAll('#game-library-rows :is(button, input, summary)').length), 2);
     await screenshot('02-compact-game-list');
     await click('#game-library-rows [data-game-details="0"]');
     await waitFor(visible, 'game details opened from list', '#game-inspector');
-    assert.equal(await evaluate(()=>gameLibrary.data.items[0].name_confirmed),false);
     await click('#inspector-close');
     assert.equal(await evaluate(() => document.activeElement.dataset.gameDetails), '0');
 
@@ -1934,7 +1964,7 @@ async function main() {
     await click(system);
     await waitFor(() => document.querySelector('#workspace-title')?.textContent.includes('SNES')
         && document.querySelector('#game-library')?.getAttribute('aria-busy') === 'false'
-        && document.querySelector('.game-library-table tbody tr'), 'SNES reselected for preview');
+        && document.querySelector('#game-library-grid .game-cover-card'), 'SNES reselected for preview');
     // Completion kept the translated name; rename back so the preview has a proposal.
     await click('#game-library-grid .game-card-open');
     await waitFor(()=>Boolean(gameInspector.details),'inspector for rename');
@@ -2009,13 +2039,13 @@ async function main() {
     assert.equal(await evaluate(visible, '#image-directory-notice'), false);
     await send('Page.reload');
     await waitFor(() => document.querySelector('#library-onboarding')?.getAttribute('aria-busy') === 'false', 'reloaded home');
-    await click('#workbench-device');
-    await click('#scan-device-btn');
+    await click('#settings-button');
+    await click('#settings-local-open');
     await waitFor(() => document.querySelectorAll('.playlist-system-tab').length === 3
         && !document.querySelector('#library-all-systems').disabled, 'reopened library systems');
     await click(system);
     await waitFor(() => document.querySelector('#game-library')?.getAttribute('aria-busy') === 'false'
-        && document.querySelector('.game-library-table tbody tr'), 'reopened library');
+        && document.querySelector('#game-library-grid .game-cover-card, #game-library-rows tr'), 'reopened library');
     assert.equal(await evaluate(() => document.querySelector('#thumbnails_override').value), override);
     assert.equal(await evaluate(visible, '#image-directory-notice'), false);
 
@@ -2036,11 +2066,11 @@ async function main() {
     await click(system);
     await waitFor(() => document.querySelector('#workspace-title').textContent.includes('SNES')
         && document.querySelector('#game-library').getAttribute('aria-busy') === 'false'
-        && document.querySelector('.game-library-table tbody tr'), 'SNES with artwork directory');
+        && document.querySelector('#game-library-grid .game-cover-card, #game-library-rows tr'), 'SNES with artwork directory');
     assert.equal(await evaluate(visible, '#image-directory-notice'), false);
+    await click('#game-view-list');
     assert.equal(await evaluate(() => document.querySelector('#game-library-rows .game-image-placeholder').getAttribute('aria-label')), '缺封面');
     assert.equal(await evaluate(() => document.querySelectorAll('#game-library-rows .artwork-chip').length), 0);
-    await click('#game-view-list');
     await screenshot('04-auto-artwork');
     const boxFile = path.join(detected, 'Nintendo - Super Nintendo Entertainment System', 'Named_Boxarts', 'Shadowrun (USA).png');
     const boxBytes = Buffer.from(await evaluate(async () => Array.from(new Uint8Array(await (await fetch('/api/artwork/thumbnail?system=SNES&kind=Named_Boxarts&name=Game.png')).arrayBuffer()))));
@@ -2172,16 +2202,16 @@ async function main() {
     assert.equal(fs.readFileSync(path.join(discRoms,m3uName),'utf8'),'GulliverBoy Disc2.chd\nGulliverBoy Disc1.chd\n');
     const discApplied=fs.readFileSync(discPath);
     await screenshot('08-m3u-applied');
-    holdRecent = true;
+    holdConfigSave = true;
     await click('#m3u-close');
-    for(let attempt=0;!heldRecent&&attempt<150;attempt++)await delay(100);
-    assert.ok(heldRecent, 'scan is waiting to save the opened library');
+    for(let attempt=0;!heldConfigSave&&attempt<150;attempt++)await delay(100);
+    assert.ok(heldConfigSave, 'scan is waiting to save its current configuration');
     assert.equal(await evaluate(() => workbench.operation), 'scan');
     assert.equal(await evaluate(() => [...document.querySelectorAll('#scanned-playlists button')].every(button => button.disabled)), true,
         'Rebuilt navigation stays disabled until the scan finishes');
-    holdRecent = false;
-    await send('Fetch.continueRequest', {requestId:heldRecent});
-    heldRecent = null;
+    holdConfigSave = false;
+    await send('Fetch.continueRequest', {requestId:heldConfigSave});
+    heldConfigSave = null;
     await waitFor(()=>!document.querySelector('#m3u-dialog').open && !document.querySelector('#disc-inspection-dialog').open && !document.querySelector('#library-all-systems').disabled,'library refreshed after M3U');
     await click('.playlist-system-tab[aria-label="Sega - Saturn"]');
     await waitFor(()=>gameLibrary.data?.items.length===2,'two launch entries after grouping');
@@ -2210,7 +2240,9 @@ async function main() {
     await evaluate(directory=>{const input=document.querySelector('#storage-workspace');input.value=directory;input.dispatchEvent(new Event('input',{bubbles:true}));},discRoot);
     await click('#storage-analyze');
     await waitFor(()=>!storageTask.busy&&!document.querySelector('#storage-analysis').hidden,'CHD analysis displayed');
-    assert.equal(await evaluate(()=>document.querySelectorAll('#storage-rows input:checked').length),1);
+    assert.equal(await evaluate(()=>document.querySelectorAll('#storage-rows input:checked').length),0);
+    assert.equal(await evaluate(()=>document.querySelector('#storage-convert').disabled),true);
+    await click('#storage-rows input[type="checkbox"]');
     await screenshot('09-chd-analysis-light');
     const canConvert=await evaluate(()=>!document.querySelector('#storage-convert').disabled);
     if(process.env.RETROARCH_ASSISTANT_REQUIRE_CHD==='1')assert.equal(canConvert,true,'Required real chdman must be available');

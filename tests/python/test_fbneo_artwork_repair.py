@@ -50,7 +50,8 @@ def test_chinese_labels_do_not_override_arcade_zip_and_collisions_are_stable(tmp
     assert title_key(rows[0]['thumbnail_source']) == 'dogyuun'
     assert title_key(rows[1]['thumbnail_source']) == 'gururin'
     assert len({r['new_label'] for r in rows}) == 4
-    assert all(not r['identity']['requires_review'] for r in rows)
+    assert all(r['identity']['requires_review'] for r in rows)
+    assert all(r['default_recommendation'] for r in rows)
     assert all(r['artwork_gallery_status'] == 'matched' for r in rows)
     for item, row in zip(items, rows):
         item['label'] = row['new_label']

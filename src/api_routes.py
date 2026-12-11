@@ -13,6 +13,7 @@ import api_artwork
 import api_tasks
 import api_data
 import api_desktop
+import api_device
 import api_config
 import api_games
 
@@ -91,6 +92,7 @@ POST_ROUTES = {
     '/api/desktop/activate': api_desktop.activate,
     '/api/desktop/pick': api_desktop.pick,
     '/api/desktop/shutdown': api_desktop.shutdown,
+    '/api/device/reconnect': api_device.reconnect,
     '/api/fs/open': api_library.open_folder,
     '/api/jobs/by-request': api_tasks.by_request,
     '/api/jobs/cancel': api_tasks.cancel,

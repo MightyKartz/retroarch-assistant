@@ -1,5 +1,6 @@
 """Lightweight home-screen discovery and a small history of opened libraries."""
 import json
+import re
 import shutil
 from adb_runtime import adb_available, usb_android_devices
 from pathlib import Path
@@ -63,7 +64,16 @@ def mtp_sources():
 
 
 def discover(config_path=None, adb_runner=None, local_candidates=None):
-    devices = scanner.list_adb_devices(adb_runner=adb_runner, include_unavailable=True)
+    devices = []
+    for device in scanner.list_adb_devices(adb_runner=adb_runner, include_unavailable=True):
+        # Android Studio transports and QEMU guests are not connected handhelds.
+        if re.fullmatch(r'emulator-\d+', device['serial']):
+            continue
+        if device['state'] == 'device' and scanner._run_adb(
+                ['-s', device['serial'], 'shell', 'getprop', 'ro.kernel.qemu'],
+                timeout=5, adb_runner=adb_runner).strip() == '1':
+            continue
+        devices.append(device)
     by_serial = {d['serial']: d for d in devices}
     sources = []
     for device in devices:

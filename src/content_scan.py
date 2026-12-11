@@ -10,6 +10,7 @@ import xml.etree.ElementTree as ET
 
 import app_paths
 import mtp_runtime as mtp
+import rom_paths
 from safe_io import atomic_write_bytes, atomic_write_json, file_lock
 from task_control import checkpoint
 from system_resources import is_system_resource
@@ -95,11 +96,7 @@ def read(path):
 
 def folders(path):
     if mtp.is_mtp(path):
-        with mtp.session(path) as (handle, storage, parts):
-            entry = mtp.resolve(handle, storage, parts)
-            if entry is None or not entry['folder']:
-                raise ValueError('游戏目录不存在或不是目录')
-            return mtp.children(handle, storage, entry['id'])
+        return mtp.directory_listing(path)
     entries = []
     for p in Path(path).iterdir():
         if p.is_symlink():
@@ -214,6 +211,17 @@ def validate(payload):
     return config
 
 
+def _format_identity(path, is_remote=False):
+    normalized = str(path or '').replace('\\', '/')
+    physical = rom_paths.split_archive(normalized)[0]
+    if not is_remote:
+        physical = str(Path(physical).resolve())
+    suffix = PurePosixPath(physical).suffix.lower()
+    if suffix in rom_paths.DISC_SUFFIXES | {'.ccd', '.toc', '.pbp'}:
+        return str(PurePosixPath(physical).parent) + '/' + rom_paths._disc_title(physical).casefold()
+    return str(PurePosixPath(physical).parent) + '/' + PurePosixPath(physical).stem.casefold()
+
+
 def preview(config, progress=lambda *args: None, cancel_check=None):
     system = config['system']
     target = join(config['root'], 'playlists', config['playlist_name'])
@@ -224,6 +232,14 @@ def preview(config, progress=lambda *args: None, cancel_check=None):
     items = document['items']
     if any(not isinstance(item, dict) or not isinstance(item.get('path'), str) for item in items):
         raise ValueError('现有列表含无效游戏条目，原文件保持不变')
+    is_remote = mtp.is_mtp(target)
+    existing_by_identity = {}
+    for item_index, item in enumerate(items):
+        if is_system_resource(item, system):
+            continue
+        existing_by_identity.setdefault(_format_identity(item['path'], is_remote), (item_index, item))
+    batch_by_identity = {}
+    format_duplicates = []
     existing = {str(item.get('path', '')).replace('\\', '/') for item in items}
     if not mtp.is_mtp(target):
         existing = {str(Path(path.split('#', 1)[0]).resolve()) + ('#' + path.split('#', 1)[1] if '#' in path else '') for path in existing}
@@ -277,9 +293,29 @@ def preview(config, progress=lambda *args: None, cancel_check=None):
         if config['dat_filter'] and stem not in dat:
             skipped += 1
             continue
-        additions.append({'path': android_path, 'label': dat.get(stem, stem), 'core_path': 'DETECT',
-                          'core_name': 'DETECT', 'crc32': 'DETECT', 'db_name': system + '.lpl'})
+        ident = _format_identity(android_path, is_remote)
+        new_ext = PurePosixPath(rel).suffix.lower().lstrip('.')
+        if ident in existing_by_identity:
+            ex_index, ex_item = existing_by_identity[ident]
+            ex_path = str(ex_item.get('path') or '').replace('\\', '/')
+            ex_ext = PurePosixPath(ex_path).suffix.lower().lstrip('.')
+            format_duplicates.append({'path': android_path, 'label': dat.get(stem, stem), 'new_format': new_ext.upper(),
+                                      'existing_index': ex_index, 'existing_path': ex_item['path'],
+                                      'existing_label': ex_item.get('label') or PurePosixPath(ex_path).stem,
+                                      'existing_format': ex_ext.upper(), 'replaceable': True})
+            continue
+        if ident in batch_by_identity:
+            first = batch_by_identity[ident]
+            first_ext = PurePosixPath(str(first['path']).replace('\\', '/')).suffix.lower().lstrip('.')
+            format_duplicates.append({'path': android_path, 'label': dat.get(stem, stem), 'new_format': new_ext.upper(),
+                                      'existing_index': None, 'existing_path': first['path'], 'existing_label': first['label'],
+                                      'existing_format': first_ext.upper(), 'replaceable': False})
+            continue
+        entry = {'path': android_path, 'label': dat.get(stem, stem), 'core_path': 'DETECT',
+                 'core_name': 'DETECT', 'crc32': 'DETECT', 'db_name': system + '.lpl'}
+        additions.append(entry)
         existing.add(android_path)
+        batch_by_identity[ident] = entry
     # Existing per-game overrides and custom metadata are retained verbatim.
     output = copy.deepcopy(document)
     output['items'].extend(additions)
@@ -298,15 +334,26 @@ def preview(config, progress=lambda *args: None, cancel_check=None):
                   scan_search_archives=False, scan_overwrite_playlist=False)
     metadata_changed = output != document
     return {'config': config, 'target': target, 'expected': mtp.digest(original), 'document': output,
-            'added': additions, 'retained': len(items), 'skipped': skipped,
+            'added': additions, 'retained': len(items), 'skipped': skipped, 'format_duplicates': format_duplicates,
             'can_apply': metadata_changed, 'core_status': '安装状态未知（MTP 无法验证私有目录）' if mtp.is_mtp(target) else '核心文件已存在',
             'note': '保留所有现有条目；不删除失效项。压缩包作为单个游戏入口，不读取包内内容。'
                     + ('DAT 路径仅保存在 RetroArch 助手配置中，RetroArch 端刷新前需重新指定 DAT。' if config['dat_path'] and not scan_dat else '')}
 
 
-def apply(plan):
+def apply(plan, replace_paths=None):
     target = plan['target']
-    content = (json.dumps(plan['document'], ensure_ascii=False, indent=2) + '\n').encode('utf-8')
+    doc = copy.deepcopy(plan['document'])
+    applied_replacements = []
+    if replace_paths:
+        replacements = {dup['path']: dup for dup in plan.get('format_duplicates', []) if dup.get('replaceable')}
+        requested = list(dict.fromkeys(replace_paths))
+        if any(path not in replacements for path in requested):
+            raise ValueError('替换条目无效，请重新扫描')
+        for path in requested:
+            dup = replacements[path]
+            doc['items'][dup['existing_index']]['path'] = dup['path']
+            applied_replacements.append(dup)
+    content = (json.dumps(doc, ensure_ascii=False, indent=2) + '\n').encode('utf-8')
     leftover = None
     if mtp.is_mtp(target):
         leftover = mtp.write(target, content, plan['expected'])
@@ -315,7 +362,10 @@ def apply(plan):
             if mtp.digest(read(target)) != plan['expected']:
                 raise RuntimeError('列表已变化，请重新扫描预览')
             atomic_write_bytes(target, content, expected_digest=plan['expected'])
-    result = {'playlist_path': target, 'added': len(plan['added']), 'retained': plan['retained']}
+    added = {row['path'] for row in plan['added']}
+    result = {'playlist_path': target, 'added': len(plan['added']), 'retained': plan['retained'],
+              'replaced': len(applied_replacements),
+              'completion_entries':[{'index':index, 'path':row['path']} for index, row in enumerate(doc['items']) if row['path'] in added]}
     if leftover:
         result['cleanup_warnings'] = ['列表已更新，但旧版本残留未能移除：' + leftover]
     path = profiles_path()

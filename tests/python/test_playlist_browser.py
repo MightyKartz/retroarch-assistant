@@ -97,7 +97,11 @@ def test_items_endpoint_handles_empty_invalid_missing_and_session_auth(tmp_path)
                 assert response.status_code == 400
                 assert response.json()['error']
             assert client.get(url + '/assets/library.js').status_code == 200
-            image = tmp_path / 'mutable.png'
+            import app_paths
+            # Previews are only served from allowed roots, so stage inside one.
+            cache = app_paths.cache_dir()
+            cache.mkdir(parents=True, exist_ok=True)
+            image = cache / 'mutable.png'
             Image.new('RGB', (8, 8), 'red').save(image)
             first = client.get(url + '/api/thumbnail/preview', params={'path': str(image)})
             assert first.headers['Cache-Control'] == 'no-store'

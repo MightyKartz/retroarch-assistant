@@ -76,6 +76,58 @@ def test_add_copies_files_and_folders_and_skips_existing(tmp_path):
     assert (destination / 'existing.sfc').read_bytes() == b'old'
 
 
+def test_device_folder_import_blocks_home_before_enumerating(tmp_path, monkeypatch):
+    monkeypatch.setattr(Path, 'home', lambda: tmp_path)
+    monkeypatch.setattr(ops.os, 'scandir', lambda path: pytest.fail('home must not be enumerated'))
+    target = 'mtp://device/00010001/Roms'
+    with pytest.raises(ValueError, match='用户主目录'):
+        ops.preview_import([str(tmp_path)], target, True)
+    with pytest.raises(ValueError, match='用户主目录'):
+        ops.apply_add([str(tmp_path)], target, True, reviewed_folders={})
+
+
+def test_device_folder_import_rechecks_count_and_size_before_device_io(tmp_path, monkeypatch):
+    source = tmp_path / 'Game'
+    source.mkdir()
+    target = 'mtp://device/00010001/Roms'
+    monkeypatch.setattr(ops.mtp, 'stat_file', lambda path: None)
+    (source / 'readme.txt').write_bytes(b'notes')
+    with pytest.raises(ValueError, match='未发现可识别'):
+        ops.preview_import([str(source)], target, True)
+    rom = source / 'game.gb'
+    rom.write_bytes(b'rom')
+    preview = ops.preview_import([str(source)], target, True)['items'][0]
+    assert (preview['file_count'], preview['size']) == (2, 8)
+    monkeypatch.setattr(ops.mtp, 'stat_file', lambda path: pytest.fail('no device access before approval'))
+    rom.write_bytes(b'larger rom')
+    with pytest.raises(ValueError, match='重新预览'):
+        ops.apply_add([str(source)], target, True, reviewed_folders={str(source): [2, 8]})
+    with pytest.raises(ValueError, match='未经确认'):
+        ops.apply_add([str(source)], target, True, reviewed_folders={})
+
+
+def test_add_cancels_during_source_enumeration_before_any_write(tmp_path):
+    from task_control import TaskCancelled
+    source = tmp_path / 'source'
+    source.mkdir()
+    destination = tmp_path / 'destination'
+    destination.mkdir()
+    for index in range(10):
+        (source / f'{index}.gb').write_bytes(b'rom')
+    checks = iter([None] * 5)
+
+    def cancel_during_walk():
+        if next(checks, True):
+            raise TaskCancelled('cancelled during enumeration')
+
+    updates = []
+    with pytest.raises(TaskCancelled, match='during enumeration'):
+        ops.apply_add([str(source)], str(destination), False, cancelled=cancel_during_walk,
+                      progress=lambda *update: updates.append(update))
+    assert list(destination.iterdir()) == []
+    assert updates[0][:2] == (0, 0)
+
+
 def test_add_overwrite_stages_then_replaces(tmp_path, monkeypatch):
     monkeypatch.setenv('RETROARCH_ASSISTANT_HOME', str(tmp_path / 'home'))
     destination = tmp_path / 'Roms'

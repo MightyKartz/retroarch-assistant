@@ -141,3 +141,31 @@ test('a damaged secondary image counts as a problem even when box art loads', ()
     const {context}=harness();
     assert.equal(context.gameMatchesImageFilter({image_status:'exists', artwork_status:{Named_Boxarts:'exists',Named_Snaps:'invalid',Named_Titles:'missing'}}, 'problem'), true);
 });
+
+test('describeMissingArtwork distinguishes missing screenshots/titles from missing box art', () => {
+    const {context}=harness();
+    const status = (box, snap, title) => ({image_status: box, artwork_status: {Named_Boxarts: box, Named_Snaps: snap, Named_Titles: title}});
+    const extraOnly = context.describeMissingArtwork([
+        status('exists', 'missing', 'missing'),
+        status('exists', 'missing', 'exists'),
+    ]);
+    assert.equal(extraOnly.total, 2);
+    assert.equal(extraOnly.boxart, 0);
+    assert.equal(extraOnly.filterLabel[0], '缺截图/标题图');
+    assert.equal(extraOnly.bannerText, '2 款游戏缺少截图/标题图（封面已齐）');
+
+    const boxOnly = context.describeMissingArtwork([status('missing', 'exists', 'exists')]);
+    assert.equal(boxOnly.filterLabel[0], '缺封面');
+    assert.equal(boxOnly.bannerText, '1 款游戏缺少封面');
+
+    const allMissing = context.describeMissingArtwork([status('missing', 'missing', 'missing')]);
+    assert.equal(allMissing.filterLabel[0], '缺封面/配图');
+    assert.equal(allMissing.bannerText, '1 款游戏缺少封面与截图/标题图');
+
+    const mixed = context.describeMissingArtwork([
+        status('missing', 'exists', 'exists'),
+        status('exists', 'missing', 'exists'),
+    ]);
+    assert.equal(mixed.filterLabel[0], '缺封面/配图');
+    assert.equal(mixed.bannerText, '1 款缺封面，另 1 款缺游戏截图');
+});

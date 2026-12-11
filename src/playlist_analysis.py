@@ -111,7 +111,7 @@ def has_disc_descriptor_siblings(items):
     )
 
 
-def analyze_playlist(playlist_path, system_name, rom_name_cn_path, thumbnails_dir=None, manual_overrides_path=None, verify_artwork=False, source_playlist_path=None):
+def analyze_playlist(playlist_path, system_name, rom_name_cn_path, thumbnails_dir=None, manual_overrides_path=None, verify_artwork=False, source_playlist_path=None, selected_entries=None):
     """
     Analyzes the playlist and returns a list of proposed changes.
     Returns:
@@ -165,6 +165,17 @@ def analyze_playlist(playlist_path, system_name, rom_name_cn_path, thumbnails_di
     # Preserve every row and its original index. Renaming never implies deletion.
 
     items = playlist_manager.get_items()
+    selected = None
+    if selected_entries is not None:
+        if not isinstance(selected_entries, list) or not selected_entries:
+            raise ValueError('请选择需要分析的游戏')
+        selected = {}
+        for entry in selected_entries:
+            if (not isinstance(entry, dict) or type(entry.get('index')) is not int
+                    or not isinstance(entry.get('path'), str) or entry['index'] in selected
+                    or not 0 <= entry['index'] < len(items) or items[entry['index']].get('path') != entry['path']):
+                raise ValueError('列表已变化，请重新读取后选择游戏')
+            selected[entry['index']] = entry['path']
     preferred_disc = preferred_disc_entry(items)
     proposed_changes = []
     boxart_lookup = None
@@ -424,6 +435,8 @@ def analyze_playlist(playlist_path, system_name, rom_name_cn_path, thumbnails_di
 
     dos_gallery = {}
     for i, item in enumerate(items):
+        if selected is not None and i not in selected:
+            continue
         if is_system_resource(item, playlist_system):
             continue
         disc_key = disc_group(path := item.get('path'), item.get('label'), [entry.get('path') for entry in items])

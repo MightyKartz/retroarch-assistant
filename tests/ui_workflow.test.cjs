@@ -163,7 +163,7 @@ test('cancelling native picker unlocks without selecting a new path', async () =
 test('late folder responses cannot replace a newer directory or enable stale selection', async () => {
     const elements={fileModal:{open:true},fileList:{textContent:'',innerHTML:'',appendChild:()=>{}},selectDirBtn:{disabled:false},currentPath:{textContent:''}};
     const pending=[];
-    const context={fileListVersion:0,currentPath:'.',workbenchText:zh=>zh,console,
+    const context={fileListVersion:0,filePickerRoot:null,currentPath:'.',URLSearchParams,workbenchText:zh=>zh,console,
         document:{getElementById:id=>elements[id]},desktopRequest:()=>new Promise(resolve=>pending.push(resolve))};
     vm.createContext(context);
     vm.runInContext(source('loadFileList'),context);
@@ -211,10 +211,11 @@ test('an explicit empty override follows the detected directory instead of a sto
 
 test('a manual artwork override belongs to its library and survives only same-library navigation', () => {
     const elements={retroarch_root:{value:'library-a'},thumbnails_override:{value:'custom-images'}};
-    const context={pathSettingsRoot:'library-a',legacyThumbnailsSetting:false,document:{getElementById:id=>elements[id]}};
+    const context={pathSettingsRoot:'library-a',legacyThumbnailsSetting:false,libraryHome:{device:{storages:[{}]}},document:{getElementById:id=>elements[id]}};
     vm.createContext(context);
     vm.runInContext(source('setLibraryRoot'),context);
     context.setLibraryRoot('library-a');
+    assert.equal(context.libraryHome.device,null);
     assert.equal(elements.thumbnails_override.value,'custom-images');
     context.setLibraryRoot('library-b');
     assert.equal(elements.thumbnails_override.value,'');
@@ -240,7 +241,7 @@ test('all-systems completion applies the analyzed preview job and skips apply wh
         'rom_name_cn_path':{value:''},
     };
     const context={workbench:{operation:null},completionJobIds:new Set(),
-        currentDeviceScan:{directories:{playlists:'/lib/playlists',thumbnails_exists:true}},
+        currentDeviceScan:{directories:{playlists:'/lib/playlists',thumbnails_exists:true}},workbenchOverview:{data:null},
         document:{getElementById:id=>elements[id]},
         beginWorkbenchOperation:()=>true,endWorkbenchOperation:()=>{},
         workbenchText:zh=>zh,getThumbnailsDirectory:()=>'/lib/thumbnails',

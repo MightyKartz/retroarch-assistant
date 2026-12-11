@@ -370,7 +370,7 @@ def test_system_page_uses_minimal_concept():
     assert '!gameLibrary.selection.size' in html
     assert 'outline:2px solid var(--primary)' in html
     assert 'aspect-ratio:3/4' in html
-    assert 'minmax(150px,1fr)' in html
+    assert 'minmax(162px,1fr)' in html
     assert "more.id = 'inspector-more'" in html
     assert 'inspector-more' in html
     assert 'inspector-close' in html

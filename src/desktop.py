@@ -32,11 +32,16 @@ def main():
     parser.add_argument('--initial', default='')
     parser.add_argument('--result')
     parser.add_argument('--self-check', action='store_true')
+    parser.add_argument('--mtp-worker', type=int, help=argparse.SUPPRESS)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--no-browser', action='store_true', help='Start the local service without opening a browser')
     mode.add_argument('--browser', action='store_true', help='Open the workbench in the default browser')
     mode.add_argument('--window', action='store_true', help='Require the standalone desktop window')
     args = parser.parse_args()
+    if args.mtp_worker:
+        from mtp_rpc import worker_main
+        worker_main(args.mtp_worker)
+        return
     if args.pick:
         from native_dialog import helper_pick
         try:
@@ -107,4 +112,7 @@ def main():
 
 
 if __name__ == '__main__':
+    if sys.platform == 'darwin' and '--mtp-worker' not in sys.argv and '--self-check' not in sys.argv and '--pick' not in sys.argv:
+        from mtp_rpc import install
+        install()
     main()

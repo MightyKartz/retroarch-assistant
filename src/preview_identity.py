@@ -21,7 +21,7 @@ def identity_state(change):
     elif source == 'manual_override':
         state = 'confirmed_rule'
     elif change.get('default_recommendation'):
-        state = 'recommended'
+        state = 'candidate'
     elif (translation in {'fuzzy_candidate', 'cross_system_candidate'} or change.get('translation_candidates')
           or change.get('artwork_identity_reason') == 'parent_title' or change.get('artwork_identity_status') == 'ambiguous'):
         state = 'candidate'

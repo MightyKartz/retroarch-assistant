@@ -21,7 +21,8 @@ async function previewTask(scope = null) {
     try {
         if (!await saveConfig('single')) throw new Error(uiText('读取失败'));
         const data = await desktopRequest('/api/playlist/preview', {
-            playlist_path: playlistPath, system_name: systemName, thumbnails_dir: thumbnailsDir, options: getProcessingOptions()
+            playlist_path: playlistPath, system_name: systemName, thumbnails_dir: thumbnailsDir, options: getProcessingOptions(),
+            ...(scope ? {entries:scope.entries.map(([index,path])=>({index,path}))} : {})
         });
         if (data.error) throw new Error(data.error);
 

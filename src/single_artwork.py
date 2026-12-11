@@ -270,12 +270,16 @@ def load_entry(payload):
 def entry_context(payload):
     from rom_paths import rom_filename, rom_title
     playlist, entry = load_entry(payload)
+    index = payload['index']
     filename = sanitize_filename(entry['label']).casefold()
     shared = [{'index': i, 'label': item.get('label'), 'rom_name': rom_filename(item.get('path'))}
               for i, item in enumerate(playlist.items)
               if sanitize_filename(item.get('label')).casefold() == filename]
     suggested = rom_title(entry.get('path')) or entry['label']
-    used = {sanitize_filename(item.get('label')).casefold() for item in playlist.items}
+    # The entry's own label is not a conflict with itself; counting it made every
+    # suggestion gain a pointless "(2)" even when nothing else shared the name.
+    used = {sanitize_filename(item.get('label')).casefold()
+            for i, item in enumerate(playlist.items) if i != index}
     artwork = {}
     root = str(payload.get('thumbnails') or '').strip()
     if root:
