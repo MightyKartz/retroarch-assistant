@@ -10,6 +10,9 @@ from mtp_rpc import Client, MTPInterrupted, operation
 from task_control import TaskCancelled
 
 
+pytestmark = pytest.mark.skipif(os.name == 'nt', reason='The desktop MTP worker uses POSIX pipes and is not used on Windows')
+
+
 @pytest.fixture
 def client(tmp_path):
     worker = tmp_path / 'worker.py'
