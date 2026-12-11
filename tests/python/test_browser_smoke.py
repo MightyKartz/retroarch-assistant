@@ -119,7 +119,7 @@ def test_home_to_library_to_preview(tmp_path, monkeypatch, chrome_binary, viewpo
             return [str(incoming / 'Imported demo.sfc')]
         if kind == 'rom':
             return str(incoming / 'Updated demo.sfc')
-        if initial == home:
+        if not initial or initial == home:
             return str(browse)
         return initial if initial and Path(initial).is_dir() else str(tmp_path / '游戏库/rom-samples/RetroArch/Roms')
 

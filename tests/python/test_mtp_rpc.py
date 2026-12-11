@@ -33,7 +33,7 @@ mtp.upload_file = upload_file
 mtp.devices = devices
 mtp.child_listings = lambda value, names: {name: [{'name':'Cover.png', 'folder':False}] for name in names}
 worker_main(int(sys.argv[1]))
-''' % str(Path(__file__).resolve().parents[2] / 'src'))
+''' % str(Path(__file__).resolve().parents[2] / 'src'), encoding='utf-8')
     proxy = Client([sys.executable, str(worker), str(os.getpid())], idle_timeout=.5)
     yield proxy
     proxy.close()
