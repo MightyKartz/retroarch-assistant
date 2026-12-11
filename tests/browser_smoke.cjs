@@ -1280,8 +1280,9 @@ async function main() {
         t.dispatchEvent(drop);
         gameFilesDropSource({nonce:'skip-n',paths:[c+'/Clash3.sfc']});
     },extC);
-    await waitFor(()=>Boolean(document.querySelector('.game-file-overwrite-dialog')),'skip conflict offered');
-    await evaluate(()=>document.querySelector('.game-file-overwrite-dialog .game-file-skip')?.click());
+    await waitFor(()=>document.querySelector('.game-file-overwrite-dialog[open]')?.textContent.includes('Clash3.sfc'),
+        'skip conflict offered for Clash3.sfc');
+    await click('.game-file-overwrite-dialog[open] .game-file-skip');
     await waitFor(()=>document.querySelector('.game-files-status').textContent.match(/Skipped|已跳过/),'skip result shown');
     assert.equal(await evaluate(()=>window.__addCalls.length),skipBase+1,'skip still submits the batch once');
     assert.equal(await evaluate(()=>window.__addCalls.at(-1).overwrite===undefined),true,'skip carries no overwrite flag');
