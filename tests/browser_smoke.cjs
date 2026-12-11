@@ -257,7 +257,7 @@ async function main() {
     expectedOverviewFailure=true;
     await send('Fetch.fulfillRequest',{requestId:heldOverview,responseCode:503,responseHeaders:[{name:'Content-Type',value:'application/json'}],body:Buffer.from(JSON.stringify({error:'验收模拟：设备暂时离线'})).toString('base64')});
     heldOverview=null;holdOverview=false;
-    await waitFor(()=>document.querySelector('#library-read-actions').hidden===false,'read failure actions');
+    await waitFor(visible,'read failure retry action','#library-read-retry');
     assert.equal(await evaluate(()=>document.activeElement.id),'library-read-retry');
     await screenshot('01-library-read-failure');
     await click('#library-read-retry');
@@ -505,6 +505,8 @@ async function main() {
     await screenshot('02-games');
     await send('Emulation.setDeviceMetricsOverride', {width:390,height:460,deviceScaleFactor:1,mobile:false});
     await send('Emulation.setEmulatedMedia', {features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+    await waitFor(()=>!gameLibrary.loading && !workbench.operation && gameLibrary.key===JSON.stringify(gameLibraryInput()),
+        'selected library ready before opening narrow details');
     const gameScrollTop = await evaluate(()=>{
         setGameLibraryFilter('missing');
         const panel = document.querySelector('.main-panel');
