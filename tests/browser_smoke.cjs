@@ -2163,8 +2163,15 @@ async function main() {
     await screenshot('05-candidate-preview');
     await evaluate(() => { const input = document.querySelector('#artwork-source'); input.focus(); input.select(); });
     await send('Input.insertText', {text:'Unmatched example'});
-    if (!await evaluate(() => document.querySelector('#artwork-kind-Named_Boxarts').checked)) await click('#artwork-kind-Named_Boxarts');
-    await click('#artwork-search');
+    await waitFor(()=>{
+        const input=document.querySelector('#artwork-source');
+        const boxart=document.querySelector('#artwork-kind-Named_Boxarts');
+        const search=document.querySelector('#artwork-search');
+        if (input.value !== 'Unmatched example' || boxart.disabled || search.disabled) return false;
+        if (!boxart.checked) boxart.click();
+        search.click();
+        return true;
+    },'search submitted for the unmatched box art title');
     await waitFor(visible, 'no official results offers alternate source', '#artwork-secondary');
     assert.equal(await evaluate(() => document.querySelector('#artwork-confirm').disabled), true);
     await screenshot('05-no-official-match');
