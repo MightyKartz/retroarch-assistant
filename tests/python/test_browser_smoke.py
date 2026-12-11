@@ -119,9 +119,12 @@ def test_home_to_library_to_preview(tmp_path, monkeypatch, chrome_binary, viewpo
             return [str(incoming / 'Imported demo.sfc')]
         if kind == 'rom':
             return str(incoming / 'Updated demo.sfc')
-        if not initial or initial == home:
+        if initial == home:
             return str(browse)
-        return initial if initial and Path(initial).is_dir() else str(tmp_path / '游戏库/rom-samples/RetroArch/Roms')
+        if initial and Path(initial).is_dir():
+            return initial
+        cartridge_roms = tmp_path / '游戏库/rom-samples/RetroArch/Roms'
+        return str(cartridge_roms if cartridge_roms.is_dir() else browse)
 
     monkeypatch.setattr(native_dialog, 'pick', fake_pick)
     source = tmp_path / 'names'

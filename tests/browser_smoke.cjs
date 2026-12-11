@@ -18,6 +18,7 @@ let holdConfigSave = false;
 let heldConfigSave = null;
 let heldOverview = null;
 let expectedOverviewFailure = false;
+let previousLibraryCover;
 
 function send(method, params = {}) {
     return new Promise((resolve, reject) => {
@@ -47,7 +48,14 @@ socket.addEventListener('message', event => {
         errors.push(message.params.args.map(arg => arg.value || arg.description).join(' '));
     } else if (message.method === 'Network.responseReceived') {
         const {url, status} = message.params.response;
-        if (url.startsWith(baseUrl + '/') && status >= 400 && !(expectedOverviewFailure && url.includes('/api/library/overview') && status === 503)) errors.push(`HTTP ${status}: ${url}`);
+        if (!url.startsWith(baseUrl + '/') || status < 400) return;
+        const request = new URL(url);
+        if (expectedOverviewFailure && request.pathname === '/api/library/overview' && status === 503) return;
+        // A queued image from the previous library may arrive after its root
+        // has been removed from the preview endpoint's allowlist.
+        if (status === 404 && request.pathname === '/api/thumbnail/preview'
+            && portablePath(request.searchParams.get('path')) === previousLibraryCover) return;
+        errors.push(`HTTP ${status}: ${url}`);
     } else if (message.method === 'Fetch.requestPaused') {
         if (message.params.request.url.includes('/api/config')) {
             if (holdConfigSave && message.params.request.method === 'POST') heldConfigSave = message.params.requestId;
@@ -959,7 +967,7 @@ async function main() {
     await evaluate(()=>window.__pasteDone());
     await waitFor(()=>window.__calls?.length===1 && window.__calls[0].finished,'queued batch writes after the paste releases the mutex');
     assert.equal(await evaluate(()=>window.__calls[0].payload.action),'add','batch submission is an import write');
-    assert.equal(await evaluate(()=>window.__calls[0].payload.directory),browsePath,'batch wrote to its original landing');
+    assert.equal(await evaluate(()=>portablePath(window.__calls[0].payload.directory)),portablePath(browsePath),'batch wrote to its original landing');
     await waitFor(()=>document.querySelector('.game-files-status').textContent.match(/Copied|已复制/),'batch shows an explicit result');
     await waitFor(()=>{const s=gameFilesView.snapshot();return !s.changing&&!s.directoryLoading;},'batch write settled before clash drop');
     // C-03e conflict: if the waiting paste created the same name in the
@@ -1346,7 +1354,7 @@ async function main() {
             if(route==='/api/game-files/file-ops')window.__foCalls.push(payload.action);
             if(route.startsWith('/api/game-files/directory?path=')){
                 const dir=decodeURIComponent(route.split('path=')[1]);
-                if(dir===window.__roms&&window.__holdRoms){window.__romsReqs+=1;
+                if(portablePath(dir)===portablePath(window.__roms)&&window.__holdRoms){window.__romsReqs+=1;
                     if(window.__romsReqs===1)
                         return new Promise(r=>{window.__navReady=()=>r(real(route,payload));});
                     if(window.__romsReqs===2){
@@ -2163,6 +2171,7 @@ async function main() {
 
     await click('#workbench-device');
     await evaluate(root=>{const input=document.querySelector('#retroarch_root');input.value=root;input.dispatchEvent(new Event('input',{bubbles:true}));},discRoot);
+    previousLibraryCover = portablePath(boxFile);
     await click('#scan-device-btn');
     await waitFor(()=>!document.querySelector('#desktop-dialog').open && document.querySelectorAll('.playlist-system-tab').length===2,'optical fixture loaded');
     await click('.playlist-system-tab[aria-label="Sega - Saturn"]');
