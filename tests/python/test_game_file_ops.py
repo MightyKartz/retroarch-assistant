@@ -216,14 +216,14 @@ def test_sync_renames_paths_removes_entries_and_reports_unmatched(tmp_path):
     plan = sync.preview(str(root), changes)
     public = plan['public']
     assert [entry['label'] for entry in public['renamed']] == ['B', 'D']
-    assert public['renamed'][1]['new'] == str(roms / 'pack2.zip') + '#inner.gba'
+    assert public['renamed'][1]['new'] == (roms / 'pack2.zip').as_posix() + '#inner.gba'
     assert [entry['label'] for entry in public['removed']] == ['C']
     assert public['unmatched'] == [str(roms / 'ghost.gba')]
     sync.apply(str(root), changes, public['signature'])
     items = json.loads(target.read_text(encoding='utf-8'))['items']
     assert [item['label'] for item in items] == ['A', 'B', 'D']
-    assert items[1]['path'] == str(roms / 'new.gba')
-    assert items[2]['path'] == str(roms / 'pack2.zip') + '#inner.gba'
+    assert items[1]['path'] == (roms / 'new.gba').as_posix()
+    assert items[2]['path'] == (roms / 'pack2.zip').as_posix() + '#inner.gba'
 
 
 def test_sync_rejects_a_stale_signature(tmp_path):
@@ -515,14 +515,14 @@ def test_sync_chains_sequential_renames_and_renamed_then_deleted(tmp_path):
     plan = sync.preview(str(root), changes)
     public = plan['public']
     renamed = {entry['label']: entry['new'] for entry in public['renamed']}
-    assert renamed['chain'] == str(roms / 'C.nes')
-    assert renamed['archive'] == str(roms / 'pack2.zip') + '#inner.nes'
+    assert renamed['chain'] == (roms / 'C.nes').as_posix()
+    assert renamed['archive'] == (roms / 'pack2.zip').as_posix() + '#inner.nes'
     assert [entry['label'] for entry in public['removed']] == ['renamed-then-deleted']
     sync.apply(str(root), changes, public['signature'])
     items = {item['label']: item['path'] for item in json.loads(target.read_text(encoding='utf-8'))['items']}
-    assert items['chain'] == str(roms / 'C.nes')
+    assert items['chain'] == (roms / 'C.nes').as_posix()
     assert 'renamed-then-deleted' not in items
-    assert items['archive'] == str(roms / 'pack2.zip') + '#inner.nes'
+    assert items['archive'] == (roms / 'pack2.zip').as_posix() + '#inner.nes'
     assert items['untouched'] == str(roms / 'keep.nes')
 
 
@@ -536,7 +536,7 @@ def test_sync_dir_rename_then_file_rename_inside_chains(tmp_path):
         {'action': 'rename', 'path': str(roms / 'Disc Renamed' / 'game.cue'), 'to': str(roms / 'Disc Renamed' / 'game2.cue'), 'folder': False},
     ]
     public = sync.preview(str(root), changes)['public']
-    assert public['renamed'][0]['new'] == str(roms / 'Disc Renamed' / 'game2.cue')
+    assert public['renamed'][0]['new'] == (roms / 'Disc Renamed' / 'game2.cue').as_posix()
 
 
 def test_sync_broken_playlist_does_not_block_valid_ones(tmp_path):
@@ -552,7 +552,7 @@ def test_sync_broken_playlist_does_not_block_valid_ones(tmp_path):
     assert [entry['label'] for entry in public['renamed']] == ['A']
     assert [entry['playlist'] for entry in public['failed']] == ['Broken.lpl']
     sync.apply(str(root), changes, public['signature'])
-    assert json.loads(target.read_text(encoding='utf-8'))['items'][0]['path'] == str(roms / 'b.nes')
+    assert json.loads(target.read_text(encoding='utf-8'))['items'][0]['path'] == (roms / 'b.nes').as_posix()
     assert broken.read_bytes() == broken_bytes
 
 
@@ -577,7 +577,7 @@ def test_sync_isolates_a_single_transport_read_failure(tmp_path, monkeypatch):
     assert 'MTP' in public['failed'][0]['error']
     assert public['playlists_total'] == 2 and public['playlists_read'] == 1
     sync.apply(str(root), changes, public['signature'])
-    assert json.loads(target.read_text(encoding='utf-8'))['items'][0]['path'] == str(roms / 'b.nes')
+    assert json.loads(target.read_text(encoding='utf-8'))['items'][0]['path'] == (roms / 'b.nes').as_posix()
     assert extra.read_bytes() == extra_bytes
 
 
@@ -606,7 +606,7 @@ def test_sync_structurally_broken_playlist_does_not_block_valid_ones(tmp_path, p
     assert [entry['playlist'] for entry in public['failed']] == ['Broken.lpl']
     assert public['playlists_total'] == 2 and public['playlists_read'] == 1
     sync.apply(str(root), changes, public['signature'])
-    assert json.loads(target.read_text(encoding='utf-8'))['items'][0]['path'] == str(roms / 'b.nes')
+    assert json.loads(target.read_text(encoding='utf-8'))['items'][0]['path'] == (roms / 'b.nes').as_posix()
     assert broken.read_bytes() == broken_bytes
 
 
@@ -1363,6 +1363,7 @@ def _no_renamex(monkeypatch):
         monkeypatch.setattr(ops, '_renamex_np', fake)
 
 
+@pytest.mark.skipif(os.name == 'nt', reason='Windows prevents unlinking the open placeholder')
 def test_publish_fd_write_never_touches_a_swapped_placeholder(tmp_path, monkeypatch):
     """GF-04-R1(3): the claimed fd writes to our inode; a swapped file is kept."""
     dest = tmp_path / 'dest'
@@ -1558,6 +1559,7 @@ def test_publish_flush_failure_reports_failure_not_success(tmp_path, monkeypatch
     assert not list(dest.glob('*.plcn-*'))
 
 
+@pytest.mark.skipif(os.name == 'nt', reason='Windows prevents unlinking the open placeholder')
 def test_cleanup_never_unlinks_a_swapped_foreign_file(tmp_path, monkeypatch):
     """Closure A: a write failure's cleanup cannot delete a foreign claimant."""
     dest = tmp_path / 'dest'

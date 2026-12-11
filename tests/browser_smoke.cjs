@@ -2,10 +2,12 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const {tmpdir} = require('node:os');
 const {setTimeout: delay} = require('node:timers/promises');
 
 const [websocketUrl, baseUrl, libraryPath, width, height, output, browsePath] = process.argv.slice(2);
 const errors = [];
+const portablePath = value => value?.replaceAll('\\', '/');
 const pending = new Map();
 const socket = new WebSocket(websocketUrl);
 let sequence = 0;
@@ -81,7 +83,7 @@ socket.addEventListener('close', () => {
 
 async function evaluate(fn, ...args) {
     const result = await send('Runtime.evaluate', {
-        expression: `(${fn})(...${JSON.stringify(args)})`,
+        expression: `((portablePath) => (${fn})(...${JSON.stringify(args)}))(${portablePath})`,
         awaitPromise: true, returnByValue: true,
     });
     if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);
@@ -816,7 +818,7 @@ async function main() {
     // C-03(2): two nonce-bound batches in flight at once each write exactly
     // once — the second waits for the first write to finish instead of being
     // silently swallowed by the busy flag.
-    const ext = fs.mkdtempSync(path.join('/tmp','drop-ext-'));
+    const ext = fs.mkdtempSync(path.join(tmpdir(),'drop-ext-'));
     fs.writeFileSync(path.join(ext,'BatchA.txt'),'aaa');
     fs.writeFileSync(path.join(ext,'BatchB.txt'),'bbb');
     await evaluate(()=>{
@@ -826,7 +828,7 @@ async function main() {
             window.__calls.push(entry);
             return new Promise(resolve=>setTimeout(()=>{
                 entry.finished=true;
-                resolve({id:'x',result:{copied:[payload.sources[0].split('/').pop()],replaced:[],skipped:[],
+                resolve({id:'x',result:{copied:[portablePath(payload.sources[0]).split('/').pop()],replaced:[],skipped:[],
                     failed:[],remaining:[],kept:[],leftovers:[],written:[]}});
             },300));
         };});
@@ -847,10 +849,10 @@ async function main() {
     await evaluate(()=>window.__fireB());
     await waitFor(()=>window.__calls?.length===2,'both batches submitted exactly once');
     const order = await evaluate(()=>window.__calls.map(c=>({
-        source:c.payload.sources[0].split('/').pop(),directory:c.payload.directory,after:c.startedAfter})));
+        source:portablePath(c.payload.sources[0]).split('/').pop(),directory:c.payload.directory,after:c.startedAfter})));
     assert.equal(order[0].source,'BatchA.txt','first batch writes its own source');
     assert.equal(order[1].source,'BatchB.txt','second batch writes its own source');
-    assert.equal(order.every(c=>c.directory===browsePath),true,'both land on their own target');
+    assert.equal(order.every(c=>portablePath(c.directory)===portablePath(browsePath)),true,'both land on their own target');
     assert.equal(order[1].after,1,'second write only starts after the first finished');
     await waitFor(()=>window.__calls?.[1]?.finished===true,'second batch write completed');
     await evaluate(()=>{window.runGameJob=window.__origRunGameJob;});
@@ -860,7 +862,7 @@ async function main() {
     fs.mkdirSync(path.join(browsePath,'SubB'),{recursive:true});
     await evaluate(()=>gameFilesView.refresh());
     await waitFor(()=>[...document.querySelectorAll('.game-files-row')]
-        .some(r=>r.dataset.path?.endsWith('/SubA')),'sibling rows visible');
+        .some(r=>portablePath(r.dataset.path)?.endsWith('/SubA')),'sibling rows visible');
     await evaluate((ext,dir)=>{
         window.__calls=[];
         window.runGameJob=(route,payload)=>{
@@ -869,7 +871,7 @@ async function main() {
             return new Promise(resolve=>setTimeout(()=>{entry.finished=true;
                 resolve({id:'x',result:{copied:['x'],replaced:[],skipped:[],failed:[],remaining:[],kept:[],leftovers:[],written:[]}});},150));};
         const rowOf=name=>[...document.querySelectorAll('.game-files-row')]
-            .find(r=>r.dataset.folder==='true'&&r.dataset.path.endsWith('/'+name));
+            .find(r=>r.dataset.folder==='true'&&portablePath(r.dataset.path).endsWith('/'+name));
         const fire=(nonce,stamp,name)=>{const row=rowOf(name);
             row.dispatchEvent(new Event('dragover',{bubbles:true}));
             const drop=new Event('drop',{bubbles:true});
@@ -882,8 +884,8 @@ async function main() {
         gameFilesDropSource({nonce:'sib-a',paths:[ext+'/BatchA.txt']});},ext,browsePath);
     await waitFor(()=>window.__calls?.length===2 && window.__calls.every(c=>c.finished),'sibling batches each wrote once');
     const sibs = await evaluate(()=>window.__calls.map(c=>c.payload.directory));
-    assert.equal(sibs[0].endsWith('/SubB'),true,'reversed first batch wrote into SubB');
-    assert.equal(sibs[1].endsWith('/SubA'),true,'queued sibling wrote into SubA');
+    assert.equal(portablePath(sibs[0]).endsWith('/SubB'),true,'reversed first batch wrote into SubB');
+    assert.equal(portablePath(sibs[1]).endsWith('/SubA'),true,'queued sibling wrote into SubA');
     // The stub's finished flag flips before submitAdd's refresh+cleanup does —
     // a drop into that window finds the table busy and is silently rejected.
     await waitFor(()=>{const s=gameFilesView.snapshot();return !s.changing&&!s.directoryLoading;},'sibling writes settled');
@@ -908,14 +910,14 @@ async function main() {
         gameFilesDropSource({nonce:'nav-n',paths:[ext+'/BatchA.txt']});},ext);
     await waitFor(()=>document.querySelector('.game-files-status').textContent.includes('Checking'),'stale preview in flight');
     await evaluate(()=>{[...document.querySelectorAll('.game-files-row')]
-        .find(r=>r.dataset.folder==='true'&&r.dataset.path.endsWith('/SubA'))?.querySelector('.btn')?.click();});
+        .find(r=>r.dataset.folder==='true'&&portablePath(r.dataset.path).endsWith('/SubA'))?.querySelector('.btn')?.click();});
     await waitFor(()=>document.querySelector('.game-files-status').textContent.match(/expired|失效/),'stale batch reported expired');
     assert.equal(await evaluate(()=>window.__calls.length),0,'no write after navigation');
     await evaluate(()=>{window.desktopRequest=window.__origDR; window.runGameJob=window.__origRunGameJob;});
     // Return to the parent folder for the interleaving scenarios.
     await evaluate(name=>{[...document.querySelectorAll('.game-files-location .btn')].find(b=>b.textContent===name)?.click();},path.basename(browsePath));
     await waitFor(()=>[...document.querySelectorAll('.game-files-row')]
-        .some(r=>r.dataset.path?.endsWith('/SubA')),'back at parent folder');
+        .some(r=>portablePath(r.dataset.path)?.endsWith('/SubA')),'back at parent folder');
     // C-03e: a matched batch keeps its queue slot while a manual paste owns
     // the workbench mutex — after the paste releases it, the batch submits
     // once to its original landing and shows a result.
@@ -1037,7 +1039,7 @@ async function main() {
     await evaluate(()=>window.__previewReady());
     await new Promise(resolve=>setTimeout(resolve,250));
     await evaluate(()=>{[...document.querySelectorAll('.game-files-row')]
-        .find(r=>r.dataset.folder==='true'&&r.dataset.path.endsWith('/SubA'))?.querySelector('.btn')?.click();});
+        .find(r=>r.dataset.folder==='true'&&portablePath(r.dataset.path).endsWith('/SubA'))?.querySelector('.btn')?.click();});
     await evaluate(()=>window.__pasteDone());
     try {
         await waitFor(()=>document.querySelector('.game-files-status').textContent.match(/expired|失效/),
@@ -1052,12 +1054,12 @@ async function main() {
     // C-03d: a user navigation in flight outranks the post-import refresh.
     await evaluate(name=>{[...document.querySelectorAll('.game-files-location .btn')].find(b=>b.textContent===name)?.click();},path.basename(browsePath));
     await waitFor(()=>[...document.querySelectorAll('.game-files-row')]
-        .some(r=>r.dataset.path?.endsWith('/SubA')),'back at parent again');
+        .some(r=>portablePath(r.dataset.path)?.endsWith('/SubA')),'back at parent again');
     fs.mkdirSync(path.join(browsePath,'NavA'),{recursive:true});
     fs.mkdirSync(path.join(browsePath,'Else'),{recursive:true});
     await evaluate(()=>gameFilesView.refresh());
     await waitFor(()=>[...document.querySelectorAll('.game-files-row')]
-        .some(r=>r.dataset.path?.endsWith('/NavA')),'navigation rows visible');
+        .some(r=>portablePath(r.dataset.path)?.endsWith('/NavA')),'navigation rows visible');
     await evaluate(ext=>{
         window.__req=[];
         window.__elseHeld=false;
@@ -1066,7 +1068,7 @@ async function main() {
         window.desktopRequest=(route,payload)=>{
             if(route.startsWith('/api/game-files/directory?path=')){
                 const dir=decodeURIComponent(route.split('path=')[1]);
-                if(dir.endsWith('/Else')&&!window.__elseHeld){
+                if(portablePath(dir).endsWith('/Else')&&!window.__elseHeld){
                     window.__elseHeld=true;
                     window.__req.push('else');
                     return new Promise(r=>{window.__elseReady=()=>r(real(route,payload));});
@@ -1080,7 +1082,7 @@ async function main() {
             return new Promise(r=>{window.__writeDone=()=>{e.finished=true;r({id:'x',result:{copied:['BatchA.txt'],replaced:[],
                 skipped:[],failed:[],remaining:[],kept:[],leftovers:[],written:[]}});};});};
         const row=[...document.querySelectorAll('.game-files-row')]
-            .find(r=>r.dataset.folder==='true'&&r.dataset.path.endsWith('/NavA'));
+            .find(r=>r.dataset.folder==='true'&&portablePath(r.dataset.path).endsWith('/NavA'));
         row.dispatchEvent(new Event('dragover',{bubbles:true}));
         const drop=new Event('drop',{bubbles:true});
         Object.defineProperty(drop,'timeStamp',{value:1201});
@@ -1091,28 +1093,28 @@ async function main() {
     },ext);
     await waitFor(()=>window.__calls?.length===1,'import write submitted to NavA');
     await evaluate(()=>{[...document.querySelectorAll('.game-files-row')]
-        .find(r=>r.dataset.folder==='true'&&r.dataset.path.endsWith('/Else'))?.querySelector('.btn')?.click();});
+        .find(r=>r.dataset.folder==='true'&&portablePath(r.dataset.path).endsWith('/Else'))?.querySelector('.btn')?.click();});
     await waitFor(()=>window.__req?.includes('else'),'Else navigation issued');
     await evaluate(()=>window.__writeDone());        // import completes while /Else is still loading
     await new Promise(resolve=>setTimeout(resolve,300));
-    assert.equal(await evaluate(dir=>window.__req.filter(d=>d===dir).length,browsePath),0,'no stale-root refresh issued during navigation');
+    assert.equal(await evaluate(dir=>window.__req.filter(d=>portablePath(d)===portablePath(dir)).length,browsePath),0,'no stale-root refresh issued during navigation');
     await evaluate(()=>window.__elseReady());
     await waitFor(()=>document.querySelector('.game-files-location [aria-current]')?.textContent==='Else',
         'view landed on Else');
     assert.equal(await evaluate(()=>window.__calls.filter(c=>c.payload.action==='add').length),1,'import wrote exactly once');
-    assert.equal(await evaluate(()=>window.__calls[0].payload.directory.endsWith('/NavA')),true,'write went to NavA');
+    assert.equal(await evaluate(()=>portablePath(window.__calls[0].payload.directory).endsWith('/NavA')),true,'write went to NavA');
     await waitFor(()=>document.querySelector('.game-files-status').textContent.match(/Copied|已复制/),'import result still shown');
     // C-03d reversed: navigation lands first, the write finishes after — the
     // view stays on Else and the completed write still refreshes it.
     await evaluate(name=>{[...document.querySelectorAll('.game-files-location .btn')].find(b=>b.textContent===name)?.click();},path.basename(browsePath));
     await waitFor(()=>[...document.querySelectorAll('.game-files-row')]
-        .some(r=>r.dataset.path?.endsWith('/NavA')),'back at parent once more');
+        .some(r=>portablePath(r.dataset.path)?.endsWith('/NavA')),'back at parent once more');
     await evaluate(ext=>{
         window.__req=[];
         window.__elseHeld=false;
         window.__calls=[];
         const row=[...document.querySelectorAll('.game-files-row')]
-            .find(r=>r.dataset.folder==='true'&&r.dataset.path.endsWith('/NavA'));
+            .find(r=>r.dataset.folder==='true'&&portablePath(r.dataset.path).endsWith('/NavA'));
         row.dispatchEvent(new Event('dragover',{bubbles:true}));
         const drop=new Event('drop',{bubbles:true});
         Object.defineProperty(drop,'timeStamp',{value:1202});
@@ -1123,24 +1125,24 @@ async function main() {
     },ext);
     await waitFor(()=>window.__calls?.length===1,'second import write submitted');
     await evaluate(()=>{[...document.querySelectorAll('.game-files-row')]
-        .find(r=>r.dataset.folder==='true'&&r.dataset.path.endsWith('/Else'))?.querySelector('.btn')?.click();});
+        .find(r=>r.dataset.folder==='true'&&portablePath(r.dataset.path).endsWith('/Else'))?.querySelector('.btn')?.click();});
     await waitFor(()=>window.__req?.includes('else'),'second Else navigation issued');
     await evaluate(()=>window.__elseReady());        // navigation lands before the write finishes
     await waitFor(()=>document.querySelector('.game-files-location [aria-current]')?.textContent==='Else',
         'view on Else before write ends');
     await evaluate(()=>window.__writeDone());
     await waitFor(()=>document.querySelector('.game-files-status').textContent.match(/Copied|已复制/),'late write result shown');
-    await waitFor(()=>window.__req.filter(d=>typeof d==='string'&&d.endsWith('/Else')).length>=1,'visible Else list refreshed after the write');
+    await waitFor(()=>window.__req.filter(d=>typeof d==='string'&&portablePath(d).endsWith('/Else')).length>=1,'visible Else list refreshed after the write');
     assert.equal(await evaluate(()=>document.querySelector('.game-files-location [aria-current]')?.textContent),'Else','view still on Else');
     await evaluate(()=>{window.desktopRequest=window.__realDR3; window.runGameJob=window.__origRunGameJob;});
     // Back to the parent folder for the stale-preview and detail scenarios.
     await evaluate(name=>{[...document.querySelectorAll('.game-files-location .btn')].find(b=>b.textContent===name)?.click();},path.basename(browsePath));
     await waitFor(()=>[...document.querySelectorAll('.game-files-row')]
-        .some(r=>r.dataset.path?.endsWith('/NavA')),'parent listing again');
+        .some(r=>portablePath(r.dataset.path)?.endsWith('/NavA')),'parent listing again');
     // C-03f: a preview sampled before a same-name paste must not submit —
     // the response is stale, the batch re-samples and asks.
-    const extC=fs.mkdtempSync(path.join('/tmp','drop-c1-'));
-    const extD=fs.mkdtempSync(path.join('/tmp','drop-c2-'));
+    const extC=fs.mkdtempSync(path.join(tmpdir(),'drop-c1-'));
+    const extD=fs.mkdtempSync(path.join(tmpdir(),'drop-c2-'));
     fs.writeFileSync(path.join(extC,'Clash.sfc'),'drop-source-bytes');
     fs.writeFileSync(path.join(extD,'Clash.sfc'),'pasted-original');
     await evaluate((c,d)=>{
@@ -1269,7 +1271,7 @@ async function main() {
     fs.writeFileSync(path.join(extC,'BatchA.txt'),'detail-drop');
     await evaluate(()=>gameFilesView.refresh());
     await waitFor(()=>[...document.querySelectorAll('.game-files-row')]
-        .some(r=>r.dataset.path?.endsWith('/DetailA')),'detail target row visible');
+        .some(r=>portablePath(r.dataset.path)?.endsWith('/DetailA')),'detail target row visible');
     await evaluate(c=>{
         window.__calls=[];
         window.__heldA=false;
@@ -1277,7 +1279,7 @@ async function main() {
         window.desktopRequest=(route,payload)=>{
             if(route.startsWith('/api/game-files/directory?path=')){
                 const dir=decodeURIComponent(route.split('path=')[1]);
-                if(dir.endsWith('/DetailA')&&!window.__heldA){window.__heldA=true;
+                if(portablePath(dir).endsWith('/DetailA')&&!window.__heldA){window.__heldA=true;
                     return new Promise(r=>{window.__aReady=()=>r(real(route,payload));});}
             }
             return real(route,payload);
@@ -1289,7 +1291,7 @@ async function main() {
                     .map((p,i)=>({name:'n'+(i+1)+'.sfc',path:p,reason:'写入中断，路径待核对'})),
                 written:[]}});};});};
         const row=[...document.querySelectorAll('.game-files-row')]
-            .find(r=>r.dataset.folder==='true'&&r.dataset.path.endsWith('/DetailA'));
+            .find(r=>r.dataset.folder==='true'&&portablePath(r.dataset.path).endsWith('/DetailA'));
         row.dispatchEvent(new Event('dragover',{bubbles:true}));
         const drop=new Event('drop',{bubbles:true});
         Object.defineProperty(drop,'timeStamp',{value:1401});
@@ -1300,7 +1302,7 @@ async function main() {
     },extC);
     await waitFor(()=>window.__calls?.length===1,'detail import write submitted');
     await evaluate(()=>{[...document.querySelectorAll('.game-files-row')]
-        .find(r=>r.dataset.folder==='true'&&r.dataset.path.endsWith('/DetailA'))?.querySelector('.btn')?.click();});
+        .find(r=>r.dataset.folder==='true'&&portablePath(r.dataset.path).endsWith('/DetailA'))?.querySelector('.btn')?.click();});
     await waitFor(()=>Boolean(window.__aReady),'DetailA navigation held');
     await evaluate(()=>window.__gDone());   // write ends while the nav is in flight
     await waitFor(()=>document.querySelector('.game-files-status').textContent.includes('BatchA.txt'),
@@ -1320,7 +1322,7 @@ async function main() {
     await evaluate(name=>{[...document.querySelectorAll('.game-files-location .btn')]
         .find(b=>b.textContent===name)?.click();},path.basename(browsePath));
     await waitFor(()=>[...document.querySelectorAll('.game-files-row')]
-        .some(r=>r.dataset.path?.endsWith('/DetailA')),'parent listing for replay checks');
+        .some(r=>portablePath(r.dataset.path)?.endsWith('/DetailA')),'parent listing for replay checks');
     // C-03h stale replay: a deferred same-folder refresh that lands after the
     // user moved on must not restore the older task's summary/detail.
     fs.mkdirSync(path.join(browsePath,'ReplayA'),{recursive:true});
@@ -1329,7 +1331,7 @@ async function main() {
     fs.writeFileSync(path.join(extC,'ReplayDrop.bin'),'replay-drop');
     await evaluate(()=>gameFilesView.refresh());
     await waitFor(()=>[...document.querySelectorAll('.game-files-row')]
-        .some(r=>r.dataset.path?.endsWith('/ReplayB')),'replay rows visible');
+        .some(r=>portablePath(r.dataset.path)?.endsWith('/ReplayB')),'replay rows visible');
     await evaluate((roms,c,d)=>{
         window.__extC=c;
         window.__extD=d;
@@ -1358,7 +1360,7 @@ async function main() {
     },browsePath,extC,extD);
     // Enter ReplayA, then start a parent navigation whose response is held.
     await evaluate(()=>{[...document.querySelectorAll('.game-files-row')]
-        .find(r=>r.dataset.folder==='true'&&r.dataset.path.endsWith('/ReplayA'))?.querySelector('.btn')?.click();});
+        .find(r=>r.dataset.folder==='true'&&portablePath(r.dataset.path).endsWith('/ReplayA'))?.querySelector('.btn')?.click();});
     await waitFor(()=>document.querySelector('.game-files-location [aria-current]')?.textContent==='ReplayA','inside ReplayA');
     await evaluate(()=>document.querySelector('.game-files-toolbar button[aria-label*="Parent"],'+
         '.game-files-toolbar button[aria-label*="上级"]')?.click());
@@ -1375,7 +1377,7 @@ async function main() {
     await waitFor(()=>Boolean(window.__rfReady),'deferred parent refresh issued');
     // Move on to ReplayB and finish a newer import before the old refresh returns.
     await evaluate(()=>{[...document.querySelectorAll('.game-files-row')]
-        .find(r=>r.dataset.folder==='true'&&r.dataset.path.endsWith('/ReplayB'))?.querySelector('.btn')?.click();});
+        .find(r=>r.dataset.folder==='true'&&portablePath(r.dataset.path).endsWith('/ReplayB'))?.querySelector('.btn')?.click();});
     await waitFor(()=>document.querySelector('.game-files-location [aria-current]')?.textContent==='ReplayB','inside ReplayB');
     await evaluate(()=>{
         window.__calls=[];
@@ -1421,10 +1423,10 @@ async function main() {
     await evaluate(name=>{[...document.querySelectorAll('.game-files-location .btn')]
         .find(b=>b.textContent===name)?.click();},path.basename(browsePath));
     await waitFor(()=>[...document.querySelectorAll('.game-files-row')]
-        .some(r=>r.dataset.path?.endsWith('/FailA')),'fail target row visible');
+        .some(r=>portablePath(r.dataset.path)?.endsWith('/FailA')),'fail target row visible');
     await evaluate(()=>{window.__holdRoms=true;window.__romsReqs=0;});
     await evaluate(()=>{[...document.querySelectorAll('.game-files-row')]
-        .find(r=>r.dataset.folder==='true'&&r.dataset.path.endsWith('/FailA'))?.querySelector('.btn')?.click();});
+        .find(r=>r.dataset.folder==='true'&&portablePath(r.dataset.path).endsWith('/FailA'))?.querySelector('.btn')?.click();});
     await waitFor(()=>document.querySelector('.game-files-location [aria-current]')?.textContent==='FailA','inside FailA');
     await evaluate(()=>document.querySelector('.game-files-toolbar button[aria-label*="Parent"],'+
         '.game-files-toolbar button[aria-label*="上级"]')?.click());
@@ -1456,13 +1458,13 @@ async function main() {
     await evaluate(()=>{const btns=[...document.querySelectorAll('.game-files-location .btn')];
         btns[btns.length-1]?.click();});
     await waitFor(name=>[...document.querySelectorAll('.game-files-row')]
-        .some(r=>r.dataset.folder==='true'&&r.dataset.path.endsWith('/'+name)),
+        .some(r=>r.dataset.folder==='true'&&portablePath(r.dataset.path).endsWith('/'+name)),
         'parent of browse lists it',path.basename(browsePath));
     await evaluate(name=>{[...document.querySelectorAll('.game-files-row')]
-        .find(r=>r.dataset.folder==='true'&&r.dataset.path.endsWith('/'+name))?.querySelector('.btn')?.click();},
+        .find(r=>r.dataset.folder==='true'&&portablePath(r.dataset.path).endsWith('/'+name))?.querySelector('.btn')?.click();},
         path.basename(browsePath));
     await waitFor(()=>[...document.querySelectorAll('.game-files-row')]
-        .some(r=>r.dataset.path?.endsWith('/WriteC')),'write rows visible');
+        .some(r=>portablePath(r.dataset.path)?.endsWith('/WriteC')),'write rows visible');
     await evaluate(()=>{
         window.__foCalls=[];
         window.__failReads=false;
@@ -1477,7 +1479,7 @@ async function main() {
     });
     // Import: real write into WriteA, then the refresh read fails.
     await evaluate(()=>{[...document.querySelectorAll('.game-files-row')]
-        .find(r=>r.dataset.folder==='true'&&r.dataset.path.endsWith('/WriteA'))?.querySelector('.btn')?.click();});
+        .find(r=>r.dataset.folder==='true'&&portablePath(r.dataset.path).endsWith('/WriteA'))?.querySelector('.btn')?.click();});
     await waitFor(()=>document.querySelector('.game-files-location [aria-current]')?.textContent==='WriteA','inside WriteA');
     await evaluate(()=>{
         window.__failReads=true;
@@ -1503,9 +1505,9 @@ async function main() {
         [...document.querySelectorAll('.game-files-location .btn')]
             .find(b=>b.textContent===name)?.click();},path.basename(browsePath));
     await waitFor(()=>[...document.querySelectorAll('.game-files-row')]
-        .some(r=>r.dataset.path?.endsWith('/WriteB')),'parent rows after import-fail');
+        .some(r=>portablePath(r.dataset.path)?.endsWith('/WriteB')),'parent rows after import-fail');
     await evaluate(()=>{[...document.querySelectorAll('.game-files-row')]
-        .find(r=>r.dataset.folder==='true'&&r.dataset.path.endsWith('/WriteB'))?.querySelector('.btn')?.click();});
+        .find(r=>r.dataset.folder==='true'&&portablePath(r.dataset.path).endsWith('/WriteB'))?.querySelector('.btn')?.click();});
     await waitFor(()=>document.querySelector('.game-files-location [aria-current]')?.textContent==='WriteB','inside WriteB');
     await evaluate(()=>{
         window.__failReads=true;
@@ -1531,12 +1533,12 @@ async function main() {
     await evaluate(name=>{[...document.querySelectorAll('.game-files-location .btn')]
         .find(b=>b.textContent===name)?.click();},path.basename(browsePath));
     await waitFor(()=>[...document.querySelectorAll('.game-files-row')]
-        .some(r=>r.dataset.path?.endsWith('/WriteC')),'parent rows for delete');
+        .some(r=>portablePath(r.dataset.path)?.endsWith('/WriteC')),'parent rows for delete');
     await evaluate(()=>{[...document.querySelectorAll('.game-files-row')]
-        .find(r=>r.dataset.folder==='true'&&r.dataset.path.endsWith('/WriteC'))?.querySelector('.btn')?.click();});
+        .find(r=>r.dataset.folder==='true'&&portablePath(r.dataset.path).endsWith('/WriteC'))?.querySelector('.btn')?.click();});
     await waitFor(()=>document.querySelector('.game-files-location [aria-current]')?.textContent==='WriteC','inside WriteC');
     await evaluate(()=>{[...document.querySelectorAll('.game-files-row')]
-        .find(r=>r.dataset.path?.endsWith('/Gone.bin'))?.querySelector('.btn')?.click();});
+        .find(r=>portablePath(r.dataset.path)?.endsWith('/Gone.bin'))?.querySelector('.btn')?.click();});
     await evaluate(()=>{
         window.__failReads=true;
         document.querySelector('.game-files-toolbar button[aria-label="Delete file"]:not([disabled])')?.click();
@@ -1554,11 +1556,11 @@ async function main() {
     await evaluate(name=>{[...document.querySelectorAll('.game-files-location .btn')]
         .find(b=>b.textContent===name)?.click();},path.basename(browsePath));
     await waitFor(()=>[...document.querySelectorAll('.game-files-row')]
-        .some(r=>r.dataset.path?.endsWith('/WriteA')),'parent listing recovered');
+        .some(r=>portablePath(r.dataset.path)?.endsWith('/WriteA')),'parent listing recovered');
     await evaluate(()=>{[...document.querySelectorAll('.game-files-row')]
-        .find(r=>r.dataset.folder==='true'&&r.dataset.path.endsWith('/WriteA'))?.querySelector('.btn')?.click();});
+        .find(r=>r.dataset.folder==='true'&&portablePath(r.dataset.path).endsWith('/WriteA'))?.querySelector('.btn')?.click();});
     await waitFor(()=>[...document.querySelectorAll('.game-files-row')]
-        .some(r=>r.dataset.path?.endsWith('/WriteDrop.bin')),'written file listed after recovery');
+        .some(r=>portablePath(r.dataset.path)?.endsWith('/WriteDrop.bin')),'written file listed after recovery');
     assert.equal(await evaluate(()=>window.__foCalls.length),0,'recovery issued only reads');
     await evaluate(()=>{window.desktopRequest=window.__realDR8;window.runGameJob=window.__origRunGameJob;});
     // C-03k: a write-refresh in flight while a navigation fails — both
@@ -1571,7 +1573,7 @@ async function main() {
     await evaluate(name=>{[...document.querySelectorAll('.game-files-location .btn')]
         .find(b=>b.textContent===name)?.click();},path.basename(browsePath));
     await waitFor(()=>[...document.querySelectorAll('.game-files-row')]
-        .some(r=>r.dataset.path?.endsWith('/NavL')),'nav-fail rows visible');
+        .some(r=>portablePath(r.dataset.path)?.endsWith('/NavL')),'nav-fail rows visible');
     await evaluate(()=>{
         window.__foCalls=[];window.__foFull=[];
         const real=window.desktopRequest;
@@ -1581,13 +1583,13 @@ async function main() {
                 window.__foFull.push({dir:payload.directory,srcs:payload.sources});}
             if(route.startsWith('/api/game-files/directory?path=')){
                 const dir=decodeURIComponent(route.split('path=')[1]);
-                if(dir===window.__holdDir){window.__holdDir=null;
+                if(portablePath(dir)===portablePath(window.__holdDir)){window.__holdDir=null;
                     const sampled=real(route,payload);   // request now, deliver later
                     return new Promise(r=>{window.__refReady=()=>sampled.then(r,r);});}
-                if(dir===window.__navHoldDir){window.__navHoldDir=null;
+                if(portablePath(dir)===portablePath(window.__navHoldDir)){window.__navHoldDir=null;
                     const sampled=real(route,payload);   // held successful navigation
                     return new Promise((r,x)=>{window.__navReady=()=>sampled.then(r,x);});}
-                if(dir===window.__failDir){window.__failDir=null;
+                if(portablePath(dir)===portablePath(window.__failDir)){window.__failDir=null;
                     if(window.__failNow)return Promise.reject(new Error('folder B unreadable'));
                     return new Promise((r,x)=>{window.__navFail=()=>x(new Error('folder B unreadable'));});}
             }
@@ -1596,7 +1598,7 @@ async function main() {
     });
     const enterDir=async name=>{
         await evaluate(n=>{[...document.querySelectorAll('.game-files-row')]
-            .find(r=>r.dataset.folder==='true'&&r.dataset.path.endsWith('/'+n))?.querySelector('.btn')?.click();},name);
+            .find(r=>r.dataset.folder==='true'&&portablePath(r.dataset.path).endsWith('/'+n))?.querySelector('.btn')?.click();},name);
         await waitFor(n=>document.querySelector('.game-files-location [aria-current]')?.textContent===n,
             'inside '+name,name);
     };
@@ -1617,7 +1619,7 @@ async function main() {
         assert.equal(fs.readFileSync(path.join(browsePath,dir,file1),'utf8'),bytes,dir+' bytes on disk');
         assert.equal(fs.existsSync(path.join(browsePath,dir,file2)),false,dir+' second batch never wrote');
         assert.equal(await evaluate((d,f1)=>{const f=window.__foFull;return f.length===1
-            &&f[0].dir.endsWith('/'+d)&&f[0].srcs.some(s=>s.endsWith('/'+f1));},dir,file1),true,
+            &&portablePath(f[0].dir).endsWith('/'+d)&&f[0].srcs.some(s=>portablePath(s).endsWith('/'+f1));},dir,file1),true,
             dir+' only the first batch submitted to its target');
     };
     // Shared recovery: back to the parent listing and into the target — the
@@ -1626,10 +1628,10 @@ async function main() {
         await evaluate(name=>{[...document.querySelectorAll('.game-files-location .btn')]
             .find(b=>b.textContent===name)?.click();},path.basename(browsePath));
         await waitFor(d=>[...document.querySelectorAll('.game-files-row')]
-            .some(r=>r.dataset.path?.endsWith('/'+d)),'parent listing for '+dir,dir);
+            .some(r=>portablePath(r.dataset.path)?.endsWith('/'+d)),'parent listing for '+dir,dir);
         await enterDir(dir);
         await waitFor(f1=>[...document.querySelectorAll('.game-files-row')]
-            .some(r=>r.dataset.path?.endsWith('/'+f1)),dir+' batch file listed after recovery',file1);
+            .some(r=>portablePath(r.dataset.path)?.endsWith('/'+f1)),dir+' batch file listed after recovery',file1);
         assert.equal(await evaluate(()=>/expired|失效/.test(document.querySelector('.game-files-status').textContent)),false,
             dir+' no settled notice replayed on recovery');
         assert.equal(await evaluate(()=>window.__foCalls.length),1,dir+' recovery issued no extra writes');
@@ -1642,7 +1644,7 @@ async function main() {
     await waitFor(()=>Boolean(window.__refReady),'K write refresh held');
     assert.equal(await evaluate(()=>window.__foCalls.filter(a=>a==='add').length),1,'K import wrote once');
     await evaluate(()=>{[...document.querySelectorAll('.game-files-row')]
-        .find(r=>r.dataset.folder==='true'&&r.dataset.path.endsWith('/KSub'))?.querySelector('.btn')?.click();});
+        .find(r=>r.dataset.folder==='true'&&portablePath(r.dataset.path).endsWith('/KSub'))?.querySelector('.btn')?.click();});
     await waitFor(()=>document.querySelector('.game-files-status').textContent.includes('folder B unreadable'),
         'KSub read error shown first');
     await evaluate(()=>window.__refReady());   // stale refresh returns after the error
@@ -1658,14 +1660,14 @@ async function main() {
     await evaluate(name=>{[...document.querySelectorAll('.game-files-location .btn')]
         .find(b=>b.textContent===name)?.click();},path.basename(browsePath));
     await waitFor(()=>[...document.querySelectorAll('.game-files-row')]
-        .some(r=>r.dataset.path?.endsWith('/NavL')),'back at parent for order 2');
+        .some(r=>portablePath(r.dataset.path)?.endsWith('/NavL')),'back at parent for order 2');
     await enterDir('NavL');
     await evaluate(dir=>{window.__holdDir=dir;window.__failDir=dir+'/LSub';window.__failNow=false;
         window.__refReady=null;window.__navFail=null;},browsePath+'/NavL');
     await dropFile(path.join(extC,'LDrop.bin'),'ln',1702);
     await waitFor(()=>Boolean(window.__refReady),'L write refresh held');
     await evaluate(()=>{[...document.querySelectorAll('.game-files-row')]
-        .find(r=>r.dataset.folder==='true'&&r.dataset.path.endsWith('/LSub'))?.querySelector('.btn')?.click();});
+        .find(r=>r.dataset.folder==='true'&&portablePath(r.dataset.path).endsWith('/LSub'))?.querySelector('.btn')?.click();});
     await waitFor(()=>Boolean(window.__navFail),'LSub navigation held');
     await evaluate(()=>window.__refReady());   // stale refresh first — result parked
     await evaluate(()=>window.__navFail());    // then the navigation fails
@@ -1681,7 +1683,7 @@ async function main() {
     await evaluate(name=>{[...document.querySelectorAll('.game-files-location .btn')]
         .find(b=>b.textContent===name)?.click();},path.basename(browsePath));
     await waitFor(()=>[...document.querySelectorAll('.game-files-row')]
-        .some(r=>r.dataset.path?.endsWith('/NavL')),'parent listing after fail');
+        .some(r=>portablePath(r.dataset.path)?.endsWith('/NavL')),'parent listing after fail');
     await new Promise(resolve=>setTimeout(resolve,300));
     assert.equal(await evaluate(()=>/Copied|已复制|expired|失效/.test(document.querySelector('.game-files-status').textContent)),false,
         'settled result did not replay on the next navigation');
@@ -1691,7 +1693,7 @@ async function main() {
     fs.writeFileSync(path.join(extC,'MDrop1.bin'),'m-drop1-bytes');
     fs.writeFileSync(path.join(extC,'MDrop2.bin'),'m-drop2-bytes');
     await waitFor(()=>[...document.querySelectorAll('.game-files-row')]
-        .some(r=>r.dataset.path?.endsWith('/NavM')),'nav-m row visible');
+        .some(r=>portablePath(r.dataset.path)?.endsWith('/NavM')),'nav-m row visible');
     await enterDir('NavM');
     await evaluate(dir=>{window.__holdDir=dir;window.__failDir=dir+'/MSub';window.__failNow=true;
         window.__refReady=null;window.__navFail=null;window.__foCalls=[];window.__foFull=[];},browsePath+'/NavM');
@@ -1700,7 +1702,7 @@ async function main() {
     await waitFor(()=>Boolean(window.__refReady),'M write refresh held');
     assert.equal(await evaluate(()=>window.__foCalls.filter(a=>a==='add').length),1,'M first batch wrote once');
     await evaluate(()=>{[...document.querySelectorAll('.game-files-row')]
-        .find(r=>r.dataset.folder==='true'&&r.dataset.path.endsWith('/MSub'))?.querySelector('.btn')?.click();});
+        .find(r=>r.dataset.folder==='true'&&portablePath(r.dataset.path).endsWith('/MSub'))?.querySelector('.btn')?.click();});
     await waitFor(()=>document.querySelector('.game-files-status').textContent.includes('folder B unreadable'),
         'MSub read error shown first');
     await evaluate(()=>window.__refReady());   // stale refresh returns; the queue then dequeues batch 2
@@ -1721,7 +1723,7 @@ async function main() {
     await evaluate(name=>{[...document.querySelectorAll('.game-files-location .btn')]
         .find(b=>b.textContent===name)?.click();},path.basename(browsePath));
     await waitFor(()=>[...document.querySelectorAll('.game-files-row')]
-        .some(r=>r.dataset.path?.endsWith('/NavN')),'nav-n row visible');
+        .some(r=>portablePath(r.dataset.path)?.endsWith('/NavN')),'nav-n row visible');
     await enterDir('NavN');
     await evaluate(dir=>{window.__holdDir=dir;window.__failDir=dir+'/NSub';window.__failNow=false;
         window.__refReady=null;window.__navFail=null;window.__foCalls=[];window.__foFull=[];},browsePath+'/NavN');
@@ -1730,7 +1732,7 @@ async function main() {
     await waitFor(()=>Boolean(window.__refReady),'N write refresh held');
     assert.equal(await evaluate(()=>window.__foCalls.filter(a=>a==='add').length),1,'N first batch wrote once');
     await evaluate(()=>{[...document.querySelectorAll('.game-files-row')]
-        .find(r=>r.dataset.folder==='true'&&r.dataset.path.endsWith('/NSub'))?.querySelector('.btn')?.click();});
+        .find(r=>r.dataset.folder==='true'&&portablePath(r.dataset.path).endsWith('/NSub'))?.querySelector('.btn')?.click();});
     await waitFor(()=>Boolean(window.__navFail),'NSub navigation held');
     await evaluate(()=>window.__refReady());   // stale refresh first — batch 2 expires during the wait
     await waitFor(()=>/expired|失效/.test(document.querySelector('.game-files-status').textContent),
@@ -1755,7 +1757,7 @@ async function main() {
     await evaluate(name=>{[...document.querySelectorAll('.game-files-location .btn')]
         .find(b=>b.textContent===name)?.click();},path.basename(browsePath));
     await waitFor(()=>[...document.querySelectorAll('.game-files-row')]
-        .some(r=>r.dataset.path?.endsWith('/NavP')),'nav-p row visible');
+        .some(r=>portablePath(r.dataset.path)?.endsWith('/NavP')),'nav-p row visible');
     await enterDir('NavP');
     await evaluate(dir=>{window.__holdDir=dir;window.__navHoldDir=dir+'/PSub';
         window.__refReady=null;window.__navReady=null;window.__foCalls=[];window.__foFull=[];},browsePath+'/NavP');
@@ -1764,7 +1766,7 @@ async function main() {
     await waitFor(()=>Boolean(window.__refReady),'P write refresh held');
     assert.equal(await evaluate(()=>window.__foCalls.filter(a=>a==='add').length),1,'P first batch wrote once');
     await evaluate(()=>{[...document.querySelectorAll('.game-files-row')]
-        .find(r=>r.dataset.folder==='true'&&r.dataset.path.endsWith('/PSub'))?.querySelector('.btn')?.click();});
+        .find(r=>r.dataset.folder==='true'&&portablePath(r.dataset.path).endsWith('/PSub'))?.querySelector('.btn')?.click();});
     await waitFor(()=>Boolean(window.__navReady),'PSub navigation held');
     await evaluate(()=>window.__refReady());   // stale refresh first — write parks, batch 2 expires in the wait
     await waitFor(()=>/expired|失效/.test(document.querySelector('.game-files-status').textContent),
@@ -1787,7 +1789,7 @@ async function main() {
     await evaluate(name=>{[...document.querySelectorAll('.game-files-location .btn')]
         .find(b=>b.textContent===name)?.click();},path.basename(browsePath));
     await waitFor(()=>[...document.querySelectorAll('.game-files-row')]
-        .some(r=>r.dataset.path?.endsWith('/NavQ')),'nav-q row visible');
+        .some(r=>portablePath(r.dataset.path)?.endsWith('/NavQ')),'nav-q row visible');
     await enterDir('NavQ');
     await evaluate(dir=>{window.__holdDir=dir;window.__navHoldDir=dir+'/QSub';
         window.__refReady=null;window.__navReady=null;window.__foCalls=[];window.__foFull=[];},browsePath+'/NavQ');
@@ -1796,7 +1798,7 @@ async function main() {
     await waitFor(()=>Boolean(window.__refReady),'Q write refresh held');
     assert.equal(await evaluate(()=>window.__foCalls.filter(a=>a==='add').length),1,'Q first batch wrote once');
     await evaluate(()=>{[...document.querySelectorAll('.game-files-row')]
-        .find(r=>r.dataset.folder==='true'&&r.dataset.path.endsWith('/QSub'))?.querySelector('.btn')?.click();});
+        .find(r=>r.dataset.folder==='true'&&portablePath(r.dataset.path).endsWith('/QSub'))?.querySelector('.btn')?.click();});
     await waitFor(()=>Boolean(window.__navReady),'QSub navigation held');
     await evaluate(()=>window.__navReady());   // the navigation lands first
     await waitFor(()=>document.querySelector('.game-files-location [aria-current]')?.textContent==='QSub',
