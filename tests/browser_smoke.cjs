@@ -1826,12 +1826,14 @@ async function main() {
     assert.equal(await evaluate(()=>document.querySelector('#gm-destination-fields').hidden),true);
     assert.equal(await evaluate(()=>document.querySelector('#gm-dialog header button').getAttribute('aria-label')),'Cancel');
     await screenshot('02-game-import-empty');
+    await waitFor(()=>gameManagement.preview && !document.querySelector('#gm-apply').disabled,'first analysis ready');
+    const initialAnalysis = await evaluate(()=>gameManagement.analysisToken);
     await click('#gm-pick-files');
-    await waitFor(()=>document.querySelector('#gm-sources')?.textContent.includes('Imported demo.sfc'),'game files selected');
-    await waitFor(()=>!gameManagement.busy&&!document.querySelector('#gm-apply').hidden
-        && document.querySelector('#gm-apply').textContent==='Import 1 game','auto analysis ready');
+    await waitFor(token=>gameManagement.analysisToken > token && gameManagement.preview
+        && !document.querySelector('#gm-apply').disabled
+        && document.querySelector('#gm-apply').textContent==='Import 1 game','new selection analyzed',initialAnalysis);
     await click('#gm-change-destination');
-    assert.equal(await evaluate(()=>document.querySelector('#gm-destination-fields').hidden),false);
+    await waitFor(()=>!document.querySelector('#gm-destination-fields').hidden,'destination fields opened');
     await screenshot('02-game-import-destination');
     await evaluate(libraryPath=>{const input=document.querySelector('#gm-destination');input.value=libraryPath+'/Roms/SNES';input.dispatchEvent(new Event('input',{bubbles:true}));},libraryPath);
     await waitFor(()=>document.querySelector('#gm-apply').disabled,'destination change invalidates analysis');
