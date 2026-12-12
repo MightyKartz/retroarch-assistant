@@ -29,7 +29,7 @@ def source_path(config_path=None, name_source=None):
         return Path(name_source)
     config = Path(config_path or app_paths.config_path())
     try:
-        settings = json.loads(config.read_text())
+        settings = json.loads(config.read_text(encoding='utf-8'))
     except (OSError, ValueError):
         settings = {}
     return Path(settings.get('rom_name_cn_path') or app_paths.default_source())

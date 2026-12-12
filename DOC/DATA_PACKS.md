@@ -1,6 +1,6 @@
 # 名称数据包与安全写回
 
-适用于 2026-09-16 的开发分支；尚未发布为新版本。后续桌面改造已提供数据库/任务/恢复 UI，默认配置和缓存已迁至用户目录，详见 [DESKTOP_GUIDE.md](DESKTOP_GUIDE.md)。下文较早的 `.plcn_runtime` 路径是显式构建示例，不再是默认运行位置。
+此页面向维护名称数据和检查写回结果的用户。桌面操作与数据位置见[使用指南](DESKTOP_GUIDE.md)。
 
 ## 更新名称数据
 
@@ -10,25 +10,25 @@
 
 ```bash
 # 从仓库内数据构建可重复使用的离线快照
-python src/retroarch_assistant.py data build --source data/rom-name-cn --output .plcn_runtime/packs/bundled
+python src/retroarch_assistant.py data build --source data/rom-name-cn --output output/packs/bundled
 
 # 从 yingw/rom-name-cn 获取数据：先把 ref 解析为固定 commit，再构建
-python src/retroarch_assistant.py data fetch --ref master --output .plcn_runtime/packs/upstream
+python src/retroarch_assistant.py data fetch --ref master --output output/packs/upstream
 
 # 校验数据库、源文件指纹与 schema；查看各平台记录数和空译名数
-python src/retroarch_assistant.py data inspect --pack .plcn_runtime/packs/upstream
+python src/retroarch_assistant.py data inspect --pack output/packs/upstream
 
 # 对比同一 (system, english_name) 的记录变化
-python src/retroarch_assistant.py data compare --before .plcn_runtime/packs/bundled --after .plcn_runtime/packs/upstream
+python src/retroarch_assistant.py data compare --before output/packs/bundled --after output/packs/upstream
 
 # 只有这一步切换配置中的数据源
-python src/retroarch_assistant.py data activate --pack .plcn_runtime/packs/upstream
+python src/retroarch_assistant.py data activate --pack output/packs/upstream
 
 # 恢复上一次数据源，可再次执行以切换回来
 python src/retroarch_assistant.py data rollback
 ```
 
-自定义配置路径放在子命令前：`python src/retroarch_assistant.py data --config /path/config.json activate --pack /path/pack`。切换后刷新 Web UI，再重新生成预览；已打开的旧预览不会重新计算。CLI 显式传入的 `--rom-name-cn-path` 优先于配置。
+自定义配置路径放在子命令前：`python src/retroarch_assistant.py data --config /path/config.json activate --pack /path/pack`。切换后重新打开应用并生成预览；已打开的旧预览不会重新计算。CLI 显式传入的 `--rom-name-cn-path` 优先于配置。
 
 包目录包含 `manifest.json`、只读打开的 `catalog.sqlite3` 和 `rom-name-cn/` 源文件副本。manifest 记录来源仓库、固定 commit（本地构建则为 `local-snapshot`）、构建时间、schema、SHA-256 和按平台统计。下载和构建不会自动激活，不会修改原始 CSV 或人工修正规则。
 
@@ -51,27 +51,13 @@ python src/retroarch_assistant.py data rollback
 
 协作锁约束 RetroArch 助手任务，不能锁住 RetroArch 或其他程序；最后一次比较与替换之间也不是跨程序事务。建议处理时关闭 RetroArch，避免其退出时覆盖列表。实机 ADB、断电恢复及网络文件系统原子性仍需发布前验证。
 
-恢复列表时先停止相关任务，找到输出中的 `backup_path`，保留当前文件，再用对应备份恢复。ADB 备份在设备上。若 RetroArch 助手异常退出留下 `.plcn-lock`，先确认没有该文件的任务在运行，再移除锁文件。本地列表现可通过“恢复”页面处理，ADB 仍需手动恢复。
+恢复列表时先停止相关任务，找到输出中的 `backup_path`，保留当前文件，再用对应备份恢复。ADB 备份在设备上。若 RetroArch 助手异常退出留下 `.plcn-lock`，先确认没有该文件的任务在运行，再移除锁文件。恢复前核对备份对应的列表路径和当前文件。
 
 ## 图片状态
 
 预览分别检查封面、截图和标题图，区分存在、损坏、可复用英文名图片、缺失和缺少来源。更名后优先复制本地有效英文名图片；下载后验证 PNG，再原子保存。HTTP 404、无效图片、其他 HTTP 错误与网络/写入失败分别报告。
 
-同一图片任务合并下载；不同英文来源落到同一中文文件名时报告 `filename_collision`，需保留地区/版本区分。现有图片的格式有效性不等于游戏身份正确，仍需人工核对。当前 resolver 提供按 ROM 文件名查图的接口，UI 尚未接入对应的 RetroArch 设置读取；完整在线图片索引与失败缓存属于后续阶段。
-
-## 本地服务和开发验证
-
-服务只监听 `127.0.0.1`。端口 7777 被占用时使用系统分配的端口，不终止其他进程。浏览器会话 cookie、Host、Origin 与 Fetch Metadata 检查用于阻止跨站调用本地 API；不提供任意静态文件下载。它不是面向公网的服务，也不替代操作系统的本机访问控制。
-
-```bash
-python -m pip install -r requirements.txt pytest
-python -m pytest -q -rs
-python -m compileall -q src
-python scripts/check_ui_js.py
-git diff --check
-```
-
-最后一项脚本需要 Node.js。回归测试使用临时 SQLite、离线小型 DAT、模拟 HTTP 和 ADB，不依赖用户缓存，不修改真实 ROM。CI 配置覆盖三个系统与 Python 3.9/3.13；本次本地验证环境为 Windows / Python 3.13，不能据此宣称其它平台或打包产物已验证。
+同一图片任务合并下载；不同英文来源落到同一中文文件名时报告 `filename_collision`，需保留地区/版本区分。现有图片的格式有效性不等于游戏身份正确，仍需人工核对。
 
 ## 完整标题别名
 

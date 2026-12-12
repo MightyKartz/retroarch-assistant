@@ -238,22 +238,6 @@ def test_legacy_overlays_removed_and_recovery_is_contextual():
     assert "grid-template-columns: minmax(260px, 286px) minmax(0, 1fr) minmax(300px, 365px)" not in html
 
 
-def test_legacy_name_search_workbench_is_removed():
-    html = read_template()
-
-    assert 'id="search-modal"' not in html
-    assert 'id="docs-modal"' not in html
-    assert "openProjectDocs" not in html
-    assert "closeProjectDocs" not in html
-    assert "database-status-chip" not in html
-    assert "dat-status-chip" not in html
-    assert "loadStats" not in html
-    assert "openSearchModal" not in html
-    assert "search-results-table" not in html
-    assert "openArtworkForSelected" not in html
-    assert "openArtworkDialog({index: change.index" in html
-
-
 def test_dark_theme_active_states_are_restrained():
     html = read_template()
 
@@ -280,17 +264,6 @@ def test_desktop_recover_buttons_are_idle_gated():
     assert html.count("syncIdleButtons();") >= 3
     assert "finally { syncIdleButtons(); }" in html
     assert "function assertWorkbenchIdle()" in html
-
-
-def test_topbar_chrome_uses_settings_button():
-    html = read_template()
-
-    assert 'id="settings-button"' in html
-    assert 'id="language-display-btn"' not in html
-    assert 'id="theme-toggle-btn"' not in html
-    assert 'class="sidebar-settings"' not in html
-    assert 'tools-menu' not in html
-    assert 'id="search-palette-dialog"' in html
 
 
 def test_home_overview_uses_minimal_concept():

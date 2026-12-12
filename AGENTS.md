@@ -15,8 +15,7 @@ find . -name '._*' -delete   # 含 .git 与 dist/
 
 ## 测试
 
-- Python：`python3 -m pytest`（`pytest.ini` 已限定 `tests/python`，约 2.5 分钟，
-  613 项；`test_browser_smoke.py` 会真启 Chrome，占大部分时间）。
+- Python：`python3 -m pytest`（`pytest.ini` 限定 `tests/python`，包含 Node 行为测试和 Chrome 冒烟测试）。
 - JS 语法/事件处理器：`python3 scripts/check_ui_js.py`。
 - Node 单测：`node tests/<name>.test.cjs`（`browser_smoke.cjs` 需 ws 参数，
   不能单独跑，由 pytest 驱动）。
@@ -34,13 +33,7 @@ find . -name '._*' -delete   # 含 .git 与 dist/
   （`codesign -s - --force --all-architectures --timestamp
   --entitlements packaging/macos-entitlements.plist --deep "dist/RetroArch Assistant.app"`），
   然后 `--skip-build` 重跑脚本完成 verify + self-check。
-- `hdiutil create -srcfolder` 会从 srcfolder 所在卷推断 DMG 文件系统：staging 在
-  ExFAT 上时会走 `newfs_exfat` 并以 "bad volume name" 拒绝带空格的卷名
-  （报 "操作不被允许"）。手动补建加 `-fs HFS+`，或把 staging 放到 APFS。
-- 拷贝已签名的 .app 一律用 `ditto`，不要用 `cp -R`：cp 读取 ExFAT 源时会让
-  `._*` 在 dist 里重新生成并原样拷进目标，破坏签名（verify 报 "a sealed
-  resource is missing"）；ditto 把 AppleDouble 合并为 xattr，目标不产生 `._*`。
-  DMG staging 同理。
+- 打包脚本用临时目录和 HFS+ 构建 DMG，并用 `ditto` 复制已签名的 app。手动复制也用 `ditto`，避免把 AppleDouble 拷进 bundle。
 - self-check：`RETROARCH_ASSISTANT_HOME=$(mktemp -d)` 运行
   `Contents/MacOS/RetroArchAssistant --self-check`，结果写到该目录的
   `self-check.json`（stdout 无输出，需要 `RETROARCH_ASSISTANT_HOME`，否则静默退出码 1）。
