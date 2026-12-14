@@ -1,7 +1,7 @@
 /* Local-copy storage workflow: source/library/input changes invalidate the server analysis. */
-const OPTICAL_SYSTEMS=new Set(['Sega - Saturn','Sony - PlayStation','NEC - PC Engine CD - TurboGrafx-CD']);
+const OPTICAL_SYSTEMS=new Set(['Sega - Saturn','Sony - PlayStation','Sega - Dreamcast','NEC - PC Engine CD - TurboGrafx-CD']);
 const STORAGE_SYSTEMS=new Set([...OPTICAL_SYSTEMS,'Nintendo - Nintendo Entertainment System','Nintendo - Super Nintendo Entertainment System','Nintendo - Game Boy','Nintendo - Game Boy Color','Nintendo - Game Boy Advance','Sega - Mega Drive - Genesis']);
-const STORAGE_ALIASES={NES:'Nintendo - Nintendo Entertainment System',SNES:'Nintendo - Super Nintendo Entertainment System',GB:'Nintendo - Game Boy',GBC:'Nintendo - Game Boy Color',GBA:'Nintendo - Game Boy Advance',MD:'Sega - Mega Drive - Genesis',SS:'Sega - Saturn',PS1:'Sony - PlayStation'};
+const STORAGE_ALIASES={NES:'Nintendo - Nintendo Entertainment System',SNES:'Nintendo - Super Nintendo Entertainment System',GB:'Nintendo - Game Boy',GBC:'Nintendo - Game Boy Color',GBA:'Nintendo - Game Boy Advance',MD:'Sega - Mega Drive - Genesis',SS:'Sega - Saturn',PS1:'Sony - PlayStation',DC:'Sega - Dreamcast'};
 function storagePlaylist(opticalOnly){
     const wanted=opticalOnly?OPTICAL_SYSTEMS:STORAGE_SYSTEMS;
     const sysOf=system=>STORAGE_ALIASES[system]||system||'';

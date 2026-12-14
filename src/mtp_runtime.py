@@ -5,7 +5,9 @@ import ctypes.util
 from contextlib import contextmanager
 import hashlib
 import json
+import plistlib
 import re
+import subprocess
 from pathlib import Path
 import tempfile
 import sys
@@ -179,6 +181,34 @@ def join(root, *parts):
     return uri(serial, storage, '/'.join(path + list(parts)))
 
 
+def _usb_serial_lookup():
+    if sys.platform != 'darwin':
+        return {}, {}
+    try:
+        result = subprocess.run(['ioreg', '-r', '-c', 'IOUSBHostDevice', '-a'], capture_output=True, timeout=8, check=True)
+        if not result.stdout.strip():
+            return {}, {}
+        devices = plistlib.loads(result.stdout)
+    except Exception:
+        return {}, {}
+    by_addr, by_vid_pid, counts = {}, {}, {}
+    for device in devices:
+        serial = str(device.get('USB Serial Number') or '').strip()
+        vid, pid = device.get('idVendor'), device.get('idProduct')
+        if not serial or vid is None or pid is None:
+            continue
+        addr = device.get('USB Address')
+        if addr is not None:
+            by_addr[(vid, pid, addr)] = serial
+        key = (vid, pid)
+        counts[key] = counts.get(key, 0) + 1
+        by_vid_pid[key] = serial
+    for key, count in counts.items():
+        if count > 1:
+            by_vid_pid.pop(key, None)
+    return by_addr, by_vid_pid
+
+
 def devices():
     with _lock:
         if _sessions:
@@ -201,8 +231,11 @@ def devices():
         if result:
             raise MTPDetectFailed('MTP 设备枚举失败')
         found = []
+        by_addr, by_vid_pid = _usb_serial_lookup()
         try:
             for index in range(count.value):
+                entry = raw[index].entry
+                usb_serial = by_addr.get((entry.vid, entry.pid, raw[index].number)) or by_vid_pid.get((entry.vid, entry.pid), '')
                 handle = lib.LIBMTP_Open_Raw_Device_Uncached(C.byref(raw[index]))
                 if not handle:
                     # No handle means the USB node itself is unusable. Telling the
@@ -233,8 +266,11 @@ def devices():
                 storage = handle.contents.storage
                 while storage:
                     info = storage.contents
-                    found.append({'serial': serial, 'device_name': device_name, 'storage': info.id, 'label': (info.name or b'Android').decode(),
-                                  'path': uri(serial, info.id), 'transport': 'mtp'})
+                    item = {'serial': serial, 'device_name': device_name, 'storage': info.id, 'label': (info.name or b'Android').decode(),
+                            'path': uri(serial, info.id), 'transport': 'mtp'}
+                    if usb_serial:
+                        item['usb_serial'] = usb_serial
+                    found.append(item)
                     storage = info.next
         finally:
             _libc.free(raw)

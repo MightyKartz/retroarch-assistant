@@ -187,10 +187,17 @@ test('inspector labels playlist default cores honestly and uses system-specific 
     installInspectorFixture(context, document, inspectorDetails());
     const pane = document.getElementById('game-inspector');
     assert.match(pane.textContent, /当前核心Snes9x（列表默认）/);
-    assert.match(pane.querySelector('#inspector-close').textContent, /返回 SNES 游戏列表/);
+    assert.equal(pane.querySelector('#inspector-close').textContent, '');
+    assert.match(pane.querySelector('#inspector-close').getAttribute('aria-label'), /返回 SNES 游戏列表/);
     installInspectorFixture(context, document, inspectorDetails({core_source:'item', core_name:'Custom core'}));
     assert.match(pane.textContent, /当前核心Custom core(?!（列表默认）)/);
     assert.doesNotMatch(pane.textContent, /Custom core（列表默认）/);
+    installInspectorFixture(context, document, inspectorDetails({core_source:'playlist_default', core_name:'Arcade (FinalBurn Neo)', recommended_core:'FinalBurn Neo'}));
+    assert.match(pane.textContent, /运行核心Arcade \(FinalBurn Neo\)（列表默认 · 推荐）/);
+    assert.doesNotMatch(pane.textContent, /建议核心/);
+    context.gameLibrary.data.items[0].label = '1941 - 反击战';
+    context.renderGameInspector();
+    assert.ok(pane.querySelector('#inspector-actions-menu').querySelector('#inspector-confirm-name'));
 });
 
 test('unmapped inspector state renders path mapping help disclosure', () => {
@@ -280,7 +287,7 @@ test('summary elements expose button semantics and disclosures synchronize aria-
         english_candidates:['Shadowrun (USA)', 'Shadowrun (Europe)'],
     }));
     const pane = document.getElementById('game-inspector');
-    const selectors = ['#inspector-actions-menu', '.inspector-versions', '.inspector-path-help', '#inspector-more'];
+    const selectors = ['#inspector-actions-menu', '.inspector-versions', '.inspector-path-help'];
     vm.runInContext('enhanceDetailsAccessibility(document.getElementById("game-inspector"))', context);
     for (const selector of selectors) {
         const details = pane.querySelector(selector);

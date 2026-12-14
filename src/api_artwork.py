@@ -1,12 +1,44 @@
 """Artwork HTTP handlers; request transport is owned by server.py."""
+from collections import OrderedDict
 import mimetypes
 import os
 import shlex
 import subprocess
+import threading
 import urllib.parse
 from adb_runtime import adb_executable, subprocess_options
 from task_control import checkpoint
 from api_common import reply, background
+
+_PREVIEW_CACHE_LOCK = threading.Lock()
+_PREVIEW_CACHE = OrderedDict()
+_PREVIEW_CACHE_BYTES = 0
+_PREVIEW_CACHE_MAX_ITEMS = 256
+_PREVIEW_CACHE_MAX_BYTES = 32 * 1024 * 1024
+
+
+def _preview_cache_get(key):
+    with _PREVIEW_CACHE_LOCK:
+        content = _PREVIEW_CACHE.get(key)
+        if content is not None:
+            _PREVIEW_CACHE.move_to_end(key)
+        return content
+
+
+def _preview_cache_put(key, content):
+    global _PREVIEW_CACHE_BYTES
+    size = len(content)
+    if size > 4 * 1024 * 1024:
+        return
+    with _PREVIEW_CACHE_LOCK:
+        old = _PREVIEW_CACHE.pop(key, None)
+        if old is not None:
+            _PREVIEW_CACHE_BYTES -= len(old)
+        _PREVIEW_CACHE[key] = content
+        _PREVIEW_CACHE_BYTES += size
+        while len(_PREVIEW_CACHE) > _PREVIEW_CACHE_MAX_ITEMS or _PREVIEW_CACHE_BYTES > _PREVIEW_CACHE_MAX_BYTES:
+            _, evicted = _PREVIEW_CACHE.popitem(last=False)
+            _PREVIEW_CACHE_BYTES -= len(evicted)
 
 
 def context(handler, context, payload):
@@ -106,8 +138,14 @@ def serve_thumbnail_preview(handler, context, payload):
 
     try:
         from retroarch_scanner import is_adb_uri, parse_adb_uri
+        version = payload.get('v', [''])[0]
+        is_remote = str(target_path).startswith('mtp://') or is_adb_uri(target_path)
+        cache_key = (target_path, version) if is_remote and version.startswith('read-') else None
+        content = _preview_cache_get(cache_key) if cache_key else None
 
-        if str(target_path).startswith('mtp://'):
+        if content is not None:
+            pass
+        elif str(target_path).startswith('mtp://'):
             from mtp_runtime import read
             content = read(target_path)
             if content is None:
@@ -134,12 +172,14 @@ def serve_thumbnail_preview(handler, context, payload):
             with open(local_path, "rb") as f:
                 content = f.read()
 
+        if cache_key and content is not None:
+            _preview_cache_put(cache_key, content)
+
         content_type = mimetypes.guess_type(target_path)[0] or "image/png"
         handler.send_response(200)
         handler.send_header("Content-type", content_type)
         # Each library read owns a new version. Keep that read's images reusable
         # without caching mutable, unversioned previews or single-image edits.
-        version = payload.get('v', [''])[0]
         handler.send_header("Cache-Control", "private, max-age=300" if version.startswith('read-') else "no-store")
         handler.send_header('Vary', 'Cookie')
         handler.send_header("Content-Length", str(len(content)))

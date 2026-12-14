@@ -258,10 +258,11 @@ const overviewFans = new WeakMap();
 
 function renderPlatformFan(group, data) {
     const candidates = new Map();
+    const maxCandidates = group.covers.some(cover => String(cover.url || '').includes('mtp%3A%2F%2F')) ? 3 : 5;
     for (const cover of group.covers) {
         const path = cover.url.split('&v=')[0];
         if (!candidates.has(path)) candidates.set(path, cover);
-        if (candidates.size === 5) break;
+        if (candidates.size === maxCandidates) break;
     }
     const covers = [...candidates.values()];
     const key = JSON.stringify([group.system, covers.map(cover => cover.url)]);
@@ -277,17 +278,20 @@ function renderPlatformFan(group, data) {
 
     const preferredRatio = wbCoverFrameRatio(group.system);
     const height = Math.min(160, 146 / Math.sqrt(preferredRatio));
-    function showCovers(selected) {
-        const arranged = selected.length === 1 ? [null, selected[0], null] : [selected[0], selected[1], selected[2]];
+    const initialSlots = Math.min(3, Math.max(1, covers.length));
+    function showCovers(selected, slots = initialSlots) {
+        const slotCount = Math.min(3, Math.max(1, slots));
+        const arranged = slotCount === 1 ? [selected[0] || null]
+            : slotCount === 2 ? [selected[0] || null, selected[1] || null]
+            : selected.length === 1 ? [null, selected[0], null] : [selected[0], selected[1], selected[2]];
         const widths = arranged.map(cover => height * (cover?.ratio ?? preferredRatio));
-        const [left, center, right] = widths;
-        const offsets = [
-            -(left + center) / 2 + Math.min(left, center) * 0.2,
-            0,
-            (right + center) / 2 - Math.min(right, center) * 0.2,
-        ];
+        const offsets = slotCount === 1 ? [0]
+            : slotCount === 2 ? [-widths[0] * 0.42, widths[1] * 0.42]
+            : [-(widths[0] + widths[1]) / 2 + Math.min(widths[0], widths[1]) * 0.2, 0,
+               (widths[2] + widths[1]) / 2 - Math.min(widths[2], widths[1]) * 0.2];
         const width = 2 * (Math.max(...widths.map((value, index) => Math.abs(offsets[index]) + value / 2)) + 20);
         const fanHeight = height + 30;
+        if (fan.dataset) fan.dataset.slots = String(slotCount);
         fan.style.setProperty('--fan-width', width + 'px');
         fan.style.setProperty('--fan-ratio', width / fanHeight);
         fan.style.setProperty('--cover-height', height / fanHeight * 100 + '%');
@@ -308,27 +312,32 @@ function renderPlatformFan(group, data) {
     showCovers([]);
     if (covers.length) {
         const loaded = [];
+        let settled = 0;
         const showLoaded = () => {
             const distance = cover => Math.abs(Math.log(cover.ratio / preferredRatio));
             const chosen = loaded.slice()
                 .sort((a, b) => distance(a) - distance(b))
                 .slice(0, 3)
                 .sort((a, b) => a.index - b.index);
-            showCovers(chosen);
+            const slots = settled >= covers.length && loaded.length ? Math.min(3, loaded.length) : initialSlots;
+            showCovers(chosen, slots);
         };
         covers.forEach((cover, index) => {
             const image = document.createElement('img');
             image.alt = '';
-            image.loading = 'lazy';
+            image.decoding = 'async';
             image.className = 'platform-cover-probe';
             image.onload = () => {
                 image.remove();
                 image.classList.remove('platform-cover-probe');
+                settled += 1;
                 loaded.push({label: cover.label, image, ratio: image.naturalWidth / image.naturalHeight, index});
                 showLoaded();
             };
             image.onerror = () => {
                 image.remove();
+                settled += 1;
+                if (settled >= covers.length && loaded.length && loaded.length < initialSlots) showLoaded();
             };
             image.src = cover.url;
             art.append(image);

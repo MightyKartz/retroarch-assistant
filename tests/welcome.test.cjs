@@ -129,3 +129,35 @@ test('homeDeviceSources merges MTP and ADB with different serials when unique de
     assert.equal(merged[0].label, 'Retroid Pocket Nova');
     assert.equal(merged[0].alternate.path, 'adb://24b915dc/sdcard/RetroArch');
 });
+
+test('homeDeviceSources suppresses unauthorized ADB warning when MTP usb_serial matches', () => {
+    const c = harness();
+    const merged = c.homeDeviceSources([
+        {transport:'adb',serial:'24b915dc',label:'24b915dc',path:'adb://24b915dc',status:'unauthorized'},
+        {transport:'mtp',serial:'AD5C622687EEEEF804EBA1589C3042DD',usb_serial:'24b915dc',device_name:'Retroid Pocket Nova',path:'mtp://AD5C622687EEEEF804EBA1589C3042DD/00010001/RetroArch',label:'Internal',status:'ready'}
+    ]);
+    assert.equal(merged.length, 1);
+    assert.equal(merged[0].label, 'Retroid Pocket Nova');
+    assert.equal(merged[0].status, 'ready');
+});
+
+test('standalone unauthorized ADB device schedules auto-retry while suppressed ADB does not', async () => {
+    const timers = [];
+    const c = harness(async () => ({ok:true, json:async () => ({sources:[
+        {transport:'adb', serial:'24b915dc', label:'24b915dc', path:'adb://24b915dc', status:'unauthorized'}
+    ]})}));
+    c.setTimeout = (cb, delay) => {timers.push(delay); return 1;};
+    c.clearTimeout = () => {};
+    await c.refreshLibrarySources();
+    assert.deepEqual(timers, [5000]);
+
+    const timersSuppressed = [];
+    const c2 = harness(async () => ({ok:true, json:async () => ({sources:[
+        {transport:'adb', serial:'24b915dc', label:'24b915dc', path:'adb://24b915dc', status:'unauthorized'},
+        {transport:'mtp', serial:'MTP1', usb_serial:'24b915dc', device_name:'Nova', path:'mtp://MTP1/1/RetroArch', label:'Internal', status:'ready'}
+    ]})}));
+    c2.setTimeout = (cb, delay) => {timersSuppressed.push(delay); return 1;};
+    c2.clearTimeout = () => {};
+    await c2.refreshLibrarySources();
+    assert.deepEqual(timersSuppressed, []);
+});

@@ -72,7 +72,7 @@ function syncGameLibrary(state) {
         }
     }
     const discs = document.getElementById('game-library-discs');
-    discs.hidden = !['Sega - Saturn','Sony - PlayStation','SS','PS1'].includes(input[1]);
+    discs.hidden = !['Sega - Saturn','Sony - PlayStation','Sega - Dreamcast','SS','PS1','DC'].includes(input[1]);
     discs.disabled = state.busy || gameLibrary.loading;
     const data = gameLibrary.data;
     const name = input[1] ? getSystemAbbreviation(input[1]) : input[0].replaceAll('\\', '/').split('/').pop();
@@ -91,14 +91,14 @@ function filterGameLibrary() {
 }
 
 function gameMatchesImageFilter(item, filter) {
-    // "Missing" means at least one of the three artwork types is absent, which is
-    // exactly when a row can be filled in. Directory setup is a library-level issue.
+    // Match the cover art actually displayed in the library grid/list and overview.
     if (filter === 'missing') {
+        if (['unconfigured', 'unreadable'].includes(item.image_status)) return false;
         if (!item.artwork_status) return item.image_status === 'missing';
-        return !['unconfigured', 'unreadable'].includes(item.image_status) && missingArtworkKinds(item).length > 0;
+        return (item.artwork_status.Named_Boxarts || 'missing') !== 'exists';
     }
     return filter === 'problem' ? ['invalid', 'unreadable'].includes(item.image_status)
-        || Object.values(item.artwork_status || {}).includes('invalid') : true;
+        || item.artwork_status?.Named_Boxarts === 'invalid' : true;
 }
 
 const ARTWORK_KIND_LABELS = {Named_Boxarts: ['封面', 'Box art'], Named_Snaps: ['游戏截图', 'Screenshot'], Named_Titles: ['标题图', 'Title screen']};
@@ -133,35 +133,16 @@ function showGameLibraryToast(message) {
 }
 
 function describeMissingArtwork(items) {
-    const missingItems = items.filter(item => gameMatchesImageFilter(item, 'missing'));
-    const total = missingItems.length;
-    if (!total) return { total: 0, boxart: 0, snap: 0, title: 0, filterLabel: ['缺图', 'Missing artwork'], bannerText: '' };
-    let boxart = 0, snap = 0, title = 0;
-    for (const item of missingItems) {
-        if (!item.artwork_status) {
-            if (item.image_status === 'missing') boxart += 1;
-            continue;
-        }
-        const kinds = missingArtworkKinds(item);
-        if (kinds.includes('Named_Boxarts')) boxart += 1;
-        if (kinds.includes('Named_Snaps')) snap += 1;
-        if (kinds.includes('Named_Titles')) title += 1;
-    }
-    const extraZh = snap && title ? '截图/标题图' : snap ? '游戏截图' : '标题图';
-    const extraEn = snap && title ? 'screenshots/titles' : snap ? 'screenshots' : 'title screens';
-    const hasExtra = snap > 0 || title > 0;
-    const filterLabel = boxart === 0
-        ? (snap && title ? ['缺截图/标题图', 'Missing snaps/titles'] : snap ? ['缺截图', 'Missing snaps'] : ['缺标题图', 'Missing titles'])
-        : hasExtra ? ['缺封面/配图', 'Incomplete artwork'] : ['缺封面', 'Missing box art'];
+    const total = items.filter(item => gameMatchesImageFilter(item, 'missing')).length;
     const gamesEn = count => `${count} ${count === 1 ? 'game' : 'games'}`;
-    const bannerText = boxart === 0
-        ? workbenchText(`${total} 款游戏缺少${extraZh}（封面已齐）`, `${gamesEn(total)} missing ${extraEn} (box art ready)`)
-        : !hasExtra
-            ? workbenchText(`${total} 款游戏缺少封面`, `${gamesEn(total)} missing box art`)
-            : boxart === total
-                ? workbenchText(`${total} 款游戏缺少封面与${extraZh}`, `${gamesEn(total)} missing box art & ${extraEn}`)
-                : workbenchText(`${boxart} 款缺封面，另 ${total - boxart} 款缺${extraZh}`, `${boxart} missing box art, ${total - boxart} missing ${extraEn}`);
-    return { total, boxart, snap, title, filterLabel, bannerText };
+    return {
+        total,
+        boxart: total,
+        snap: 0,
+        title: 0,
+        filterLabel: ['缺封面', 'Missing box art'],
+        bannerText: total ? workbenchText(`${total} 款游戏缺少封面`, `${gamesEn(total)} missing box art`) : ''
+    };
 }
 
 function renderGameLibraryFilters(items) {

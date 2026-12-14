@@ -273,7 +273,7 @@ async function main() {
     assert.equal(await evaluate(()=>document.querySelector('#overview-complete-button').title),'自动补全中文名与封面；补全后仍提示的项目需手动处理');
     assert.match(await evaluate(()=>document.querySelector('#overview-complete-button').textContent),/^一键补全 · \d+ 项$/);
     assert.deepEqual(await evaluate(()=>Array.from(document.querySelectorAll('.platform-heading strong'),el=>el.textContent).sort()),['Game Boy Advance','Super Nintendo Entertainment System']);
-    assert.equal(await evaluate(()=>Array.from(document.querySelectorAll('.platform-fan')).every(fan=>fan.children.length===3)),true);
+    assert.equal(await evaluate(()=>Array.from(document.querySelectorAll('.platform-fan')).every(fan=>fan.children.length===1)),true);
     await click('#library-all-systems');
 
     const rectOf = sel => evaluate(s => {
@@ -503,10 +503,10 @@ async function main() {
     assert.equal(await evaluate(() => document.querySelector('.completion-entry').hidden), true);
     assert.equal(await evaluate(() => document.querySelector('#game-selection-toolbar').hidden), false);
     assert.equal(await evaluate(() => document.querySelector('#game-selection-toolbar').classList.contains('has-status')), true);
-    assert.equal(await evaluate(() => document.querySelector('#game-selection-toolbar .overview-status-text').textContent), '1 款游戏缺少封面与截图/标题图');
+    assert.equal(await evaluate(() => document.querySelector('#game-selection-toolbar .overview-status-text').textContent), '1 款游戏缺少封面');
     assert.equal(await evaluate(() => document.querySelector('#games-complete-button').textContent), '补全当前列表');
     assert.equal(await evaluate(() => document.querySelector('#games-complete-button').disabled), false);
-    assert.equal(await evaluate(() => document.querySelector('#game-library-filter-missing').textContent), '缺封面/配图 1');
+    assert.equal(await evaluate(() => document.querySelector('#game-library-filter-missing').textContent), '缺封面 1');
     assert.equal(await evaluate(() => document.querySelector('#game-library-search')), null);
     assert.equal(await evaluate(() => document.querySelector('#workspace-title').title), '');
     assert.equal(await evaluate(() => document.querySelector('#game-library-note')), null);
@@ -529,7 +529,8 @@ async function main() {
     assert.equal(await evaluate(visible,'.game-library-main'),false);
     assert.equal(await evaluate(()=>document.querySelector('.main-panel').scrollTop),0);
     assert.equal(await evaluate(()=>getComputedStyle(document.getElementById('game-inspector')).animationName),'none');
-    assert.equal(await evaluate(()=>document.getElementById('inspector-close').textContent),'返回 SNES 游戏列表');
+    assert.equal(await evaluate(()=>document.getElementById('inspector-close').textContent),'');
+    assert.equal(await evaluate(()=>document.getElementById('inspector-close').getAttribute('aria-label')),'返回 SNES 游戏列表');
     assert.equal(await evaluate(()=>document.getElementById('inspector-artwork').textContent),'添加封面');
     await screenshot('02-game-details-narrow');
     await click('#inspector-close');
@@ -546,7 +547,7 @@ async function main() {
     for (const label of ['文件名称','英文名称','中文名称','主机平台','当前核心','建议核心','游戏占用','启动路径']) assert.ok(detailFields.includes(label), label);
     assert.equal(await evaluate(visible,'#game-inspector'),true);
     assert.equal(await evaluate(()=>document.querySelectorAll('dialog[open]').length),0);
-    assert.equal(await evaluate(()=>Boolean(document.querySelector('#inspector-more'))&&!document.querySelector('#inspector-more').open),true);
+    assert.equal(await evaluate(()=>document.querySelector('#inspector-more')),null);
     assert.equal(await evaluate(()=>document.querySelector('#inspector-remove')),null);
     assert.ok(await evaluate(()=>document.querySelector('#inspector-locate-file')));
     const coreDisplay = await evaluate(()=>{
@@ -2116,13 +2117,11 @@ async function main() {
     await click(system);
     await waitFor(() => document.querySelector('#game-library-rows img')?.naturalWidth > 0, 'list shows the available cover thumbnail');
     await screenshot('04-partial-artwork');
-    const brokenFile = path.join(detected, 'Nintendo - Super Nintendo Entertainment System', 'Named_Snaps', 'Shadowrun (USA).png');
-    fs.mkdirSync(path.dirname(brokenFile), {recursive:true});
-    fs.writeFileSync(brokenFile, 'damaged test image');
+    fs.writeFileSync(boxFile, 'damaged test image');
     await click(gba);
     await waitFor(() => document.querySelector('#game-library').getAttribute('aria-busy') === 'false', 'GBA before damaged artwork reread');
     await click(system);
-    await waitFor(() => gameLibrary.data?.items[0]?.artwork_status?.Named_Snaps === 'invalid', 'damaged artwork is detected');
+    await waitFor(() => gameLibrary.data?.items[0]?.artwork_status?.Named_Boxarts === 'invalid', 'damaged cover is detected');
     assert.equal(await evaluate(() => document.querySelector('#game-library-filter-problem').textContent.endsWith('1')), true);
     await screenshot('04-damaged-artwork');
     const snesPlaylistPath = libraryPath + '/playlists/Nintendo - Super Nintendo Entertainment System.lpl';
@@ -2176,8 +2175,7 @@ async function main() {
     assert.equal(await evaluate(() => document.querySelector('#artwork-confirm').disabled), true);
     await screenshot('05-no-official-match');
     await click('#artwork-close');
-    assert.deepEqual(fs.readFileSync(boxFile), boxBytes);
-    assert.equal(fs.readFileSync(brokenFile, 'utf8'), 'damaged test image');
+    assert.equal(fs.readFileSync(boxFile, 'utf8'), 'damaged test image');
     await click('#preview-table-body .new-label-text');
     await send('Input.insertText', {text: '暗影狂奔（本地）'});
     await send('Input.dispatchKeyEvent', {type:'keyDown', key:'Enter', code:'Enter', windowsVirtualKeyCode:13});
