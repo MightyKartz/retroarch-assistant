@@ -52,6 +52,29 @@ test('platform fan displays the first cover while other MTP images are pending',
     assert.deepEqual(fan.children.map(slot => slot.children[0]), [images[0], images[2], images[3]]);
 });
 
+test('platform fan renders 1-2 slots without empty placeholders and caps MTP probes at 3', () => {
+    const {context} = runtime();
+    const images = [];
+    function node(tag) {
+        const value = {tag, children: [], parent: null, dataset: {}, style: {setProperty() {}},
+            classList: {add() {}, remove() {}}, setAttribute() {},
+            append(...children) {for (const child of children) {child.remove(); child.parent = this; this.children.push(child);}},
+            replaceChildren(...children) {for (const child of this.children) child.parent = null; this.children = []; this.append(...children);},
+            remove() {if (this.parent) this.parent.children.splice(this.parent.children.indexOf(this), 1); this.parent = null;}};
+        if (tag === 'img') images.push(value);
+        return value;
+    }
+    context.document.createElement = node;
+    context.getSystemAbbreviation = () => 'NDS';
+    const oneArt = vm.runInContext("renderPlatformFan({system:'NDS',covers:[{url:'/c1',label:'a'}]},{})", context);
+    assert.equal(oneArt.children[0].children.length, 1);
+    const twoArt = vm.runInContext("renderPlatformFan({system:'MSX2',covers:[{url:'/c1',label:'a'},{url:'/c2',label:'b'}]},{})", context);
+    assert.equal(twoArt.children[0].children.length, 2);
+    images.length = 0;
+    vm.runInContext("renderPlatformFan({system:'MD',covers:[0,1,2,3,4].map(i=>({url:'/api/thumbnail/preview?path=mtp%3A%2F%2Fdev%2F'+i+'.png',label:String(i)}))},{})", context);
+    assert.equal(images.length, 3);
+});
+
 test('overview refresh reuses unchanged rows and fetches only changed playlists', async () => {
     const requested = [];
     const {context, workbenchOverview:state, loadWorkbenchOverview} = runtime(async url => {

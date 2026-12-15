@@ -19,7 +19,7 @@ from rom_paths import rom_title
 from artwork_identity import rom_search_alias, remembered
 
 METADATA_LIMIT = 1024 * 1024
-DISC = re.compile(r'(?<![A-Za-z0-9])(?:\(|\[)?(?:Disc|Disk|CD)\s*(\d+)(?:\s*(?:of|/)\s*(\d+))?(?:\)|\])?(?![A-Za-z0-9])', re.I)
+DISC = re.compile(r'(?:(?<![A-Za-z0-9])(?:\(|\[)?(?:Disc|Disk|CD)\s*(\d+)(?:\s*(?:of|/)\s*(\d+))?(?:\)|\])?(?![A-Za-z0-9]))|(?:\(|\[|（)?第\s*(\d+)\s*[盘盤碟](?:\)|\]|）)?', re.I)
 REGIONS = {'j':'Japan','japan':'Japan','u':'USA','usa':'USA','e':'Europe','europe':'Europe','world':'World','taiwan':'Taiwan'}
 SPECIAL = re.compile(r'\b(?:bonus|demo|sample|soundtrack|trial|taikenban)\b|附赠|附贈|试玩|試玩|特典|体験', re.I)
 
@@ -28,7 +28,9 @@ def disc_evidence(path, system):
     title = rom_title(unquote(path) if mtp.is_mtp(path) else path)
     markers = list(DISC.finditer(title))
     marker = markers[0] if len(markers) == 1 else None
-    invalid = bool(marker and (not 1 <= int(marker[1]) <= 99 or (marker[2] and not 1 <= int(marker[2]) <= 99)))
+    disc_num = (marker[1] or marker[3]) if marker else None
+    disc_total = marker[2] if marker else None
+    invalid = bool(marker and (not 1 <= int(disc_num) <= 99 or (disc_total and not 1 <= int(disc_total) <= 99)))
     base = DISC.sub('', title).strip(' -_') if marker else title
     tags = re.findall(r'[\(\[]([^\)\]]+)[\)\]]', base)
     family = re.sub(r'\s*[\(\[].*?[\)\]]', '', base).strip(' -_')
@@ -36,8 +38,8 @@ def disc_evidence(path, system):
     alias = rom_search_alias(system, family) if family.casefold() in {'gulliverboy','chaosseed','chaos seed','srwf','srwff'} else None
     regions = sorted({REGIONS[tag.strip().casefold()] for tag in tags if tag.strip().casefold() in REGIONS})
     editions = sorted(tag.strip().casefold() for tag in tags if tag.strip().casefold() not in REGIONS)
-    return {'family': alias or family, 'number': int(marker[1]) if marker and not invalid else None,
-            'total': int(marker[2]) if marker and marker[2] and not invalid else None,
+    return {'family': alias or family, 'number': int(disc_num) if marker and not invalid else None,
+            'total': int(disc_total) if marker and disc_total and not invalid else None,
             'regions': regions, 'editions': editions, 'role':'extra' if SPECIAL.search(title) else 'game',
             'source':'curated_filename_alias' if alias else 'explicit_filename' if marker else 'unknown',
             'marker':marker[0] if marker else '', 'ambiguous_marker':len(markers) > 1 or invalid}

@@ -335,7 +335,7 @@ def test_system_page_uses_minimal_concept():
     assert 'overview-status-text' in html
     assert '补全当前列表' in html
     assert '缺封面' in html
-    assert 'Missing artwork' in html
+    assert 'Missing box art' in html
     assert 'workspace-count' in html
     assert 'game-card-badge' not in html
     assert 'wbIcon(\'photo\')' in html
@@ -344,8 +344,7 @@ def test_system_page_uses_minimal_concept():
     assert 'outline:2px solid var(--primary)' in html
     assert 'aspect-ratio:3/4' in html
     assert 'minmax(162px,1fr)' in html
-    assert "more.id = 'inspector-more'" in html
-    assert 'inspector-more' in html
+    assert 'inspector-more' not in html
     assert 'inspector-close' in html
     assert "返回游戏列表" in html
     assert ".game-details-page .game-library-main" in html

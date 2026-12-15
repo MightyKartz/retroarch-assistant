@@ -94,6 +94,15 @@ function gameFileBadge(item) {
 function inspectorPair(parent, zh, en, value) {
     const row = wbElement('div', 'inspector-pair'); row.append(wbElement('dt', '', workbenchText(zh, en)), wbElement('dd', '', value)); parent.append(row);
 }
+function wbCoreMatches(current, recommended) {
+    const norm = value => String(value || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+    const rec = norm(recommended);
+    if (!rec) return false;
+    const cur = norm(current);
+    if (cur === rec) return true;
+    const paren = /\(([^()]+)\)\s*$/.exec(String(current || ''));
+    return Boolean(paren && (norm(paren[1]) === rec || norm(paren[1]).startsWith(rec)));
+}
 function inspectorItem() {
     return gameLibrary.data?.items.find(item => item.index === gameLibrary.activeIndex);
 }
@@ -122,8 +131,8 @@ function renderGameInspector() {
     const closeLabel = sysAbbr ? workbenchText(`返回 ${sysAbbr} 游戏列表`, `Back to ${sysAbbr} games`) : workbenchText('返回游戏列表', 'Back to games');
     const close = gmButton(closeLabel, closeLabel, closeGameDetails);
     close.id = 'inspector-close';
-    close.className = 'inspector-close';
-    close.replaceChildren(wbIcon('x'), wbElement('span', 'inspector-close-label', closeLabel));
+    close.className = 'btn btn-icon-back inspector-close';
+    close.replaceChildren(wbIcon('arrow-left'));
     close.title = closeLabel;
     close.setAttribute('aria-label', closeLabel);
     close.disabled = gameInspector.saving;
@@ -182,13 +191,20 @@ function renderGameInspector() {
     remove.onclick = () => {menu.open = false; openGameRemoval([item.index]);};
     menuList.append(remove);
     menu.append(menuSummary, menuList);
+    const hasChineseLabel = /[\u3400-\u4dbf\u4e00-\u9fff\u{20000}-\u{323af}]/u.test(item.label || '');
     const confirmation = gmButton(item.name_confirmed ? '取消名称确认' : '保留当前名称',
-        item.name_confirmed ? 'Allow automatic renaming' : 'Keep current name', toggleNameConfirmation);
+        item.name_confirmed ? 'Allow automatic renaming' : 'Keep current name', () => {menu.open = false; toggleNameConfirmation();});
     confirmation.id = 'inspector-confirm-name'; confirmation.disabled = busy;
     confirmation.setAttribute('aria-pressed', String(Boolean(item.name_confirmed)));
     confirmation.title = workbenchText('确认后不再提示缺少中文名，自动补全保留此名称；仍可手动编辑。',
         'Confirmed names are kept by auto-completion and excluded from missing-name counts. Manual editing remains available.');
-    titleRow.append(confirmation, menu);
+    if (hasChineseLabel && !item.name_confirmed) {
+        confirmation.className = 'action-menu-item';
+        menuList.append(confirmation);
+        titleRow.append(menu);
+    } else {
+        titleRow.append(confirmation, menu);
+    }
     info.append(titleRow);
     pane.append(header, layout);
     if (gameInspector.editing) {
@@ -262,7 +278,7 @@ function renderGameInspector() {
     const recommended = details?.recommended_core || '';
     const coreBase = core;
     const isPlaylistDefault = details?.core_source === 'playlist_default' && coreBase !== '…';
-    if (recommended && recommended === coreBase) {
+    if (recommended && wbCoreMatches(coreBase, recommended)) {
         inspectorPair(meta, '运行核心', 'Core', coreBase + (isPlaylistDefault ? workbenchText('（列表默认 · 推荐）', ' (playlist default · recommended)') : workbenchText('（推荐）', ' (recommended)')));
     } else {
         inspectorPair(meta, '当前核心', 'Current core', isPlaylistDefault ? coreBase + workbenchText('（列表默认）', ' (playlist default)') : coreBase);
@@ -363,17 +379,6 @@ function renderGameInspector() {
         const cancel = gmButton('取消', 'Cancel', () => {gameInspector.romPlan=null; renderGameInspector();}); cancel.disabled = busy;
         preview.append(apply,cancel); info.append(preview);
     }
-    const more = wbElement('details', 'inspector-more'); more.id = 'inspector-more';
-    more.append(wbElement('summary', '', workbenchText('更多信息', 'More info')));
-    const moreMeta = wbElement('dl', 'inspector-metadata');
-    if (details?.archive_member) inspectorPair(moreMeta, '压缩包成员', 'Archive member', details.archive_member);
-    if (details?.name_error) inspectorPair(moreMeta, '名称资料读取失败', 'Could not read title data', details.name_error);
-    const missing = missingArtworkKinds(item);
-    const missingKinds = missing.length ? missing : (item.artwork_status || item.image_url ? [] : ['Named_Boxarts']);
-    inspectorPair(moreMeta, '资料状态', 'Artwork status', !missingKinds.length
-        ? workbenchText('图片已齐全', 'Artwork complete')
-        : workbenchText('缺少：', 'Missing: ') + missingKinds.map(kind => artworkKindLabel(kind)).join(workbenchText('、', ', ')));
-    more.append(moreMeta); info.append(more);
     const status = wbElement('p', 'inspector-status', gameInspector.error || gameInspector.status); status.id = 'inspector-status'; status.setAttribute('role', 'status'); pane.append(status);
     if (artworkEditor) pane.append(artworkEditor);
     if (backFocused) close.focus({preventScroll:true});

@@ -174,7 +174,9 @@ async function refreshLibrarySources() {
     } finally {
         if (generation === libraryHome.generation) {
             libraryHome.loading = false; renderLibraryHome();
-            if (libraryHome.data?.sources.some(source => source.status === 'usb_only' && source.error)) {
+            const visibleDevices = homeDeviceSources(libraryHome.data?.sources || []);
+            if (libraryHome.data?.sources.some(source => source.status === 'usb_only' && source.error)
+                || visibleDevices.some(source => source.status === 'unauthorized')) {
                 libraryDiscoveryRetry = setTimeout(() => {
                     if (!document.getElementById('library-onboarding').hidden && !workbench.operation) refreshLibrarySources();
                 }, 5000);
@@ -242,7 +244,7 @@ function homeSourceLabelKey(source) {
 }
 
 function homeDeviceSources(sources) {
-    const devices = [], grouped = new Map();
+    const devices = [], grouped = new Map(), byUsbSerial = new Map();
     for (const source of sources) {
         if (source.transport !== 'mtp') continue;
         const key = homeSourceSerial(source);
@@ -251,6 +253,8 @@ function homeDeviceSources(sources) {
             device = {...source, serial: key, label: source.device_name || homeText('Android USB 设备', 'Android USB device'), storages: []};
             grouped.set(key, device); devices.push(device);
         }
+        const usbSerial = String(source.usb_serial || '').trim().toLowerCase();
+        if (usbSerial) byUsbSerial.set(usbSerial, device);
         device.storages.push(source);
         if (source.status === 'ready' && device.status !== 'ready') {
             device.path = source.path; device.status = source.status;
@@ -271,9 +275,8 @@ function homeDeviceSources(sources) {
     for (const source of sources) {
         if (source.transport !== 'adb') continue;
         const key = homeSourceSerial(source);
-        const mtpDevice = source.transport === 'adb'
-            ? ((key && grouped.get(key)) || byUniqueLabel.get(homeSourceLabelKey(source)) || null)
-            : null;
+        const mtpDevice = (key && (grouped.get(key) || byUsbSerial.get(key)))
+            || byUniqueLabel.get(homeSourceLabelKey(source)) || null;
         if (mtpDevice && ['ready', 'no_library'].includes(mtpDevice.status)) {
             if (source.status === 'ready' && !mtpDevice.alternate) mtpDevice.alternate = source;
             continue;
