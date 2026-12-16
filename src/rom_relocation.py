@@ -17,10 +17,14 @@ from content_scan import folders, join, read
 from disc_inspection import Reader, parse_references
 from m3u_plan import settings, small_file
 import mtp_runtime as mtp
+import switch_runtime
 import rom_storage
 
 
 def logical_directory(reader, target):
+    ensure = getattr(reader, 'ensure_switch_root', None)
+    switch_root = getattr(reader, 'switch_root', None) or (ensure() if ensure else None)
+    if switch_root: return switch_runtime.to_switch_path(switch_root, target)
     if not reader.remote: return io.key(target)
     matches=[]
     for android,source in reader.mappings:
@@ -51,7 +55,7 @@ def save_check(playlist, cores):
             raise ValueError('存档分类／内容目录／配置覆盖设置未明确关闭；仅复制，不能自动切换或清理')
         for key in ['savefile_directory','savestate_directory','core_options_path']:
             path=config.get(key,'')
-            if not path.startswith('/') and not PureWindowsPath(path).is_absolute(): raise ValueError('配置缺少明确的绝对路径：'+key)
+            if not path.startswith('/') and not PureWindowsPath(path).is_absolute() and not switch_runtime.is_switch_logical_path(path): raise ValueError('配置缺少明确的绝对路径：'+key)
             access=reader.locate(path)
             if not access: raise ValueError('存档或核心选项目录缺少传输映射：'+path)
             if key=='core_options_path':
@@ -65,7 +69,7 @@ def save_check(playlist, cores):
                 entries=folders(access)
                 dependencies.append({'path':access,'directory':sorted((entry['name'],entry['folder'],entry.get('size')) for entry in entries)})
                 result['directories'].append(path)
-        if len(cores)!=1 or any(not re.fullmatch(r'[a-z0-9_]+_libretro(?:_android)?\.(?:so|dll|dylib)',str(core).replace('\\','/').rsplit('/',1)[-1]) for core in cores):
+        if len(cores)!=1 or any(not re.fullmatch(r'[a-z0-9_]+_libretro(?:(?:_android)?\.so|_libnx\.nro|\.(?:dll|dylib))',str(core).replace('\\','/').rsplit('/',1)[-1]) for core in cores):
             raise ValueError('受影响入口必须使用同一明确核心；不更换人工核心设置')
         result['status']='checked'
     except (OSError,ValueError,RuntimeError) as error: result['issues'].append(str(error))
@@ -180,7 +184,7 @@ def prepare(payload, analysis=None, cancelled=lambda: None, progress=lambda mess
         if payload.get('scope_confirmed') is not True: issues.append('请确认预览目录包含全部相关列表和描述文件，并已退出 RetroArch')
         if zip_mode:
             for core in cores:
-                ident=next((key for key in rom_storage.ZIP_CORES if re.fullmatch(re.escape(key)+r'_libretro(?:_android)?\.(?:so|dll|dylib)',core.replace('\\','/').rsplit('/',1)[-1])),None)
+                ident=next((key for key in rom_storage.ZIP_CORES if re.fullmatch(re.escape(key)+r'_libretro(?:(?:_android)?\.so|_libnx\.nro|\.(?:dll|dylib))',core.replace('\\','/').rsplit('/',1)[-1])),None)
                 if not ident or any(PurePosixPath(value['member']).suffix.lower()[1:] not in rom_storage.ZIP_CORES[ident][0] for value in selections.values()): issues.append('受影响列表的核心 ZIP 解包支持未核对')
     patches,guards=refs.associations(checked,selections,system) if mode!='copy' else ([],[])
     retained=[];deletions=[]

@@ -8,6 +8,7 @@ from pathlib import Path
 
 import app_paths
 import retroarch_scanner as scanner
+import switch_runtime
 from safe_io import atomic_write_json, file_lock
 
 
@@ -64,7 +65,8 @@ def mtp_sources():
         root = scan['root_path']
         if not scan['playlists'] and not mtp.parse(root)[2]:
             root = mtp.join(root, 'RetroArch')
-        result.append({**device, 'path': root, 'status': 'ready' if scan['playlists'] else 'no_library'})
+        result.append({**device, 'path': root, 'status': 'ready' if scan['playlists'] else 'no_library',
+                       **({'device_kind': 'switch'} if scan.get('device_kind') == 'switch' else {})})
     return result, (None if result else first_error)
 
 
@@ -94,8 +96,18 @@ def discover(config_path=None, adb_runner=None, local_candidates=None):
     sources.extend(mtp_devices)
     if adb_runner is None and not mtp_devices:
         usb_added = 0
+        has_switch_source = any(source.get('device_kind') == 'switch' and source.get('status') in ('ready', 'no_library')
+                                for source in sources)
         for device in usb_android_devices():
             serial = str(device.get('serial') or '').strip()
+            if device.get('device_kind') == 'switch':
+                if has_switch_source or (serial and serial.lower() in by_serial):
+                    continue
+                sources.append({'path': '', 'serial': serial, 'label': device.get('label') or 'Nintendo Switch',
+                                'transport': 'adb', 'status': 'usb_only', 'device_kind': 'switch', 'hint': 'switch_ums',
+                                'error': mtp_error if sys.platform == 'darwin' else None})
+                usb_added += 1
+                continue
             if serial and serial.lower() in by_serial:
                 continue
             if sys.platform != 'darwin' and by_serial and not serial:
@@ -119,10 +131,26 @@ def discover(config_path=None, adb_runner=None, local_candidates=None):
         if not candidate.get('exists'):
             continue
         root, playlists = scanner._infer_layout(Path(candidate['path']))
-        if not playlists or not playlists.is_dir() or str(root) in seen:
+        if str(root) in seen:
+            continue
+        is_switch = switch_runtime.is_switch_root(str(root))
+        if is_switch:
+            seen.add(str(root))
+            has_lpl = bool(playlists and playlists.is_dir() and any(
+                file.is_file() and file.suffix.lower() == '.lpl' for file in playlists.iterdir()))
+            volume = root.parent.name or str(root.parent).rstrip('\\/')
+            label = f'Nintendo Switch ({volume})' if volume else 'Nintendo Switch'
+            sources.append({'path': str(root), 'label': label, 'transport': 'local',
+                            'status': 'ready' if has_lpl else 'no_library', 'device_kind': 'switch',
+                            'sd_root': switch_runtime.sd_root(str(root))})
+            continue
+        if not playlists or not playlists.is_dir():
             continue
         seen.add(str(root))
         sources.append({'path': str(root), 'label': root.name, 'transport': 'local', 'status': 'ready'})
+    if any(source.get('device_kind') == 'switch' and source.get('status') in ('ready', 'no_library') for source in sources):
+        sources = [source for source in sources
+                   if not (source.get('device_kind') == 'switch' and source.get('status') == 'usb_only')]
     connected_paths = {source['path'].rstrip('/') for source in sources if source['path']}
     recent = []
     for entry in read_history(config_path):

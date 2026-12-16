@@ -195,7 +195,10 @@ function gmChangeSystem() {
     const destination = gameManagement.destinationHint;
     const profile = [...gameManagement.setup.profiles].reverse().find(profile => profile.system === system && (!destination || profile.directory === destination));
     const playlist = currentDeviceScan?.playlists?.find(playlist => playlist.valid && playlist.system === system);
-    gmField('destination').value = destination || profile?.directory || (gameManagement.setup.android ? '' : gameManagement.root.replace(/\/$/, '') + '/roms/' + getSystemAbbreviation(system));
+    gmField('destination').value = destination || profile?.directory || (gameManagement.setup.android ? ''
+        : gameManagement.setup.switch && gameManagement.setup.browse_root
+            ? gameManagement.setup.browse_root.replace(/[\\/]$/, '') + '/roms/' + getSystemAbbreviation(system)
+            : gameManagement.root.replace(/\/$/, '') + '/roms/' + getSystemAbbreviation(system));
     gmField('android').value = profile?.android_directory || '';
     const filename = playlist?.path?.replaceAll('\\', '/').split('/').pop();
     gmField('playlist').value = playlist?.path?.startsWith('mtp://') ? decodeURIComponent(filename) : filename || system + '.lpl';
@@ -214,8 +217,10 @@ async function gmPickSource(kind) {
     } catch (error) { gmStatus(gmError(error), true); }
 }
 async function gmBrowseDestination() {
-    if (gameManagement.setup.android) {
-        await gmBrowseRemote(gameManagement.root.split('/').slice(0, 4).join('/') + '/'); return;
+    if (gameManagement.setup.android || gameManagement.root.startsWith('mtp://')) {
+        await gmBrowseRemote(gameManagement.setup.switch && gameManagement.setup.browse_root
+            ? gameManagement.setup.browse_root
+            : gameManagement.root.split('/').slice(0, 4).join('/') + '/'); return;
     }
     try {const result = await desktopRequest('/api/desktop/pick', {kind:'directory', initial:gmField('destination').value});
         if (result.path) {gmField('destination').value = result.path; gmInvalidate(); gmRenderDestinationSummary(); gmAutoAnalyze();}

@@ -12,6 +12,7 @@ import chd_io
 import content_scan as scan
 import m3u_transaction as tx
 import mtp_runtime as mtp
+import switch_runtime
 from system_resources import is_system_resource
 
 
@@ -211,8 +212,21 @@ def validate_import(payload):
     if not isinstance(android, str):
         raise ValueError('掌机启动目录无效')
     remote = mtp.is_mtp(root)
+    is_switch = switch_runtime.is_switch_root(root)
     mapping_state = 'local' if not remote else 'unverified'
-    if remote:
+    if is_switch:
+        if remote:
+            if not mtp.is_mtp(destination) or mtp.parse(root)[0] != mtp.parse(destination)[0]:
+                raise ValueError('目录或文件必须位于同一 Switch SD 卡内')
+        else:
+            if '://' in root or '://' in destination:
+                raise ValueError('导入请使用本地目录或 MTP 连接')
+            root, destination = (str(Path(value).expanduser().resolve()) for value in (root, destination))
+            if not Path(root).is_dir():
+                raise ValueError('RetroArch 目录不存在')
+        android = switch_runtime.to_switch_path(root, destination).rstrip('/')
+        mapping_state = 'matched'
+    elif remote:
         if not mtp.is_mtp(destination) or mtp.parse(root)[0] != mtp.parse(destination)[0]:
             raise ValueError('目标目录必须属于当前掌机')
         if not android.startswith(('/storage/', '/sdcard/')) or any(p in {'.', '..'} for p in android.split('/')):
@@ -292,6 +306,8 @@ def import_preview(config, progress=lambda *args: None, cancelled=lambda: None):
         return {'config':config, 'copies':[], 'added':[], 'duplicates':0, 'resources':0, 'skipped':0,
                 'conflicts':[], 'required_bytes':0, 'free_bytes':0, 'can_apply':False}
     raw, data = document(config['playlist'])
+    is_switch = switch_runtime.is_switch_root(config['root'])
+    launch_dir = switch_runtime.to_switch_path(config['root'], config['destination'], prefix=switch_runtime.playlist_prefix(data)) if is_switch else config['android_directory']
     extensions = set(scan.SYSTEMS[config['system']][2].split())
     optical = config['system'] in {'Sony - PlayStation', 'Sega - Saturn'}
     if optical:
@@ -360,7 +376,7 @@ def import_preview(config, progress=lambda *args: None, cancelled=lambda: None):
         if state == 'existing': duplicate += 1
         copies.append({'source': source, 'target': target, 'relative': rel, 'digest': expected,
                        'size': Path(source).stat().st_size, 'state': state})
-        logical = posixpath.join(config['android_directory'], rel) if mtp.is_mtp(target) else target
+        logical = posixpath.join(launch_dir.rstrip('/'), rel) if (mtp.is_mtp(target) or is_switch) else target
         if rel in candidates and logical.replace('\\', '/') not in existing:
             additions.append({'path': logical, 'label': Path(rel).stem, 'core_path': 'DETECT',
                               'core_name': 'DETECT', 'crc32': 'DETECT', 'db_name': config['system'] + '.lpl'})
@@ -390,7 +406,7 @@ def import_preview(config, progress=lambda *args: None, cancelled=lambda: None):
         write['patches'].append(tx.patch(str(scan.profiles_path()), saved, [config['root']], profiles))
     update_candidate = None
     if len(copies) == 1 and copies[0]['state'] == 'conflict':
-        logical = posixpath.join(config['android_directory'], copies[0]['relative']) if mtp.is_mtp(config['destination']) else copies[0]['target']
+        logical = posixpath.join(launch_dir.rstrip('/'), copies[0]['relative']) if (mtp.is_mtp(config['destination']) or is_switch) else copies[0]['target']
         existing_index = next((i for i, entry in enumerate(data['items']) if entry['path'] == logical), None)
         if existing_index is not None:
             update_candidate = {'playlist':config['playlist'],'expected':mtp.digest(raw),'index':existing_index,

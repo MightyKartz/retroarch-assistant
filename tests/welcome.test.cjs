@@ -211,3 +211,44 @@ test('usb_only duplicate is hidden when the same serial is already visible over 
     assert.equal(devices.length,1);
     assert.equal(devices[0].status,'unauthorized');
 });
+
+test('mounted Switch Atmosphere card is a home device and no-library opens the library directly', async () => {
+    const c = harness();
+    const mounted = {transport:'local',device_kind:'switch',path:'/Volumes/SWITCH/retroarch',label:'Nintendo Switch (SWITCH)',status:'no_library'};
+    const devices = c.homeDeviceSources([mounted]);
+    assert.equal(devices.length, 1);
+    assert.equal(devices[0], mounted);
+    assert.match(c.homeStatus(mounted), /Switch 大气层目录/);
+    assert.match(c.homeStatus(mounted), /自动扫描/);
+
+    const ready = {...mounted,status:'ready'};
+    assert.equal(c.homeDeviceSources([ready]).length, 1);
+    c.state.loading = false;
+    await c.openLibrarySource(mounted);
+    assert.equal(c.opened, 1);
+});
+
+test('Switch USB guidance is platform-aware and mounted cards suppress USB-only duplicates', () => {
+    const c = harness();
+    c.state.data = {platform:'darwin',mtp_supported:true,sources:[]};
+    assert.match(c.homeStatus({status:'usb_only',hint:'switch_ums'}), /DBI（MTP 模式）/);
+    assert.match(c.homeStatus({status:'usb_only',hint:'switch_ums'}), /Hekate UMS/);
+    c.state.data = {platform:'win32',mtp_supported:false,sources:[]};
+    assert.match(c.homeStatus({status:'usb_only',hint:'switch_ums'}), /Hekate UMS（USB 磁盘模式）/);
+    assert.doesNotMatch(c.homeStatus({status:'usb_only',hint:'switch_ums'}), /DBI/);
+
+    const devices = c.homeDeviceSources([
+        {transport:'adb',device_kind:'switch',serial:'SW1',label:'Nintendo Switch',path:'',status:'usb_only',hint:'switch_ums'},
+        {transport:'local',device_kind:'switch',path:'/Volumes/SWITCH/retroarch',label:'Nintendo Switch (SWITCH)',status:'ready'}
+    ]);
+    assert.equal(devices.length, 1);
+    assert.equal(devices[0].transport, 'local');
+});
+
+test('Switch USB-only remains visible when no mounted card exists', () => {
+    const c = harness();
+    const usb = {transport:'adb',device_kind:'switch',serial:'SW1',label:'Nintendo Switch',path:'',status:'usb_only',hint:'switch_ums'};
+    const devices = c.homeDeviceSources([usb]);
+    assert.equal(devices.length, 1);
+    assert.equal(devices[0].hint, 'switch_ums');
+});

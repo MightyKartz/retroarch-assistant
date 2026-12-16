@@ -495,16 +495,27 @@ def read_playlist_summary(path):
 def scan(value):
     entries = listing(value)
     names = {entry['name'].lower(): entry['name'] for entry in entries if entry['folder']}
+    root_folders = set(names)
+    is_switch = False
     if 'retroarch' in names:
+        import switch_runtime
+        is_switch = switch_runtime.has_switch_sd_markers(root_folders)
         value = join(value, names['retroarch'])
         entries = listing(value)
         names = {entry['name'].lower(): entry['name'] for entry in entries if entry['folder']}
+    if not is_switch and 'cores' in names:
+        try:
+            import switch_runtime
+            is_switch = any(not entry['folder'] and entry['name'].lower().endswith(switch_runtime.SWITCH_CORE_SUFFIX)
+                            for entry in listing(join(value, names['cores'])))
+        except (OSError, RuntimeError, ValueError):
+            pass
     playlist_dir = value if any(entry['name'].lower().endswith('.lpl') for entry in entries) else join(value, names.get('playlists', 'playlists'))
     playlists = []
     for entry in listing(playlist_dir):
         if not entry['folder'] and entry['name'].lower().endswith('.lpl'):
             playlists.append(read_playlist_summary(join(playlist_dir, entry['name'])))
-    return {'connected': True, 'root_path': value, 'target_path': value, 'transport': 'mtp',
+    return {**({'device_kind': 'switch'} if is_switch else {}), 'connected': True, 'root_path': value, 'target_path': value, 'transport': 'mtp',
             'status': 'ready' if playlists else 'no_playlists', 'message': '已通过文件传输读取掌机游戏库',
             'device': {'serial': parse(value)[0], 'model': next((device['device_name'] for device in _device_list
                        if device['serial'] == parse(value)[0] and device.get('device_name')), 'Android MTP')},

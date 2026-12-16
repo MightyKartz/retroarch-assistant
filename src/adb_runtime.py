@@ -118,6 +118,16 @@ def _classification_interfaces(device):
     return interfaces
 
 
+def _is_switch_usb(vendor_id, product_id, interfaces, is_wpd=False):
+    if vendor_id != 0x057e:
+        return False
+    triples = {(item['class'], item['subclass'], item['protocol']) for item in interfaces}
+    classes = {item['class'] for item in interfaces}
+    has_mtp = (0x06, 0x01, 0x01) in triples
+    pure_hid = classes == {0x03} or (0x03 in classes and not has_mtp and interfaces)
+    return not pure_hid and (product_id in {0x2000} or is_wpd or has_mtp)
+
+
 def _android_device_fields(vendor_id, product_id, serial, label, interfaces):
     triples = {(item['class'], item['subclass'], item['protocol']) for item in interfaces}
     classes = {item['class'] for item in interfaces}
@@ -132,6 +142,16 @@ def _android_device_fields(vendor_id, product_id, serial, label, interfaces):
     accepted = has_adb or has_mtp_name or vendor_id == 0x18d1
     if not accepted and vendor_id in ANDROID_USB_VENDORS and not non_mobile_only:
         accepted = has_ptp or (has_vendor_if and bool(serial)) or (product_hint and bool(serial))
+    if _is_switch_usb(vendor_id, product_id, interfaces):
+        return {
+            'serial': str(serial or ''),
+            'label': str(label if label and label != 'Android USB' else 'Nintendo Switch'),
+            'vendor_id': vendor_id,
+            'product_id': product_id,
+            'has_adb_interface': False,
+            'has_mtp_interface': True,
+            'device_kind': 'switch',
+        }
     if not accepted:
         return None
     return {
@@ -192,7 +212,7 @@ def _classify_windows_pnp_devices(wpd_records, usb_records):
     entries = {}
     order = []
 
-    def merge(vid, pid, serial, label='', adb=False, mtp=False):
+    def merge(vid, pid, serial, label='', adb=False, mtp=False, device_kind='android'):
         key = ('serial', serial.lower()) if serial else ('vpid', vid, pid)
         entry = entries.get(key)
         if entry is None and not serial:
@@ -201,8 +221,11 @@ def _classify_windows_pnp_devices(wpd_records, usb_records):
             if len(same_device) == 1:
                 entry = same_device[0]
         if entry is None:
-            entry = {'serial': serial, 'label': label or 'Android USB', 'vendor_id': vid, 'product_id': pid,
+            entry = {'serial': serial, 'label': label or ('Nintendo Switch' if device_kind == 'switch' else 'Android USB'),
+                     'vendor_id': vid, 'product_id': pid,
                      'has_adb_interface': False, 'has_mtp_interface': False}
+            if device_kind == 'switch':
+                entry['device_kind'] = 'switch'
             entries[key] = entry
             order.append(key)
         if serial and not entry.get('serial'):
@@ -221,7 +244,9 @@ def _classify_windows_pnp_devices(wpd_records, usb_records):
         if not parsed or parsed[0] in _NON_ANDROID_WPD_VENDORS:
             continue
         vid, pid, serial = parsed
-        merge(vid, pid, serial, str(record.get('name') or 'Android USB'), mtp=True)
+        kind = 'switch' if vid == 0x057e else 'android'
+        merge(vid, pid, serial, str(record.get('name') or ('Nintendo Switch' if kind == 'switch' else 'Android USB')),
+              mtp=True, device_kind=kind)
 
     for record in usb_records or []:
         instance_id = str(record.get('instance_id') or '')
@@ -231,10 +256,17 @@ def _classify_windows_pnp_devices(wpd_records, usb_records):
         vid, pid, serial = parsed
         ids = '\n'.join(str(value) for value in (record.get('compatible_ids') or []) + (record.get('hardware_ids') or [])).lower()
         adb = 'usb\\class_ff&subclass_42&prot_01' in ids
-        mtp = 'usb\\class_06&subclass_01&prot_01' in ids and vid in ANDROID_USB_VENDORS
+        ptp = 'usb\\class_06&subclass_01&prot_01' in ids
+        mtp = ptp and vid in ANDROID_USB_VENDORS
+        kind = 'android'
+        if vid == 0x057e:
+            kind = 'switch'
+            mtp = bool(ptp or pid == 0x2000)
+            adb = False
         if not (adb or mtp or vid == 0x18d1):
             continue
-        merge(vid, pid, serial, str(record.get('name') or 'Android USB'), adb=adb, mtp=mtp)
+        merge(vid, pid, serial, str(record.get('name') or ('Nintendo Switch' if kind == 'switch' else 'Android USB')),
+              adb=adb, mtp=mtp, device_kind=kind)
 
     # A composite child interface may be enumerated before its parent. Fold a
     # serialless (vid, pid) record into the parent record when one appears later.

@@ -31,7 +31,8 @@ async function openContentScan(targetRoot = '') {
             ...setup.profiles.map((p, index) => new Option(p.system + ' · ' + p.directory, String(index))));
         contentField('android-label').hidden = !setup.android;
         contentField('download').hidden = !setup.android;
-        contentField('install-state').textContent = setup.android ? uiText('MTP 无法验证应用私有目录，请在 RetroArch 中确认核心已安装。') : uiText('请填写当前设备已安装核心文件的完整路径。');
+        contentField('install-state').textContent = setup.switch ? uiText('请填写 Switch SD 卡中的 .nro 核心路径（默认 /retroarch/cores/）。')
+            : setup.android ? uiText('MTP 无法验证应用私有目录，请在 RetroArch 中确认核心已安装。') : uiText('请填写当前设备已安装核心文件的完整路径。');
         contentField('directory').value = ''; contentField('android').value = ''; contentField('dat').value = '';
         contentField('core-path').value = ''; contentField('abi').value = '';
         contentField('recursive').checked = true; contentField('dat-filter').checked = false;
