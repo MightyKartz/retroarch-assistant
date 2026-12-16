@@ -1,3 +1,15 @@
+## 4.1.0 · Windows 掌机连接
+
+- Windows 默认通过 USB 文件传输管理掌机。解锁掌机，从顶部下滑，点开 USB 通知，选择「文件传输」。无需开启开发者选项。
+- 保持连接页打开，插线、选择文件传输或拔线后会自动更新。可选择内部存储或存储卡上的游戏库。
+- 保留「改用 USB 调试（备用）」入口和原有的 macOS、Switch、SD 卡及本地目录支持。
+
+写入前请退出 RetroArch。Windows 实体掌机及不同固件的兼容性仍需实机验证。
+
+## 4.1.0 · Windows handheld connections
+
+Windows now defaults to USB File Transfer. Unlock the handheld, swipe down, tap the USB notification and select File transfer. The connection screen updates automatically. USB debugging remains available as a fallback. Close RetroArch before writing. Physical Windows handheld and firmware compatibility still needs device testing.
+
 ## 下载与使用
 
 从附件选择对应系统和架构的安装包。Windows 提供安装版和便携版，macOS 提供 Apple Silicon 和 Intel DMG，Linux 提供命令行包。

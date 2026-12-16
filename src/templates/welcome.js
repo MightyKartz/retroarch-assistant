@@ -33,7 +33,11 @@ function homeStatus(source) {
     if (source.device_kind === 'switch' && source.status === 'no_library') {
         return homeText('已识别 Switch 大气层目录，暂无 .lpl 游戏列表，可进入后自动扫描', 'Switch Atmosphere directory found; no .lpl playlists yet — enter to auto-scan');
     }
-    if (windowsTransfer() && ['usb_only', 'unauthorized', 'offline'].includes(source.status)) {
+    if (windowsTransfer() && source.status === 'unauthorized') {
+        return homeText('可下滑点开 USB 通知，选择「文件传输」。若要使用调试连接，请在掌机上确认信任这台电脑。',
+            'Swipe down, tap the USB notification and select File transfer. For debugging, confirm the trust prompt on your handheld.');
+    }
+    if (windowsTransfer() && ['usb_only', 'offline'].includes(source.status)) {
         return homeText('请解锁掌机，从屏幕顶部下滑，点开 USB 通知，选择「文件传输」。助手会自动检测。',
             'Unlock the handheld, swipe down, tap the USB notification and choose File transfer. Detection is automatic.');
     }
@@ -248,7 +252,8 @@ async function refreshLibrarySources(quiet = false) {
         }
         const data = await desktopRequest('/api/library/sources' + (query.length ? '?' + query.join('&') : ''));
         if (generation !== libraryHome.generation || data.unchanged) return;
-        changed = changed || libraryHome.error || JSON.stringify(previous.sources) !== JSON.stringify(data.sources);
+        changed = changed || libraryHome.error || previous.mtp?.level !== data.mtp?.level
+            || JSON.stringify(previous.sources) !== JSON.stringify(data.sources);
         libraryHome.data = data;
         libraryHome.error = '';
     } catch (error) {

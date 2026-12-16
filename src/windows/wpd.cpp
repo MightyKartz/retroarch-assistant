@@ -130,7 +130,9 @@ API wpd_rename(Device* d, Text id, Text name) {
     ComPtr<IPortableDeviceValues> p, results;
     CHECK(values(p));
     CHECK(p->SetStringValue(WPD_OBJECT_ORIGINAL_FILE_NAME, name));
-    CHECK(d->properties->SetValues(id, p.Get(), &results));
+    HRESULT hr = d->properties->SetValues(id, p.Get(), &results);
+    if (hr != S_FALSE) return hr;
+    if (!results) return E_FAIL;
     HRESULT status = E_FAIL;
     CHECK(results->GetErrorValue(WPD_OBJECT_ORIGINAL_FILE_NAME, &status));
     return status;

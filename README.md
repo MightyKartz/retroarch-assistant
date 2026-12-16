@@ -30,7 +30,9 @@ RetroArch 游戏库与掌机管理工具。扫描游戏、整理列表、补全�
 
 **当前 GitHub 自动构建的 macOS / Windows 包未做发行证书签名，macOS 未公证。** 首次打开可能被系统拦截；请先核对下载来源，再按 [Apple 官方说明](https://support.apple.com/102445) 或 [Windows 安全说明](https://support.microsoft.com/en-us/windows/security/threat-malware-protection/smart-app-control-frequently-asked-questions)处理。企业策略或 Smart App Control 可能阻止运行，不建议关闭系统防护。
 
-Windows / macOS 安装包内置 ADB。通过 ADB 连接 Android 时，请开启 USB 调试并授权此电脑。部分 Windows 设备需要厂商 USB 驱动。macOS 也支持 USB「文件传输」（MTP）。电脑本地目录和已挂载的 SD 卡从设置中打开。
+**Windows 和 macOS 均支持 USB 文件传输。** 连接数据线并解锁掌机，从屏幕顶部下滑，点开 USB 通知，选择「文件传输」。Windows 连接页会自动检测，无需开启开发者选项。
+
+Windows 可点「改用 USB 调试（备用）」切换至内置 ADB，macOS 也保留 ADB。仅使用这种方式时才需要开启 USB 调试并在掌机上信任电脑，部分 Windows 设备还需要厂商驱动。本地目录和已挂载的 SD 卡从设置中打开。
 
 ## 使用
 

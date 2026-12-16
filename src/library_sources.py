@@ -81,7 +81,7 @@ def discover(config_path=None, adb_runner=None, local_candidates=None, *, use_ad
         token = hashlib.sha256(json.dumps(usb, sort_keys=True).encode()).hexdigest()
         if watch == token and usb:
             return {'unchanged': True}
-    mtp_devices, mtp_error = ([], None) if adb_runner or (windows and use_adb) else mtp_sources()
+    mtp_devices, mtp_error = mtp_sources() if windows and not use_adb else ([], None)
     # Starting adb itself can trigger a trust prompt. Keep ordinary transfers
     # independent. Existing ADB-only handhelds still connect automatically.
     probe_adb = not windows or use_adb or (not mtp_devices and any(
@@ -107,6 +107,8 @@ def discover(config_path=None, adb_runner=None, local_candidates=None, *, use_ad
             state = 'ready' if playlists else 'no_library'
         sources.append({'path': scanner.adb_uri(serial, root), 'label': device['model'].replace('_', ' ') or serial,
                         'transport': 'adb', 'status': state, 'serial': serial})
+    if not windows and adb_runner is None:
+        mtp_devices, mtp_error = mtp_sources()
     sources.extend(mtp_devices)
     if adb_runner is None and not mtp_devices:
         usb_added = 0
@@ -119,7 +121,7 @@ def discover(config_path=None, adb_runner=None, local_candidates=None, *, use_ad
                     continue
                 sources.append({'path': '', 'serial': serial, 'label': device.get('label') or 'Nintendo Switch',
                                 'transport': 'adb', 'status': 'usb_only', 'device_kind': 'switch', 'hint': 'switch_ums',
-                                'error': mtp_error if sys.platform == 'darwin' else None})
+                                'error': mtp_error})
                 usb_added += 1
                 continue
             if serial and serial.lower() in by_serial:
@@ -132,7 +134,7 @@ def discover(config_path=None, adb_runner=None, local_candidates=None, *, use_ad
                         'adb_driver' if device.get('has_adb_interface') else 'enable_usb_debug')
             entry = {'path': '', 'serial': serial, 'label': device.get('label') or 'Android USB',
                      'transport': 'adb', 'status': 'usb_only',
-                     'error': mtp_error if sys.platform == 'darwin' else None}
+                     'error': mtp_error}
             if hint:
                 entry['hint'] = hint
             sources.append(entry)

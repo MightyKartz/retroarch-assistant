@@ -252,3 +252,37 @@ test('Switch USB-only remains visible when no mounted card exists', () => {
     assert.equal(devices.length, 1);
     assert.equal(devices[0].hint, 'switch_ums');
 });
+
+test('Windows defaults to file transfer, with a reversible debugging option',async()=>{
+    const data={sources:[{transport:'adb',serial:'ABC',label:'RP5',path:'',status:'usb_only'}],platform:'win32',mtp_supported:true};
+    const {context:c,elements}=homeDomRuntime(data);
+    const button=elements.get('home-connection-mode');
+    assert.match(homeTextContent(elements.get('home-devices')),/下滑.*USB 通知.*文件传输/);
+    assert.equal(button.hidden,false);
+    const urls=[];
+    c.desktopRequest=async url=>{urls.push(url);return data;};
+    c.setTimeout=()=>1;
+    c.toggleHomeConnection();
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.match(elements.get('home-description').textContent,/版本号.*7 次/);
+    assert.match(button.textContent,/返回文件传输/);
+    c.toggleHomeConnection();
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.deepEqual(urls,['/api/library/sources?mode=adb','/api/library/sources']);
+});
+
+test('Windows watches insertion, unlock and removal without auto-opening',async()=>{
+    const timers=[],urls=[];
+    const steps=[[],[{transport:'adb',status:'usb_only'}],[{transport:'mtp',status:'ready',path:'mtp://rp5/00010001/'}],[]];
+    const c=harness(async url=>{urls.push(url);return {ok:true,json:async()=>({platform:'win32',mtp_supported:true,usb_token:'usb',sources:steps.shift()})};});
+    c.setTimeout=(fn,ms)=>{timers.push(fn);assert.equal(ms,3000);return 1;};
+    await c.refreshLibrarySources();
+    for(let i=0;i<3;i++){timers.shift()();await new Promise(resolve=>setImmediate(resolve));}
+    assert.equal(urls.length,4);
+    assert.equal(urls[3],'/api/library/sources?watch=usb');
+    assert.equal(c.state.data.sources.length,0);
+    assert.equal(c.opened,0);
+    c.document.getElementById('library-onboarding').hidden=true;
+    timers.shift()();
+    assert.equal(timers.length,0);
+});

@@ -31,7 +31,9 @@ Download a **Release asset**, not the Source code archive. Public downloads do n
 
 GitHub-built Windows/macOS packages currently have no distribution certificate signature; macOS builds are not notarized. System security may block first launch. Consult [Apple](https://support.apple.com/102445) or [Microsoft](https://support.microsoft.com/en-us/windows/security/threat-malware-protection/smart-app-control-frequently-asked-questions). Corporate policies and Smart App Control can prevent execution; disabling protection is not recommended.
 
-Windows and macOS packages bundle ADB. For ADB connections, enable USB debugging and authorize the computer on the handheld. Some Windows devices require vendor drivers. macOS also supports USB File Transfer (MTP). Open local folders and mounted SD cards from Settings.
+**USB File Transfer works on Windows and macOS.** Connect a USB data cable, unlock the handheld, swipe down, tap the USB notification and choose File transfer. Windows detects the handheld automatically on the connection screen. Developer options are optional.
+
+For the bundled ADB fallback on Windows, select **Use USB debugging instead**. Both platforms support ADB, which requires USB debugging and confirmation on the handheld. Some Windows devices need vendor drivers. Open local folders and mounted SD cards from Settings.
 
 ## Use
 
