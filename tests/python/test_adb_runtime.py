@@ -1,4 +1,5 @@
 from pathlib import Path
+import sys
 import pytest
 import adb_runtime as adb
 
@@ -131,6 +132,7 @@ def test_windows_classifier_detects_y700_merges_composite_adb_and_ignores_noise(
     assert devices[0]['has_adb_interface'] is True
 
 
+@pytest.mark.skipif(sys.platform == 'win32', reason='Linux sysfs interface names contain ":" which is invalid on Windows')
 def test_linux_sysfs_classifier_detects_y700_and_rejects_hid_mouse(tmp_path):
     def write(path, text):
         path.parent.mkdir(parents=True, exist_ok=True)

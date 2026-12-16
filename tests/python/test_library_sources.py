@@ -122,6 +122,7 @@ def test_connected_adb_library_does_not_repeat_in_recent(tmp_path, monkeypatch):
 
 def test_mtp_without_existing_playlist_offers_creation(tmp_path,monkeypatch):
     import mtp_runtime as mtp
+    monkeypatch.setattr(sources.sys, 'platform', 'darwin')
     monkeypatch.setattr(mtp,'devices',lambda:[{'path':'mtp://device/00010001/','label':'Internal','transport':'mtp'}])
     monkeypatch.setattr(mtp,'scan',lambda path:{'root_path':path,'playlists':[]})
     result,error=sources.mtp_sources()
@@ -133,6 +134,7 @@ def test_mtp_without_existing_playlist_offers_creation(tmp_path,monkeypatch):
 def test_macos_mtp_error_surfaces_even_when_usb_vendor_is_unknown(tmp_path, monkeypatch):
     monkeypatch.setattr(sources, 'history_path', lambda: tmp_path / 'recent.json')
     monkeypatch.setattr(sources.sys, 'platform', 'darwin')
+    monkeypatch.setattr(sources, 'adb_available', lambda: True)
     monkeypatch.setattr(sources.scanner, 'list_adb_devices', lambda **kwargs: [])
     monkeypatch.setattr(sources, 'usb_android_devices', lambda: [])
     monkeypatch.setattr(sources, 'mtp_sources', lambda: ([], 'MTP open failed'))
@@ -164,6 +166,7 @@ def test_mtp_sources_skips_failed_storage_and_returns_readable_sibling(monkeypat
 def test_windows_discovery_reports_platform_hints_and_no_macos_mtp_error(tmp_path, monkeypatch):
     monkeypatch.setattr(sources, 'history_path', lambda: tmp_path / 'recent.json')
     monkeypatch.setattr(sources.sys, 'platform', 'win32')
+    monkeypatch.setattr(sources, 'adb_available', lambda: True)
     monkeypatch.setattr(sources.scanner, 'list_adb_devices', lambda **kwargs: [])
     monkeypatch.setattr(sources, 'usb_android_devices', lambda: [
         {'serial': 'HA1ABCDE', 'label': 'Lenovo Legion Y700', 'has_adb_interface': False},
@@ -179,6 +182,7 @@ def test_windows_discovery_reports_platform_hints_and_no_macos_mtp_error(tmp_pat
 def test_usb_only_deduplicates_adb_serial_case_insensitively(tmp_path, monkeypatch):
     monkeypatch.setattr(sources, 'history_path', lambda: tmp_path / 'recent.json')
     monkeypatch.setattr(sources.sys, 'platform', 'win32')
+    monkeypatch.setattr(sources, 'adb_available', lambda: True)
     monkeypatch.setattr(sources.scanner, 'list_adb_devices', lambda **kwargs: [
         {'serial': 'HA1ABCDE', 'state': 'unauthorized', 'model': 'Lenovo_Y700', 'device': 'y700'}
     ])
