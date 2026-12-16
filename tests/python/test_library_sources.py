@@ -122,9 +122,73 @@ def test_connected_adb_library_does_not_repeat_in_recent(tmp_path, monkeypatch):
 
 def test_mtp_without_existing_playlist_offers_creation(tmp_path,monkeypatch):
     import mtp_runtime as mtp
+    monkeypatch.setattr(sources.sys, 'platform', 'darwin')
     monkeypatch.setattr(mtp,'devices',lambda:[{'path':'mtp://device/00010001/','label':'Internal','transport':'mtp'}])
     monkeypatch.setattr(mtp,'scan',lambda path:{'root_path':path,'playlists':[]})
     result,error=sources.mtp_sources()
     assert error is None
     assert result[0]['status']=='no_library'
     assert result[0]['path']=='mtp://device/00010001/RetroArch'
+
+
+def test_macos_mtp_error_surfaces_even_when_usb_vendor_is_unknown(tmp_path, monkeypatch):
+    monkeypatch.setattr(sources, 'history_path', lambda: tmp_path / 'recent.json')
+    monkeypatch.setattr(sources.sys, 'platform', 'darwin')
+    monkeypatch.setattr(sources, 'adb_available', lambda: True)
+    monkeypatch.setattr(sources.scanner, 'list_adb_devices', lambda **kwargs: [])
+    monkeypatch.setattr(sources, 'usb_android_devices', lambda: [])
+    monkeypatch.setattr(sources, 'mtp_sources', lambda: ([], 'MTP open failed'))
+    result = sources.discover(local_candidates=[])
+    assert result['sources'][0]['status'] == 'usb_only'
+    assert result['sources'][0]['serial'] == 'mtp-usb'
+    assert result['sources'][0]['error'] == 'MTP open failed'
+
+
+def test_mtp_sources_skips_failed_storage_and_returns_readable_sibling(monkeypatch):
+    import mtp_runtime as mtp
+    monkeypatch.setattr(sources.sys, 'platform', 'darwin')
+    monkeypatch.setattr(mtp, 'devices', lambda: [
+        {'path': 'mtp://device/00010001/', 'label': 'Internal', 'transport': 'mtp'},
+        {'path': 'mtp://device/00020001/', 'label': 'SD card', 'transport': 'mtp'},
+    ])
+    def scan(path):
+        if '00010001' in path:
+            raise RuntimeError('storage locked')
+        return {'root_path': path, 'playlists': [{'name': 'PS1.lpl'}]}
+    monkeypatch.setattr(mtp, 'scan', scan)
+    result, error = sources.mtp_sources()
+    assert error is None
+    assert len(result) == 1
+    assert result[0]['label'] == 'SD card'
+    assert result[0]['status'] == 'ready'
+
+
+def test_windows_discovery_reports_platform_hints_and_no_macos_mtp_error(tmp_path, monkeypatch):
+    monkeypatch.setattr(sources, 'history_path', lambda: tmp_path / 'recent.json')
+    monkeypatch.setattr(sources.sys, 'platform', 'win32')
+    monkeypatch.setattr(sources, 'adb_available', lambda: True)
+    monkeypatch.setattr(sources.scanner, 'list_adb_devices', lambda **kwargs: [])
+    monkeypatch.setattr(sources, 'usb_android_devices', lambda: [
+        {'serial': 'HA1ABCDE', 'label': 'Lenovo Legion Y700', 'has_adb_interface': False},
+        {'serial': 'HA2ABCDE', 'label': 'Lenovo Legion Y700', 'has_adb_interface': True},
+    ])
+    result = sources.discover(local_candidates=[])
+    assert result['platform'] == 'win32'
+    assert result['mtp_supported'] is False
+    assert [entry['hint'] for entry in result['sources']] == ['enable_usb_debug', 'adb_driver']
+    assert all(entry['error'] is None for entry in result['sources'])
+
+
+def test_usb_only_deduplicates_adb_serial_case_insensitively(tmp_path, monkeypatch):
+    monkeypatch.setattr(sources, 'history_path', lambda: tmp_path / 'recent.json')
+    monkeypatch.setattr(sources.sys, 'platform', 'win32')
+    monkeypatch.setattr(sources, 'adb_available', lambda: True)
+    monkeypatch.setattr(sources.scanner, 'list_adb_devices', lambda **kwargs: [
+        {'serial': 'HA1ABCDE', 'state': 'unauthorized', 'model': 'Lenovo_Y700', 'device': 'y700'}
+    ])
+    monkeypatch.setattr(sources, 'usb_android_devices', lambda: [
+        {'serial': 'ha1abcde', 'label': 'Lenovo Legion Y700', 'has_adb_interface': True}
+    ])
+    result = sources.discover(local_candidates=[])
+    assert len(result['sources']) == 1
+    assert result['sources'][0]['status'] == 'unauthorized'

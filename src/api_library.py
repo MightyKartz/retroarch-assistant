@@ -207,14 +207,36 @@ def _handheld_directory(path, root):
                        for e in entries if e['folder']]
     else:
         serial, remote = parse_adb_uri(path)
-        result = subprocess.run([adb_executable(), '-s', serial, 'shell',
-                                 f'find {shlex.quote(remote)} -maxdepth 1 -type d -print0'],
-                                capture_output=True, text=True, timeout=15, **subprocess_options())
+        normalized_remote = remote.rstrip('/')
+        target = shlex.quote(normalized_remote or '/')
+        if normalized_remote == '/storage':
+            script = (
+                'if [ -d /storage/emulated/0 ]; then '
+                "printf '%s\\0' /storage/emulated/0; fi; "
+                'for d in /storage/*; do '
+                'case "$d" in /storage/self|/storage/emulated) continue;; esac; '
+                "if [ -d \"$d\" ] && [ -r \"$d\" ] && [ -x \"$d\" ]; then printf '%s\\0' \"$d\"; fi; "
+                'done'
+            )
+        else:
+            script = (
+                f'if [ ! -d {target} ] || [ ! -r {target} ]; then exit 1; fi; '
+                f'for d in {target}/*; do '
+                "if [ -d \"$d\" ]; then printf '%s\\0' \"$d\"; fi; "
+                'done'
+            )
+        result = subprocess.run([adb_executable(), '-s', serial, 'shell', script],
+                                capture_output=True, text=True, encoding='utf-8', errors='replace',
+                                timeout=15, **subprocess_options())
         if result.returncode:
             raise RuntimeError('无法读取掌机目录，请检查连接和目录权限')
-        parent = adb_uri(serial, posixpath.dirname(remote.rstrip('/')) or '/')
-        directories = [{'name': posixpath.basename(value.rstrip('/')), 'path': adb_uri(serial, value), 'is_dir': True}
-                       for value in result.stdout.split('\0') if value and value.rstrip('/') != remote.rstrip('/')]
+        if normalized_remote == '/storage/emulated/0':
+            parent = adb_uri(serial, '/storage')
+        else:
+            parent = adb_uri(serial, posixpath.dirname(normalized_remote) or '/')
+        directories = [{'name': 'emulated/0' if value.rstrip('/') == '/storage/emulated/0' else posixpath.basename(value.rstrip('/')),
+                        'path': adb_uri(serial, value), 'is_dir': True}
+                       for value in result.stdout.split('\0') if value and value.rstrip('/') != normalized_remote]
     items = sorted((e for e in directories if not e['name'].startswith('.')), key=lambda e: e['name'].casefold())
     if len(parts) > len(root_parts):
         items.insert(0, {'name': '..', 'path': parent, 'is_dir': True})

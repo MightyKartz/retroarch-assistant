@@ -172,7 +172,8 @@ async function main() {
     assert.equal(await evaluate(() => document.querySelector('#home-manual-open, #home-scan-open')), null);
     assert.equal(await evaluate(visible, '.sidebar'), false);
     assert.equal(await evaluate(visible, '#preview-area'), false);
-    assert.equal(await evaluate(() => document.querySelector('#home-devices [data-status="usb_only"]')?.textContent.includes('解锁掌机并选择 USB 文件传输')), true);
+    const expectedUsbOnlyText = process.platform === 'darwin' ? '解锁掌机并选择 USB 文件传输' : '开启「USB 调试」并授权此电脑';
+    assert.equal(await evaluate(expected => document.querySelector('#home-devices [data-status="usb_only"]')?.textContent.includes(expected), expectedUsbOnlyText), true);
     assert.equal(await evaluate(() => document.querySelector('#home-devices [data-status="usb_only"] button')), null);
     assert.equal(await evaluate(()=>document.title),'RetroArch 助手');
     assert.equal(await evaluate(()=>document.getElementById('scan-default-btn').textContent.trim()),'');

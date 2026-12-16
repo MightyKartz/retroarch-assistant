@@ -2,6 +2,7 @@
 import json
 import re
 import shutil
+import sys
 from adb_runtime import adb_available, usb_android_devices
 from pathlib import Path
 
@@ -45,22 +46,26 @@ def remember(payload, config_path=None):
 
 
 def mtp_sources():
+    if sys.platform != 'darwin':
+        return [], None
     import mtp_runtime as mtp
     try:
         devices = mtp.devices()
     except (RuntimeError, OSError) as error:
         return [], str(error)
     result = []
+    first_error = None
     for device in devices:
         try:
             scan = mtp.scan(device['path'])
         except (RuntimeError, OSError, ValueError) as error:
-            return result, str(error)
+            first_error = first_error or str(error)
+            continue
         root = scan['root_path']
         if not scan['playlists'] and not mtp.parse(root)[2]:
             root = mtp.join(root, 'RetroArch')
         result.append({**device, 'path': root, 'status': 'ready' if scan['playlists'] else 'no_library'})
-    return result, None
+    return result, (None if result else first_error)
 
 
 def discover(config_path=None, adb_runner=None, local_candidates=None):
@@ -74,7 +79,7 @@ def discover(config_path=None, adb_runner=None, local_candidates=None):
                 timeout=5, adb_runner=adb_runner).strip() == '1':
             continue
         devices.append(device)
-    by_serial = {d['serial']: d for d in devices}
+    by_serial = {str(d['serial']).lower(): d for d in devices if d.get('serial')}
     sources = []
     for device in devices:
         serial = device['serial']
@@ -88,10 +93,26 @@ def discover(config_path=None, adb_runner=None, local_candidates=None):
     mtp_devices, mtp_error = mtp_sources() if adb_runner is None else ([], None)
     sources.extend(mtp_devices)
     if adb_runner is None and not mtp_devices:
+        usb_added = 0
         for device in usb_android_devices():
-            if device['serial'] not in by_serial:
-                sources.append({'path': '', 'serial': device['serial'], 'label': device['label'],
-                                'transport': 'adb', 'status': 'usb_only', 'error': mtp_error})
+            serial = str(device.get('serial') or '').strip()
+            if serial and serial.lower() in by_serial:
+                continue
+            if sys.platform != 'darwin' and by_serial and not serial:
+                continue
+            hint = None
+            if sys.platform != 'darwin':
+                hint = 'adb_driver' if device.get('has_adb_interface') else 'enable_usb_debug'
+            entry = {'path': '', 'serial': serial, 'label': device.get('label') or 'Android USB',
+                     'transport': 'adb', 'status': 'usb_only',
+                     'error': mtp_error if sys.platform == 'darwin' else None}
+            if hint:
+                entry['hint'] = hint
+            sources.append(entry)
+            usb_added += 1
+        if sys.platform == 'darwin' and mtp_error and usb_added == 0 and not devices:
+            sources.append({'path': '', 'serial': 'mtp-usb', 'label': 'Android USB', 'transport': 'adb',
+                            'status': 'usb_only', 'error': mtp_error})
     seen = set()
     candidates = scanner.default_scan_candidates() if local_candidates is None else local_candidates
     for candidate in candidates:
@@ -114,7 +135,7 @@ def discover(config_path=None, adb_runner=None, local_candidates=None):
             continue
         if scanner.is_adb_uri(path):
             serial, _ = scanner.parse_adb_uri(path)
-            device = by_serial.get(serial)
+            device = by_serial.get(str(serial).lower())
             status = 'ready' if device and device['state'] == 'device' else device['state'] if device else 'disconnected'
             transport = 'adb'
         else:
@@ -122,4 +143,5 @@ def discover(config_path=None, adb_runner=None, local_candidates=None):
             transport = 'local'
         recent.append({**entry, 'status': status, 'transport': transport})
     return {'sources': sources, 'recent': recent,
-            'adb_available': bool(adb_runner or adb_available())}
+            'adb_available': bool(adb_runner or adb_available()),
+            'platform': sys.platform, 'mtp_supported': sys.platform == 'darwin'}

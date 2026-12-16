@@ -200,6 +200,8 @@ def test_reviewed_transport_uses_snapshot_digest_and_remote_results(tmp_path, mo
 
 def test_discovery_detects_mtp_without_adb_and_retains_local_history(monkeypatch):
     import library_sources
+    monkeypatch.setattr(library_sources.sys, 'platform', 'darwin')
+    monkeypatch.setattr(library_sources, 'adb_available', lambda: True)
     root = mtp.uri('device', 65537)
     monkeypatch.setattr(mtp, 'devices', lambda: [{'path':root, 'serial':'device', 'label':'内部存储', 'transport':'mtp'}])
     monkeypatch.setattr(mtp, 'scan', lambda path: {'playlists':[{}], 'root_path':mtp.join(root, 'RetroArch')})

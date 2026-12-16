@@ -8,6 +8,8 @@ The failure cleanup follows [libmtp's upstream `close_usb_after_failure` impleme
 - Returns after the initial five-second session-open timeout rather than resetting a locked device and retrying for a minute.
 - Provides `LIBMTP_Probe_Storage`, which temporarily uses a three-second timeout for discovery and restores the normal transfer timeout afterward.
 - Limits session-close control requests to one second.
+- Probes standard Still Image/MTP interfaces (`06/01/01`) for the Microsoft OS descriptor even when their interface string does not contain `MTP`, and checks kernel-driver state with `bInterfaceNumber` rather than the string index.
+- Selects the Still Image/MTP interface before generic three-endpoint interfaces on composite Android devices.
 - Skips reset-on-close on macOS for the connected Qualcomm handheld's Google MTP identity (`18d1:4ee1`). A USB reset left this firmware unresponsive until cable reconnection during live diagnosis.
 
 Normal file-transfer timeouts and read-back verification remain in place. Discovery never writes game files.
