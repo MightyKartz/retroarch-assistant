@@ -16,6 +16,14 @@ function homeMtpSupported() {
     return libraryHome.data?.mtp_supported !== false;
 }
 function homeStatus(source) {
+    if (source.status === 'usb_only' && source.hint === 'switch_ums') {
+        return homeText(...(homeMtpSupported()
+            ? ['检测到 Nintendo Switch：请在 Switch 打开 DBI（MTP 模式），或通过 Hekate UMS / 读卡器挂载 SD 卡后点击重新检测。', 'Nintendo Switch detected: open DBI (MTP mode) on Switch, or mount the SD card via Hekate UMS / card reader and refresh.']
+            : ['检测到 Nintendo Switch：请通过 Hekate UMS（USB 磁盘模式）或读卡器挂载 SD 卡后点击重新检测。', 'Nintendo Switch detected: mount the SD card via Hekate UMS (USB Mass Storage) or a card reader and refresh.']));
+    }
+    if (source.device_kind === 'switch' && source.status === 'no_library') {
+        return homeText('已识别 Switch 大气层目录，暂无 .lpl 游戏列表，可进入后自动扫描', 'Switch Atmosphere directory found; no .lpl playlists yet — enter to auto-scan');
+    }
     if (source.status === 'usb_only' && !homeMtpSupported()) {
         return homeText(...(source.hint === 'adb_driver'
             ? ['检测到 USB 调试接口，但系统尚未识别 ADB；请安装厂商或通用 Android ADB 驱动后重新检测。', 'USB debugging interface detected, but ADB is not recognized yet. Install the vendor or generic Android ADB driver and refresh.']
@@ -93,8 +101,8 @@ function renderLibraryHome() {
         const icon = document.createElement('span');
         icon.className = 'home-source-icon';
         icon.setAttribute('aria-hidden', 'true');
-        if (typeof wbIcon === 'function') icon.append(wbIcon(source.transport !== 'local' ? 'device-gamepad' : 'folder'));
-        else icon.textContent = source.transport !== 'local' ? 'USB' : homeText('目录', 'DIR');
+        if (typeof wbIcon === 'function') icon.append(wbIcon(source.transport !== 'local' || source.device_kind === 'switch' ? 'device-gamepad' : 'folder'));
+        else icon.textContent = source.transport !== 'local' || source.device_kind === 'switch' ? 'USB' : homeText('目录', 'DIR');
         const body = document.createElement('div'); body.className = 'home-source-body';
         const title = document.createElement('strong'); title.textContent = source.label;
         const path = document.createElement('p'); path.className = 'home-source-path';
@@ -117,11 +125,11 @@ function renderLibraryHome() {
         const button = document.createElement('button'); button.type = 'button';
         button.className = 'btn' + (source.status !== 'ready' ? ' btn-muted' : '');
         button.textContent = libraryHome.opening && libraryHome.opening === source.path ? homeText('正在打开…', 'Opening…')
-            : source.status === 'no_library' ? homeText('选择掌机中的游戏目录', 'Choose a folder on handheld')
+            : source.status === 'no_library' && !(source.transport === 'local' && source.device_kind === 'switch') ? homeText('选择掌机中的游戏目录', 'Choose a folder on handheld')
             : homeText('进入游戏库', 'Enter game library');
         button.setAttribute('aria-label', button.textContent + ' · ' + source.label);
         button.disabled = busy || libraryHome.loading;
-        button.onclick = () => source.status === 'no_library' ? openHandheldDirectory(source) : openLibrarySource(source);
+        button.onclick = () => source.status === 'no_library' && !(source.transport === 'local' && source.device_kind === 'switch') ? openHandheldDirectory(source) : openLibrarySource(source);
         actions.append(button);
         row.append(actions);
         return row;
@@ -290,8 +298,10 @@ function homeDeviceSources(sources) {
     for (const [labelKey, count] of labelCounts) {
         if (count > 1) byUniqueLabel.delete(labelKey);
     }
+    const mountedSwitch = sources.some(source => source.device_kind === 'switch' && ['ready', 'no_library'].includes(source.status));
     for (const source of sources) {
         if (source.transport !== 'adb') continue;
+        if (mountedSwitch && source.device_kind === 'switch' && source.status === 'usb_only') continue;
         const key = homeSourceSerial(source);
         if (source.status === 'usb_only' && key && adbDeviceSerials.has(key)) continue;
         const mtpDevice = (key && (grouped.get(key) || byUsbSerial.get(key)))
@@ -301,6 +311,9 @@ function homeDeviceSources(sources) {
             continue;
         }
         devices.push(source);
+    }
+    for (const source of sources) {
+        if (source.transport === 'local' && source.device_kind === 'switch') devices.push(source);
     }
     return devices;
 }

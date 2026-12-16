@@ -11,6 +11,7 @@ import xml.etree.ElementTree as ET
 import app_paths
 import mtp_runtime as mtp
 import rom_paths
+import switch_runtime
 from safe_io import atomic_write_bytes, atomic_write_json, file_lock
 from task_control import checkpoint
 from system_resources import is_system_resource
@@ -135,20 +136,22 @@ def profiles():
 def setup(root):
     if not isinstance(root, str) or not root or root.startswith('adb://'):
         raise ValueError('请选择本地或文件传输游戏库')
+    is_switch = switch_runtime.is_switch_root(root)
     if mtp.is_mtp(root):
         serial, storage, _ = mtp.parse(root)
-        browse_root = mtp.uri(serial, storage)
+        browse_root = switch_runtime.sd_root(root) if is_switch else mtp.uri(serial, storage)
     else:
         root = str(Path(root).expanduser().resolve())
-        browse_root = str(Path(root).parent)
+        browse_root = switch_runtime.sd_root(root) if is_switch else str(Path(root).parent)
     configuration = read(join(root, 'retroarch.cfg'))
     cfg = dict(re.findall(r'^\s*(\w+)\s*=\s*"([^"\n]*)"', configuration.decode('utf-8-sig') if configuration else '', re.M))
     return {'root': root, 'browse_root': browse_root, 'profiles': profiles().get(root, []),
-            'core_directory': cfg.get('libretro_directory', ''),
+            'core_directory': cfg.get('libretro_directory') or ('/retroarch/cores' if is_switch else ''),
             'systems': [{'name': system, 'extensions': ext, 'recommended': core,
                          'cores': [{'id': c, 'name': CORE_NAMES[c]} for c in ALTERNATIVES.get(core, [core])]}
                         for system, (core, name, ext) in SYSTEMS.items()],
-            'android': mtp.is_mtp(root), 'core_suffix': '_android.so' if mtp.is_mtp(root) else '.dll' if sys.platform == 'win32' else '.dylib' if sys.platform == 'darwin' else '.so'}
+            'android': mtp.is_mtp(root) and not is_switch, 'switch': is_switch,
+            'core_suffix': '_libnx.nro' if is_switch else '_android.so' if mtp.is_mtp(root) else '.dll' if sys.platform == 'win32' else '.dylib' if sys.platform == 'darwin' else '.so'}
 
 
 def playlist_name(system, value=None):
@@ -184,7 +187,42 @@ def validate(payload):
         raise ValueError('文件格式请用空格分隔，不带点号')
     config['extensions'] = ' '.join(dict.fromkeys(extensions))
     remote = mtp.is_mtp(config['root'])
-    if remote:
+    is_switch = switch_runtime.is_switch_root(config['root'])
+    if is_switch:
+        if remote:
+            if not mtp.is_mtp(config['directory']) or mtp.parse(config['directory'])[0] != mtp.parse(config['root'])[0]:
+                raise ValueError('目录或文件必须位于同一 Switch SD 卡内')
+        else:
+            config['root'] = str(Path(config['root']).expanduser().resolve())
+            config['directory'] = str(Path(config['directory']).expanduser().resolve())
+        requested_prefix = 'sdmc:/' if config['android_directory'].lower().startswith('sdmc:/') else '/'
+        switch_dir = switch_runtime.to_switch_path(config['root'], config['directory'], prefix=requested_prefix)
+        config['android_directory'] = switch_dir
+
+        raw_core = config['core_path'].strip()
+        core_prefix = 'sdmc:/' if raw_core.lower().startswith('sdmc:/') else '/'
+        if raw_core.lower().startswith('sdmc:/'):
+            logical_core = raw_core
+        else:
+            try:
+                logical_core = switch_runtime.to_switch_path(config['root'], raw_core, prefix=core_prefix)
+            except ValueError:
+                if not switch_runtime.is_switch_logical_path(raw_core):
+                    raise ValueError('核心文件必须位于 Switch SD 卡内')
+                logical_core = raw_core
+        physical_core = switch_runtime.to_physical_path(config['root'], logical_core)
+        if physical_core is None:
+            raise ValueError('核心文件必须位于 Switch SD 卡内')
+        if remote:
+            entry = mtp.stat_file(physical_core)
+            if not entry or entry.get('folder'):
+                raise ValueError('所选核心文件不存在，请先安装核心')
+        elif not Path(physical_core).is_file():
+            raise ValueError('所选核心文件不存在，请先安装核心')
+        config['core_path'] = logical_core
+        if remote and config['dat_path'] and (not mtp.is_mtp(config['dat_path']) or mtp.parse(config['dat_path'])[0] != mtp.parse(config['root'])[0]):
+            raise ValueError('DAT 必须属于当前掌机')
+    elif remote:
         serial, storage, _ = mtp.parse(config['root'])
         if mtp.parse(config['directory'])[0] != serial:
             raise ValueError('游戏目录必须属于当前掌机')
@@ -199,12 +237,12 @@ def validate(payload):
             config[key] = str(Path(config[key]).expanduser().resolve())
         if not Path(config['core_path']).is_file():
             raise ValueError('所选核心文件不存在，请先安装核心')
-    if Path(config['core_path']).name not in {config['core_id'] + '_libretro' + suffix
-            for suffix in ('.so', '_android.so', '.dll', '.dylib')}:
+    if PurePosixPath(config['core_path'].replace('\\', '/')).name not in {config['core_id'] + '_libretro' + suffix
+            for suffix in ('.so', '_android.so', '_libnx.nro', '.dll', '.dylib')}:
         raise ValueError('核心文件名与所选核心不一致')
     if config['dat_filter'] and not config['dat_path']:
         raise ValueError('启用 DAT 过滤时必须选择 DAT 文件')
-    if remote and any(part in {'.', '..'} for part in config['android_directory'].split('/')):
+    if remote and not is_switch and any(part in {'.', '..'} for part in config['android_directory'].split('/')):
         raise ValueError('掌机启动目录不能包含相对路径')
     if config['system'] == 'MAME' and not config['dat_path']:
         raise ValueError('MAME 请指定与核心和 ROM 集匹配的 DAT 文件')
@@ -233,15 +271,18 @@ def preview(config, progress=lambda *args: None, cancel_check=None):
     if any(not isinstance(item, dict) or not isinstance(item.get('path'), str) for item in items):
         raise ValueError('现有列表含无效游戏条目，原文件保持不变')
     is_remote = mtp.is_mtp(target)
+    is_switch = switch_runtime.is_switch_root(config['root'])
+    prefix = switch_runtime.playlist_prefix(document) if is_switch else '/'
+    launch_dir = switch_runtime.to_switch_path(config['root'], config['directory'], prefix=prefix) if is_switch else config['android_directory']
     existing_by_identity = {}
     for item_index, item in enumerate(items):
         if is_system_resource(item, system):
             continue
-        existing_by_identity.setdefault(_format_identity(item['path'], is_remote), (item_index, item))
+        existing_by_identity.setdefault(_format_identity(item['path'], is_remote or is_switch), (item_index, item))
     batch_by_identity = {}
     format_duplicates = []
     existing = {str(item.get('path', '')).replace('\\', '/') for item in items}
-    if not mtp.is_mtp(target):
+    if not mtp.is_mtp(target) and not is_switch:
         existing = {str(Path(path.split('#', 1)[0]).resolve()) + ('#' + path.split('#', 1)[1] if '#' in path else '') for path in existing}
     dat = {}
     if config['dat_path']:
@@ -283,7 +324,7 @@ def preview(config, progress=lambda *args: None, cancel_check=None):
         if PurePosixPath(rel).suffix.lower().lstrip('.') not in extensions:
             skipped += 1
             continue
-        android_path = posixpath.join(config['android_directory'].rstrip('/'), rel) if mtp.is_mtp(target) else path
+        android_path = posixpath.join(launch_dir.rstrip('/'), rel) if (mtp.is_mtp(target) or is_switch) else path
         if android_path in existing or rel in ignored:
             continue
         stem = PurePosixPath(rel).stem
@@ -293,7 +334,7 @@ def preview(config, progress=lambda *args: None, cancel_check=None):
         if config['dat_filter'] and stem not in dat:
             skipped += 1
             continue
-        ident = _format_identity(android_path, is_remote)
+        ident = _format_identity(android_path, is_remote or is_switch)
         new_ext = PurePosixPath(rel).suffix.lower().lstrip('.')
         if ident in existing_by_identity:
             ex_index, ex_item = existing_by_identity[ident]
@@ -319,17 +360,25 @@ def preview(config, progress=lambda *args: None, cancel_check=None):
     # Existing per-game overrides and custom metadata are retained verbatim.
     output = copy.deepcopy(document)
     output['items'].extend(additions)
-    output['default_core_path'] = config['core_path']
+    default_core = config['core_path']
+    if is_switch and prefix == 'sdmc:/' and not default_core.lower().startswith('sdmc:/') and default_core.startswith('/'):
+        default_core = 'sdmc:/' + default_core.lstrip('/')
+    output['default_core_path'] = default_core
     output['default_core_name'] = CORE_NAMES[config['core_id']].split('（')[0]
     # Portable content paths still refer to Android, never MTP.
     scan_dat = config['dat_path']
-    if scan_dat and mtp.is_mtp(target):
+    if is_switch and scan_dat:
+        try:
+            scan_dat = switch_runtime.to_switch_path(config['root'], scan_dat, prefix=prefix)
+        except ValueError:
+            scan_dat = ''
+    elif scan_dat and mtp.is_mtp(target):
         directory_parts = mtp.parse(config['directory'])[2]
         tail = '/' + '/'.join(directory_parts)
         android = config['android_directory'].rstrip('/')
         scan_dat = posixpath.join(android[:-len(tail)], *mtp.parse(scan_dat)[2]) if directory_parts and android.endswith(tail) and mtp.parse(scan_dat)[:2] == mtp.parse(config['directory'])[:2] else ''
     output.update(scan_dat_file_path=scan_dat, scan_filter_dat_content=config['dat_filter'],
-                  scan_content_dir=config['android_directory'] if mtp.is_mtp(target) else config['directory'],
+                  scan_content_dir=launch_dir if is_switch else config['android_directory'] if mtp.is_mtp(target) else config['directory'],
                   scan_file_exts=config['extensions'], scan_search_recursively=config['recursive'],
                   scan_search_archives=False, scan_overwrite_playlist=False)
     metadata_changed = output != document
@@ -414,6 +463,17 @@ def hints(root, system, directory, filename=None):
     if result['core_path'] in ('', 'DETECT'):
         result['core_path'] = next((item.get('core_path') for item in document.get('items', [])
                                    if item.get('core_path') not in (None, '', 'DETECT')), '')
+    if switch_runtime.is_switch_root(root):
+        prefix = switch_runtime.playlist_prefix(document)
+        try:
+            result['android_directory'] = switch_runtime.to_switch_path(root, directory, prefix=prefix)
+        except ValueError:
+            pass
+        if not result['core_path'] or result['core_path'] == 'DETECT':
+            found = switch_runtime.find_core_on_sd(root, SYSTEMS[system][0], prefix=prefix)
+            if found:
+                result['core_path'] = found
+        return result
     if mtp.is_mtp(root):
         if mtp.parse(root)[1] != mtp.parse(directory)[1]:
             saved = next((profile for profile in profiles().get(root, [])
@@ -459,6 +519,19 @@ def core_status(root, core_path):
     path = core_path.strip()
     if not path or path == 'DETECT':
         return {'state': 'unconfigured', 'message': '待指定核心路径', 'detail': '请在扫描设置中指定核心文件，或按官方下载引导安装。'}
+    if switch_runtime.is_switch_root(root):
+        physical = switch_runtime.to_physical_path(root, path)
+        if not physical:
+            return {'state': 'missing', 'message': '核心路径不在 Switch SD 卡内',
+                    'detail': '请填写 Switch SD 卡中的 .nro 核心路径，例如 /retroarch/cores/mgba_libretro_libnx.nro。'}
+        if remote:
+            entry = mtp.stat_file(physical)
+            exists = bool(entry and not entry.get('folder'))
+        else:
+            exists = Path(physical).is_file()
+        if exists:
+            return {'state': 'available', 'message': 'Switch 核心文件已找到', 'detail': '已确认 Switch SD 卡中的核心文件存在。'}
+        return {'state': 'missing', 'message': '核心文件未找到', 'detail': '请更正核心路径，或先安装所选核心。'}
     if remote:
         return {'state': 'unknown', 'message': '安装状态未知',
                 'detail': '文件传输无法验证掌机的核心安装状态；请在 RetroArch 中确认。下载和传输不代表安装完成。'}

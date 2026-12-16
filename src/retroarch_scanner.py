@@ -4,6 +4,7 @@ import os
 import hashlib
 import shlex
 import subprocess
+import sys
 import time
 from pathlib import Path
 from system_resources import is_system_resource
@@ -74,6 +75,25 @@ def _collapsed_playlist_items(items):
     return collapsed
 
 
+def _windows_drive_roots():
+    if sys.platform != 'win32':
+        return []
+    try:
+        import ctypes
+        bitmask = ctypes.windll.kernel32.GetLogicalDrives()
+        roots = []
+        for index in range(26):
+            if not bitmask & (1 << index):
+                continue
+            root = Path(f'{chr(ord("A") + index)}:\\')
+            drive_type = ctypes.windll.kernel32.GetDriveTypeW(str(root))
+            if drive_type in (2, 3):
+                roots.append(root)
+        return roots
+    except Exception:
+        return []
+
+
 def default_scan_candidates():
     """Return shallow RetroArch root candidates without recursively walking drives."""
     home = Path.home()
@@ -84,6 +104,14 @@ def default_scan_candidates():
         Path.cwd() / "RetroArch",
         Path.cwd() / "retroarch",
     ]
+
+    for drive in _windows_drive_roots():
+        candidates.extend([
+            drive / "RetroArch",
+            drive / "retroarch",
+            drive / "retroarch" / "playlists",
+            drive / "RetroArch" / "playlists",
+        ])
 
     mount_roots = [Path("/Volumes"), Path("/run/media") / os.environ.get("USER", ""), Path("/media") / os.environ.get("USER", ""), Path("/mnt")]
     for mount_root in mount_roots:

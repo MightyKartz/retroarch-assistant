@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import content_scan as scan
 import mtp_runtime as mtp
+import switch_runtime
 from task_control import checkpoint
 
 ALIASES = {
@@ -75,6 +76,7 @@ def validate(payload):
 
 
 def preview(root, sources, progress=lambda *args: None, cancel_check=None):
+    is_switch = switch_runtime.is_switch_root(root)
     documents = {}
     has_playlists = any(entry['folder'] and entry['name'] == 'playlists' for entry in scan.folders(root))
     for entry in scan.folders(scan.join(root, 'playlists')) if has_playlists else []:
@@ -101,7 +103,7 @@ def preview(root, sources, progress=lambda *args: None, cancel_check=None):
                 continue
             path = scan.join(directory, entry['name'])
             name = entry['name'].casefold()
-            if name.startswith('.') or name in {'bios', 'system', 'saves', 'savestates', 'screenshots'} or name in NON_GAME:
+            if name.startswith('.') or name in {'bios', 'system', 'saves', 'savestates', 'screenshots'} or name in NON_GAME or (is_switch and name in switch_runtime.SWITCH_NON_GAME_DIRS):
                 continue
             system = ALIASES.get(name) or next((s for s in scan.SYSTEMS if s.casefold() == name), None)
             if system:
@@ -131,7 +133,15 @@ def preview(root, sources, progress=lambda *args: None, cancel_check=None):
             )
         core = scan.SYSTEMS[system][0]
         android = ''
-        if mtp.is_mtp(directory):
+        prefix = switch_runtime.playlist_prefix(old) if is_switch else '/'
+        if is_switch:
+            try:
+                android = switch_runtime.to_switch_path(root, directory, prefix=prefix)
+            except ValueError:
+                unclassified.append({'directory': directory, 'kind': 'android_path',
+                                     'reason': '目录必须位于 Switch SD 卡内'})
+                return
+        elif mtp.is_mtp(directory):
             storage, parts = mtp.parse(directory)[1:]
             suffix = '/' + '/'.join(parts)
             candidates = {p.split(suffix + '/', 1)[0] + suffix for p in all_paths
@@ -150,16 +160,19 @@ def preview(root, sources, progress=lambda *args: None, cancel_check=None):
                     unclassified.append({'directory': directory, 'kind': 'android_path',
                                          'reason': '需要确认掌机实际启动路径；请通过手动添加设置一次'})
                     return
+        default_core = old.get('default_core_path') or 'DETECT'
+        if is_switch and default_core == 'DETECT':
+            default_core = switch_runtime.find_core_on_sd(root, core, prefix=prefix) or 'DETECT'
         config = dict(profile) if profile else dict(root=root, directory=directory, system=system, core_id=core,
-            core_path=old.get('default_core_path') or 'DETECT', extensions=scan.SYSTEMS[system][2], recursive=True,
+            core_path=default_core, extensions=scan.SYSTEMS[system][2], recursive=True,
             dat_path='', dat_filter=False, android_directory=android, abi=abi, playlist_name=filename)
         # Suggested = fresh console folder with neither a saved profile nor an
         # existing playlist — the flag must be recomputed each scan, never
         # persisted via the profile saved by scan.apply.
         config['suggested'] = profile is None and not old
         plan = scan.preview(config, progress, cancel_check)
-        for field in ('default_core_path', 'default_core_name'):
-            plan['document'][field] = old.get(field) or 'DETECT'
+        plan['document']['default_core_path'] = old.get('default_core_path') or default_core
+        plan['document']['default_core_name'] = old.get('default_core_name') or 'DETECT'
         target = plan['target']
         if target not in plans:
             plans[target] = plan
@@ -263,7 +276,7 @@ def stage_cores(result, targets, progress, cancel_check):
     import. Existing systems keep their own configured cores."""
     roots = {result['plans'][target]['config']['root'] for target in targets}
     root = next(iter(roots), '')
-    if not mtp.is_mtp(root):
+    if not mtp.is_mtp(root) or switch_runtime.is_switch_root(root):
         return []
     needed = []
     for target in targets:

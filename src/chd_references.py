@@ -11,6 +11,7 @@ from content_scan import folders, read, join
 from disc_inspection import parse_references, reference_path, Reader
 import library_model
 import mtp_runtime as mtp
+import switch_runtime
 import m3u_transaction as tx
 from rom_paths import split_archive
 
@@ -83,7 +84,7 @@ def edits(checked,selections):
             if not selected.get('preserve_content'): item['crc32']='DETECT'
         else:
             raw=ref['value'];member=selected.get('member',ref.get('member'));suffix='#'+member if member else ''
-            if raw.startswith(('/','mtp://')) or PureWindowsPath(raw).is_absolute(): value=selected['logical']
+            if raw.startswith(('/','mtp://')) or PureWindowsPath(raw).is_absolute() or switch_runtime.is_switch_logical_path(raw): value=selected['logical']
             else:
                 target=selected['target'];parent=owner.rsplit('/',1)[0]
                 if mtp.is_mtp(target):

@@ -12,6 +12,7 @@ import re
 from urllib.parse import unquote, urlsplit
 
 import mtp_runtime as mtp
+import switch_runtime
 from system_resources import is_system_resource
 from content_scan import profiles, folders, read, join
 from library_model import OPTICAL_SYSTEMS, DISC_FORMATS, build_library_model, disc_groups, _source_path
@@ -78,19 +79,34 @@ class Reader:
         self.device = urlsplit(playlist).netloc
         self.mappings = []
         self.directory_cache = {}
+        root = playlist.rsplit('/', 2)[0] if self.remote else str(Path(playlist).expanduser().resolve(strict=False).parent.parent)
+        self._switch_root_candidate = root
+        # Local detection is cheap. MTP detection is deferred until a Switch
+        # logical path actually needs mapping so read-only inspection never
+        # opens USB merely by constructing a Reader.
+        self.switch_root = root if not self.remote and switch_runtime.is_switch_root(root) else None
         if self.remote:
             mtp.parse(playlist)
-            root = playlist.rsplit('/', 2)[0]
             for config in profiles().get(root, []):
                 android, source = config.get('android_directory'), config.get('directory')
                 if android and source and mtp.is_mtp(source) and urlsplit(source).netloc == urlsplit(playlist).netloc:
                     self.mappings.append((android.rstrip('/'), source.rstrip('/')))
 
+    def ensure_switch_root(self):
+        if self.switch_root is None and self._switch_root_candidate and switch_runtime.is_switch_root(self._switch_root_candidate):
+            self.switch_root = self._switch_root_candidate
+        return self.switch_root
+
     def locate(self, path):
+        if self.switch_root:
+            return switch_runtime.to_physical_path(self.switch_root, path)
         if self.remote:
             if mtp.is_mtp(path):
                 mtp.parse(path)
                 return path if urlsplit(path).netloc == self.device else None
+            if (path.lower().startswith('sdmc:/') or (switch_runtime.is_switch_logical_path(path)
+                    and not path.startswith(('/storage/', '/sdcard/')))) and self.ensure_switch_root():
+                return switch_runtime.to_physical_path(self.switch_root, path)
             matches = [(prefix, source) for prefix, source in self.mappings if path == prefix or path.startswith(prefix + '/')]
             if not matches:
                 return None
@@ -131,7 +147,7 @@ class Reader:
 
 
 def reference_path(parent, value):
-    if PureWindowsPath(value).is_absolute() or value.startswith('/'):
+    if switch_runtime.is_switch_logical_path(value) or PureWindowsPath(value).is_absolute() or value.startswith('/'):
         return value
     if mtp.is_mtp(parent):
         serial, storage, parts = mtp.parse(parent)
@@ -205,7 +221,7 @@ def inspect_discs(playlist, system):
                 if path == playlist:
                     errors.append({'path':path,'message':f'第 {index + 1} 项未指定启动文件'})
                 continue
-            logical = raw if raw.startswith(('/', 'mtp://')) or PureWindowsPath(raw).is_absolute() else reference_path(path, raw)
+            logical = raw if raw.startswith(('/', 'mtp://')) or PureWindowsPath(raw).is_absolute() or switch_runtime.is_switch_logical_path(raw) else reference_path(path, raw)
             content = node(logical)
             binding = model['entries'][index]
             if binding['content_id'] not in content['content_ids']:

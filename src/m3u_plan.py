@@ -10,6 +10,7 @@ import app_paths
 import core_catalog
 import library_model
 import mtp_runtime as mtp
+import switch_runtime
 from artwork_identity import memory_key
 from content_scan import read, folders, join
 from disc_inspection import inspect_discs, Reader, METADATA_LIMIT
@@ -23,7 +24,7 @@ CORE_IDS=set(SAVE_SUFFIXES)|{'swanstation','yabause'}
 
 def core_support(path):
     name=str(path).replace('\\','/').rsplit('/',1)[-1]
-    core=next((value for value in CORE_IDS if re.fullmatch(re.escape(value)+r'_libretro(?:_android)?\.(?:so|dylib|dll)',name)),None)
+    core=next((value for value in CORE_IDS if re.fullmatch(re.escape(value)+r'_libretro(?:(?:_android)?\.so|_libnx\.nro|\.(?:dylib|dll))',name)),None)
     if not core:
         return {'id':None,'extensions':[],'message':'原核心无法识别，未改变核心；切换列表前需核对 M3U 支持'}
     try:
@@ -74,10 +75,10 @@ def save_linkage(reader,playlist,core,paths,target,source,keep_states,dependenci
         if any(config.get(key,'false')!='false' for key in flags):
             raise ValueError('当前使用了分目录／内容目录存档设置，尚不能自动迁移')
         directories=[config.get('savefile_directory',''),config.get('savestate_directory','')]
-        if any(not value.startswith('/') and not PureWindowsPath(value).is_absolute() for value in directories):
+        if any(not value.startswith('/') and not PureWindowsPath(value).is_absolute() and not switch_runtime.is_switch_logical_path(value) for value in directories):
             raise ValueError('配置未给出明确的存档与即时存档绝对目录')
         options_path=config.get('core_options_path','')
-        if not options_path.startswith('/') and not PureWindowsPath(options_path).is_absolute():
+        if not options_path.startswith('/') and not PureWindowsPath(options_path).is_absolute() and not switch_runtime.is_switch_logical_path(options_path):
             raise ValueError('核心选项文件位置未确认，不能假定使用默认或非共享存档规则')
         if options_path:
             options_raw=small_file(reader,options_path,dependencies)
