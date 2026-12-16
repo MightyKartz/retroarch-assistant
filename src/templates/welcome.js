@@ -1,6 +1,15 @@
 /* Discovery updates the home screen only; opening a library is always explicit. */
 const libraryHome = {generation: 0, loading: true, data: null, error: '', openError: '', opening: '', device: null, reconnecting: false};
 let libraryDiscoveryRetry = null;
+let homeUseAdb = false;
+function windowsTransfer() {
+    return libraryHome.data?.platform === 'win32' && homeMtpSupported() && !homeUseAdb;
+}
+function toggleHomeConnection() {
+    if (workbench.operation || libraryHome.opening || libraryHome.reconnecting) return;
+    homeUseAdb = !homeUseAdb;
+    refreshLibrarySources();
+}
 const homeText = (zh, en) => workbenchText(zh, en);
 /* Recovery steps escalate with the server-side failure history. Unlocking the
    screen cannot revive a wedged USB gadget, so that step is skipped for it. */
@@ -24,7 +33,11 @@ function homeStatus(source) {
     if (source.device_kind === 'switch' && source.status === 'no_library') {
         return homeText('已识别 Switch 大气层目录，暂无 .lpl 游戏列表，可进入后自动扫描', 'Switch Atmosphere directory found; no .lpl playlists yet — enter to auto-scan');
     }
-    if (source.status === 'usb_only' && !homeMtpSupported()) {
+    if (windowsTransfer() && ['usb_only', 'unauthorized', 'offline'].includes(source.status)) {
+        return homeText('请解锁掌机，从屏幕顶部下滑，点开 USB 通知，选择「文件传输」。助手会自动检测。',
+            'Unlock the handheld, swipe down, tap the USB notification and choose File transfer. Detection is automatic.');
+    }
+    if (source.status === 'usb_only' && (!homeMtpSupported() || homeUseAdb)) {
         return homeText(...(source.hint === 'adb_driver'
             ? ['检测到 USB 调试接口，但系统尚未识别 ADB；请安装厂商或通用 Android ADB 驱动后重新检测。', 'USB debugging interface detected, but ADB is not recognized yet. Install the vendor or generic Android ADB driver and refresh.']
             : ['已通过 USB 连接，当前系统需使用 ADB：请在设备上开启「USB 调试」并授权此电脑。', 'Connected via USB. This platform requires ADB: enable USB debugging on the device and authorize this computer.']));
@@ -82,6 +95,19 @@ function renderLibraryHome() {
     text('home-back', '切换设备', 'Switch device');
     text('home-description', '通过 USB 连接掌机，读取并管理掌机上的游戏库。', 'Connect your handheld via USB to read and manage its game library.');
     text('home-devices-title', '掌机连接状态', 'Handheld connection');
+    const mode = document.getElementById('home-connection-mode');
+    if (mode) {
+        mode.hidden = libraryHome.data?.platform !== 'win32' || !homeMtpSupported();
+        mode.disabled = busy || libraryHome.reconnecting || Boolean(libraryHome.opening);
+        mode.textContent = homeUseAdb ? homeText('返回文件传输', 'Back to file transfer') : homeText('改用 USB 调试（备用）', 'Use USB debugging instead');
+    }
+    if (homeUseAdb) {
+        text('home-description', '在掌机的「设置 → 关于设备」连续点按「版本号」7 次，再到「系统 → 开发者选项」开启「USB 调试」。仅在信任这台电脑时点「允许」。',
+            'On the handheld, tap Build number seven times in Settings → About device. In System → Developer options, enable USB debugging. Tap Allow only if you trust this computer.');
+    } else if (windowsTransfer()) {
+        text('home-description', '用 USB 数据线连接掌机，助手会自动检测。无需开启开发者选项。',
+            'Connect the handheld with a USB data cable for automatic detection. Developer options are not required.');
+    }
     const refresh = document.getElementById('scan-default-btn');
     refresh.title = libraryHome.loading ? homeText('检测中…', 'Detecting…') : homeText('重新检测', 'Refresh devices');
     refresh.setAttribute('aria-label', refresh.title);
@@ -150,7 +176,13 @@ function renderLibraryHome() {
             if (!libraryHome.error) {
                 const desc = document.createElement('p');
                 desc.className = 'home-empty-desc';
-                if (!homeMtpSupported()) {
+                if (windowsTransfer()) {
+                    desc.textContent = homeText('解锁掌机，从屏幕顶部下滑，点开 USB 通知，选择「文件传输」。没有 USB 通知？请换一根能传输数据的线或换个 USB 接口。',
+                        'Unlock the handheld, swipe down, tap the USB notification and select File transfer. No notification? Try a data cable or a different USB port.');
+                } else if (homeUseAdb) {
+                    desc.textContent = homeText('等待 USB 调试连接。请在掌机上确认弹窗，如未出现，请检查 USB 调试开关和电脑上的设备驱动。',
+                        'Waiting for USB debugging. Confirm the prompt on the handheld. If none appears, check USB debugging and the device driver.');
+                } else if (!homeMtpSupported()) {
                     desc.textContent = libraryHome.data?.platform === 'win32'
                         ? homeText('使用 USB 数据线连接掌机或安卓平板，在「开发者选项」中开启「USB 调试」并授权此电脑，然后点击「重新检测」。若仍未识别，请安装厂商或通用 Android ADB 驱动。', 'Connect your handheld or Android tablet via USB, enable USB debugging in Developer Options and authorize this computer, then refresh. If it is still not detected, install the vendor or generic Android ADB driver.')
                         : homeText('使用 USB 数据线连接掌机或安卓平板，开启「USB 调试」并授权此电脑，然后点击「重新检测」。', 'Connect your handheld or Android tablet via USB, enable USB debugging and authorize this computer, then refresh.');
@@ -180,30 +212,56 @@ function renderLibraryHome() {
     }
 
 }
-async function refreshLibrarySources() {
+function scheduleHomeDiscovery() {
+    clearTimeout(libraryDiscoveryRetry);
+    const data = libraryHome.data;
+    const windows = data?.platform === 'win32';
+    const visible = homeDeviceSources(data?.sources || []);
+    if (!windows && !data?.sources.some(source => source.status === 'usb_only' && source.error)
+        && !visible.some(source => source.status === 'unauthorized')) return;
+    libraryDiscoveryRetry = setTimeout(() => {
+        if (document.getElementById('library-onboarding').hidden) return;
+        if (workbench.operation || libraryHome.opening || libraryHome.reconnecting || document.hidden
+            || document.querySelector?.('dialog[open]')) {
+            scheduleHomeDiscovery();
+            return;
+        }
+        refreshLibrarySources(true);
+    }, windows ? 3000 : 5000);
+}
+
+async function refreshLibrarySources(quiet = false) {
     if (workbench.operation) return;
     clearTimeout(libraryDiscoveryRetry);
     const generation = ++libraryHome.generation;
-    libraryHome.loading = true; libraryHome.error = ''; libraryHome.openError = '';
-    renderLibraryHome();
+    const previous = libraryHome.data;
+    if (!quiet) {
+        libraryHome.loading = true; libraryHome.error = ''; libraryHome.openError = '';
+        renderLibraryHome();
+    }
+    let changed = !quiet;
     try {
-        const data = await desktopRequest('/api/library/sources');
-        if (generation === libraryHome.generation) libraryHome.data = data;
+        const query = [];
+        if (homeUseAdb) query.push('mode=adb');
+        if (quiet && previous?.usb_token && previous.sources.some(s => s.transport === 'mtp' && s.status === 'ready')) {
+            query.push('watch=' + encodeURIComponent(previous.usb_token));
+        }
+        const data = await desktopRequest('/api/library/sources' + (query.length ? '?' + query.join('&') : ''));
+        if (generation !== libraryHome.generation || data.unchanged) return;
+        changed = changed || libraryHome.error || JSON.stringify(previous.sources) !== JSON.stringify(data.sources);
+        libraryHome.data = data;
+        libraryHome.error = '';
     } catch (error) {
         if (generation === libraryHome.generation) {
-            libraryHome.data = null;
-            libraryHome.error = homeText('检测失败：', 'Discovery failed: ') + error.message;
+            changed = true;
+            libraryHome.data = previous?.platform === 'win32' ? {...previous, sources: []} : null;
+            libraryHome.error = error.message;
         }
     } finally {
         if (generation === libraryHome.generation) {
-            libraryHome.loading = false; renderLibraryHome();
-            const visibleDevices = homeDeviceSources(libraryHome.data?.sources || []);
-            if (libraryHome.data?.sources.some(source => source.status === 'usb_only' && source.error)
-                || visibleDevices.some(source => source.status === 'unauthorized')) {
-                libraryDiscoveryRetry = setTimeout(() => {
-                    if (!document.getElementById('library-onboarding').hidden && !workbench.operation) refreshLibrarySources();
-                }, 5000);
-            }
+            libraryHome.loading = false;
+            if (changed) renderLibraryHome();
+            scheduleHomeDiscovery();
         }
     }
 }
@@ -214,11 +272,13 @@ window.addEventListener('focus', () => {
 async function openLibrarySource(source) {
     if (workbench.operation || libraryHome.loading) return;
     closeGameFiles();
+    ++libraryHome.generation;
+    clearTimeout(libraryDiscoveryRetry);
     libraryHome.device = source.storages ? source : null;
     libraryHome.opening = source.path; libraryHome.openError = '';
     document.getElementById('retroarch_root').value = source.path;
     try { await scanDevice(false); }
-    finally { libraryHome.opening = ''; renderLibraryHome(); }
+    finally { libraryHome.opening = ''; renderLibraryHome(); scheduleHomeDiscovery(); }
 }
 function handheldStorageRoot(path) {
     const mtp = String(path).match(/^(mtp:\/\/[^/]+\/[^/]+)/);

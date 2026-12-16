@@ -32,6 +32,8 @@ def main():
         run([sys.executable, 'scripts/prepare_adb.py'])
         if sys.platform == 'darwin':
             run([sys.executable, 'scripts/prepare_mtp.py'])
+        if sys.platform == 'win32':
+            run([sys.executable, 'scripts/prepare_wpd.py'])
         run([sys.executable, '-m', 'PyInstaller', '--noconfirm', 'desktop.spec'])
     if sys.platform == 'win32':
         binary = (Path('dist') / BINARY_NAME / (BINARY_NAME + '.exe')).resolve()

@@ -62,6 +62,7 @@ def test_home_to_library_to_preview(tmp_path, monkeypatch, chrome_binary, viewpo
     import core_catalog
     monkeypatch.setattr(core_catalog, 'info', lambda core: {'extensions':['cue','chd','m3u'], 'source':'https://fixture.invalid/core-info'})
     import library_sources
+    monkeypatch.setattr(library_sources, 'mtp_sources', lambda: ([], None))
     monkeypatch.setattr(library_sources, 'usb_android_devices', lambda: [{'serial':'test-handheld','label':'Android handheld USB'}])
     monkeypatch.setattr(server, 'job_manager', server.JobManager())
     jobs = server.job_manager
