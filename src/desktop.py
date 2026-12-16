@@ -73,6 +73,13 @@ def main():
             if sys.platform == 'darwin':
                 import mtp_runtime
                 mtp_runtime.library()
+            elif sys.platform == 'win32':
+                from mtp_rpc import WindowsClient
+                worker = WindowsClient()
+                try:
+                    worker.call('devices', {})
+                finally:
+                    worker.close()
         app_paths.initialize()
         Path(app_paths.user_data_dir() / 'self-check.json').write_text(json.dumps({'ok': True, 'product': NAME, 'platform': sys.platform, 'adb_version': adb_version}), encoding='utf-8')
         return
@@ -112,7 +119,10 @@ def main():
 
 
 if __name__ == '__main__':
-    if sys.platform == 'darwin' and '--mtp-worker' not in sys.argv and '--self-check' not in sys.argv and '--pick' not in sys.argv:
+    if sys.platform == 'win32':
+        from multiprocessing import freeze_support
+        freeze_support()
+    if sys.platform in ('darwin', 'win32') and '--mtp-worker' not in sys.argv and '--self-check' not in sys.argv and '--pick' not in sys.argv:
         from mtp_rpc import install
         install()
     main()

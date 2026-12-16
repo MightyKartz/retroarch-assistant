@@ -2872,6 +2872,11 @@ body[data-theme="dark"] .desktop-welcome p {
     white-space: nowrap;
 }
 
+#home-connection-mode {
+    margin-top: 12px;
+    font-weight: 500;
+}
+
 .home-section-heading .btn {
     min-height: 32px;
     padding: 6px 12px;

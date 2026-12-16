@@ -16,6 +16,8 @@ adb_notices = [(str(adb_root / name), "platform-tools") for name in ("NOTICE.txt
 
 mtp_binaries = []
 mtp_notices = []
+if sys.platform == 'win32':
+    mtp_binaries = [('build/wpd/wpd_bridge.dll', '.')]
 if sys.platform == 'darwin':
     mtp_library = Path('build/libmtp/lib/libmtp.dylib')
     if not mtp_library.is_file():

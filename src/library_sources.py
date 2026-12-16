@@ -47,7 +47,7 @@ def remember(payload, config_path=None):
 
 
 def mtp_sources():
-    if sys.platform != 'darwin':
+    if sys.platform not in ('darwin', 'win32'):
         return [], None
     import mtp_runtime as mtp
     try:
@@ -58,7 +58,8 @@ def mtp_sources():
     first_error = None
     for device in devices:
         try:
-            scan = mtp.scan(device['path'])
+            scan = (mtp.scan(device['path'], discovery=True) if sys.platform == 'win32'
+                    else mtp.scan(device['path']))
         except (RuntimeError, OSError, ValueError) as error:
             first_error = first_error or str(error)
             continue
@@ -70,9 +71,23 @@ def mtp_sources():
     return result, (None if result else first_error)
 
 
-def discover(config_path=None, adb_runner=None, local_candidates=None):
+def discover(config_path=None, adb_runner=None, local_candidates=None, *, use_adb=False, watch=None):
+    windows = sys.platform == 'win32' and adb_runner is None
+    usb = usb_android_devices() if windows else []
+    if windows:
+        # Once storage is readable, poll PnP only. Do not reopen the device
+        # or rescan playlists while the same USB interfaces remain connected.
+        import hashlib
+        token = hashlib.sha256(json.dumps(usb, sort_keys=True).encode()).hexdigest()
+        if watch == token and usb:
+            return {'unchanged': True}
+    mtp_devices, mtp_error = mtp_sources() if windows and not use_adb else ([], None)
+    # Starting adb itself can trigger a trust prompt. Keep ordinary transfers
+    # independent. Existing ADB-only handhelds still connect automatically.
+    probe_adb = not windows or use_adb or (not mtp_devices and any(
+        d.get('has_adb_interface') and not d.get('has_mtp_interface') for d in usb))
     devices = []
-    for device in scanner.list_adb_devices(adb_runner=adb_runner, include_unavailable=True):
+    for device in (scanner.list_adb_devices(adb_runner=adb_runner, include_unavailable=True) if probe_adb else []):
         # Android Studio transports and QEMU guests are not connected handhelds.
         if re.fullmatch(r'emulator-\d+', device['serial']):
             continue
@@ -92,20 +107,21 @@ def discover(config_path=None, adb_runner=None, local_candidates=None):
             state = 'ready' if playlists else 'no_library'
         sources.append({'path': scanner.adb_uri(serial, root), 'label': device['model'].replace('_', ' ') or serial,
                         'transport': 'adb', 'status': state, 'serial': serial})
-    mtp_devices, mtp_error = mtp_sources() if adb_runner is None else ([], None)
+    if not windows and adb_runner is None:
+        mtp_devices, mtp_error = mtp_sources()
     sources.extend(mtp_devices)
     if adb_runner is None and not mtp_devices:
         usb_added = 0
         has_switch_source = any(source.get('device_kind') == 'switch' and source.get('status') in ('ready', 'no_library')
                                 for source in sources)
-        for device in usb_android_devices():
+        for device in (usb if windows else usb_android_devices()):
             serial = str(device.get('serial') or '').strip()
             if device.get('device_kind') == 'switch':
                 if has_switch_source or (serial and serial.lower() in by_serial):
                     continue
                 sources.append({'path': '', 'serial': serial, 'label': device.get('label') or 'Nintendo Switch',
                                 'transport': 'adb', 'status': 'usb_only', 'device_kind': 'switch', 'hint': 'switch_ums',
-                                'error': mtp_error if sys.platform == 'darwin' else None})
+                                'error': mtp_error})
                 usb_added += 1
                 continue
             if serial and serial.lower() in by_serial:
@@ -114,15 +130,16 @@ def discover(config_path=None, adb_runner=None, local_candidates=None):
                 continue
             hint = None
             if sys.platform != 'darwin':
-                hint = 'adb_driver' if device.get('has_adb_interface') else 'enable_usb_debug'
+                hint = ('file_transfer' if windows and not use_adb else
+                        'adb_driver' if device.get('has_adb_interface') else 'enable_usb_debug')
             entry = {'path': '', 'serial': serial, 'label': device.get('label') or 'Android USB',
                      'transport': 'adb', 'status': 'usb_only',
-                     'error': mtp_error if sys.platform == 'darwin' else None}
+                     'error': mtp_error}
             if hint:
                 entry['hint'] = hint
             sources.append(entry)
             usb_added += 1
-        if sys.platform == 'darwin' and mtp_error and usb_added == 0 and not devices:
+        if sys.platform in ('darwin', 'win32') and mtp_error and usb_added == 0 and not devices:
             sources.append({'path': '', 'serial': 'mtp-usb', 'label': 'Android USB', 'transport': 'adb',
                             'status': 'usb_only', 'error': mtp_error})
     seen = set()
@@ -172,4 +189,5 @@ def discover(config_path=None, adb_runner=None, local_candidates=None):
         recent.append({**entry, 'status': status, 'transport': transport})
     return {'sources': sources, 'recent': recent,
             'adb_available': bool(adb_runner or adb_available()),
-            'platform': sys.platform, 'mtp_supported': sys.platform == 'darwin'}
+            'platform': sys.platform, 'mtp_supported': sys.platform in ('darwin', 'win32'),
+            **({'usb_token': token, 'use_adb': use_adb} if windows else {})}

@@ -2,7 +2,7 @@
 
 ## 本地桌面构建
 
-在目标系统和架构上使用 Python 3.13。macOS 源码启动和构建使用 `brew install libmtp` 安装依赖。Windows 安装器需要 Inno Setup 6。脚本准备内置 ADB、macOS MTP 运行库和许可文件，并用隔离配置运行自检。
+在目标系统和架构上使用 Python 3.13。macOS 源码启动和构建使用 `brew install libmtp` 安装依赖。Windows 构建需要 Visual Studio C++ x64 Build Tools 和 Windows SDK，打包脚本自动编译 WPD 桥接库。直接从源码运行 Windows 桌面版前先执行 `python scripts/prepare_wpd.py`。Windows 安装器需要 Inno Setup 6。脚本准备内置 ADB、macOS MTP 运行库和许可文件，并用隔离配置运行自检。
 
 ```sh
 python -m pip install -r requirements-desktop.txt

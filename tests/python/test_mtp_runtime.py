@@ -9,7 +9,7 @@ import pytest
 
 import mtp_runtime as mtp
 
-runtime_devices = mtp.devices
+runtime_devices = mtp._libmtp_devices
 
 
 def test_uri_round_trip_and_traversal():

@@ -10,7 +10,8 @@ def sources(handler, context, payload):
     config_path = context.CONFIG_FILE
     from library_sources import discover
     import mtp_health
-    result = discover(config_path)
+    result = discover(config_path, use_adb=payload.get('mode') == ['adb'],
+                      watch=payload.get('watch', [None])[0])
     # Discovery probes MTP, so the health report reflects this request.
     result['mtp'] = mtp_health.report()
     reply(handler, result)

@@ -1,4 +1,4 @@
-"""Keep uninterruptible libmtp calls outside the desktop process.
+"""Keep uninterruptible MTP calls outside the desktop process.
 
 Only the owning request can stop its worker. Interrupted mutations are never
 replayed or described as rolled back; their paths remain available for review.
@@ -86,6 +86,13 @@ class Client:
             self.process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL, env=dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT='1'))
 
+    def exchange(self, request):
+        self.process.stdin.write(request); self.process.stdin.flush()
+        with selectors.DefaultSelector() as selector:
+            selector.register(self.process.stdout, selectors.EVENT_READ)
+            while True:
+                yield os.read(self.process.stdout.fileno(), 65536) if selector.select(.1) else None
+
     def call(self, method, values, cancelled=None, on_bytes=None):
         job_cancelled = _cancellation.get()
         def check():
@@ -101,43 +108,39 @@ class Client:
             check(); self.start()
             request = json.dumps({'method': method, 'values': encode(values)}, ensure_ascii=True).encode() + b'\n'
             sent = True
-            self.process.stdin.write(request); self.process.stdin.flush()
             pending = b''; last_activity = time.monotonic()
-            with selectors.DefaultSelector() as selector:
-                selector.register(self.process.stdout, selectors.EVENT_READ)
-                while True:
-                    check()
-                    if time.monotonic() - last_activity > self.idle_timeout:
-                        raise TimeoutError('设备操作长时间无响应')
-                    if not selector.select(.1): continue
-                    chunk = os.read(self.process.stdout.fileno(), 65536)
-                    if not chunk:
-                        # The worker died mid-call; the session is gone with it.
-                        mtp_health.record_failure('mtp_storage_unavailable')
-                        raise RuntimeError('MTP 传输进程已退出')
-                    pending += chunk; last_activity = time.monotonic()
-                    while b'\n' in pending:
-                        line, pending = pending.split(b'\n', 1)
-                        event = json.loads(line)
-                        if event['type'] == 'progress':
-                            if on_bytes: on_bytes(event['bytes'])
-                        elif event['type'] == 'result':
-                            mtp_health.record_success()
-                            return decode(event['value'])
-                        elif event['type'] == 'error':
-                            error = {'ValueError': ValueError, 'FileExistsError': FileExistsError,
-                                     'FileNotFoundError': FileNotFoundError, 'OSError': OSError}.get(event['class'], RuntimeError)
-                            if event['class'] == 'RemoveUnverified':
-                                from chd_io import RemoveUnverified
-                                error = RemoveUnverified
-                            failure = error(event['message'])
-                            for key, value in decode(event.get('attributes', {})).items(): setattr(failure, key, value)
-                            # The worker completed the operation with a known error.
-                            sent = False
-                            if getattr(failure, 'code', None) in mtp_health.DEVICE_CODES:
-                                mtp_health.record_failure(failure.code)
-                            raise failure
-                        else: raise ValueError('MTP 传输协议无效')
+            for chunk in self.exchange(request):
+                check()
+                if time.monotonic() - last_activity > self.idle_timeout:
+                    raise TimeoutError('设备操作长时间无响应')
+                if chunk is None: continue
+                if not chunk:
+                    # The worker died mid-call; the session is gone with it.
+                    mtp_health.record_failure('mtp_storage_unavailable')
+                    raise RuntimeError('MTP 传输进程已退出')
+                pending += chunk; last_activity = time.monotonic()
+                while b'\n' in pending:
+                    line, pending = pending.split(b'\n', 1)
+                    event = json.loads(line)
+                    if event['type'] == 'progress':
+                        if on_bytes: on_bytes(event['bytes'])
+                    elif event['type'] == 'result':
+                        mtp_health.record_success()
+                        return decode(event['value'])
+                    elif event['type'] == 'error':
+                        error = {'ValueError': ValueError, 'FileExistsError': FileExistsError,
+                                 'FileNotFoundError': FileNotFoundError, 'OSError': OSError}.get(event['class'], RuntimeError)
+                        if event['class'] == 'RemoveUnverified':
+                            from chd_io import RemoveUnverified
+                            error = RemoveUnverified
+                        failure = error(event['message'])
+                        for key, value in decode(event.get('attributes', {})).items(): setattr(failure, key, value)
+                        # The worker completed the operation with a known error.
+                        sent = False
+                        if getattr(failure, 'code', None) in mtp_health.DEVICE_CODES:
+                            mtp_health.record_failure(failure.code)
+                        raise failure
+                    else: raise ValueError('MTP 传输协议无效')
         except (TaskCancelled, TimeoutError, OSError, ValueError, RuntimeError) as error:
             if sent:
                 self.close()
@@ -158,11 +161,64 @@ class Client:
             self.lock.release()
 
 
+class WindowsClient(Client):
+    """Windows selectors cannot monitor subprocess pipes. Use an inherited duplex
+    connection, including when PyInstaller starts without console handles."""
+    def start(self):
+        if self.process is not None and not self.process.is_alive():
+            self.close()
+        if self.process is None:
+            from multiprocessing import get_context
+            ctx = get_context('spawn')
+            self.connection, child = ctx.Pipe()
+            process = ctx.Process(target=windows_worker, args=(child,), daemon=True)
+            try:
+                process.start()
+                self.process = process
+            finally:
+                child.close()
+
+    def close(self):
+        if self.process is not None:
+            process, self.process = self.process, None
+            self.connection.close()
+            process.join(.25)
+            if process.is_alive():
+                process.terminate()
+                process.join(2)
+            process.close()
+
+    def exchange(self, request):
+        self.connection.send_bytes(request)
+        try:
+            while True:
+                yield self.connection.recv_bytes() if self.connection.poll(.1) else None
+        except EOFError:
+            yield b''
+
+
+def windows_worker(connection):
+    from multiprocessing import parent_process
+    def watch_parent():
+        parent_process().join()
+        os._exit(2)
+    threading.Thread(target=watch_parent, daemon=True).start()
+    def incoming():
+        while True:
+            try:
+                yield connection.recv_bytes()
+            except EOFError:
+                return
+    def emit(event):
+        connection.send_bytes(json.dumps(event, ensure_ascii=True).encode() + b'\n')
+    serve(incoming(), emit)
+
+
 def install():
     """Called by the desktop entry, not by the native helper or in-process tests."""
     import mtp_runtime as mtp
     if getattr(mtp, '_isolated_backend', False): return
-    client = Client()
+    client = WindowsClient() if sys.platform == 'win32' else Client()
     for name in METHODS:
         original = getattr(mtp, name)
         def wrap(original, name):
@@ -182,7 +238,6 @@ def install():
 
 
 def worker_main(owner):
-    import mtp_runtime as mtp
     # libmtp prints device diagnostics to stdout. Keep them off the RPC stream.
     # A windowed PyInstaller executable can set sys.stdin/stdout to None.
     # Popen's pipe descriptors still belong to the helper process.
@@ -197,6 +252,11 @@ def worker_main(owner):
             try: os.kill(owner, 0)
             except ProcessLookupError: os._exit(2)
     threading.Thread(target=watch_owner, daemon=True).start()
+    serve(incoming, emit)
+
+
+def serve(incoming, emit):
+    import mtp_runtime as mtp
     for line in incoming:
         try:
             request = json.loads(line); method = request['method']

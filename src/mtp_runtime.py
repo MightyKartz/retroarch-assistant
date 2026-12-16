@@ -1,4 +1,4 @@
-"""Serialized libmtp access. Device URIs contain serial, storage ID and a path."""
+"""Serialized libmtp and Windows Portable Devices access. Device URIs contain serial, storage ID and a path."""
 import atexit
 import ctypes as C
 import ctypes.util
@@ -16,6 +16,7 @@ from urllib.parse import quote, unquote, urlsplit
 import uuid
 
 import app_paths
+import windows_mtp
 from rom_paths import disc_group, preferred_disc_entry
 
 
@@ -152,7 +153,10 @@ def _error_detail(handle):
 def close():
     with _lock:
         for handle in _sessions.values():
-            library().LIBMTP_Release_Device(handle)
+            if isinstance(handle, windows_mtp.Device):
+                handle.close()
+            else:
+                library().LIBMTP_Release_Device(handle)
         _sessions.clear()
         _device_list.clear()
 
@@ -209,7 +213,23 @@ def _usb_serial_lookup():
     return by_addr, by_vid_pid
 
 
+_wpd = None
+
+
 def devices():
+    global _wpd
+    if sys.platform != 'win32':
+        return _libmtp_devices()
+    with _lock:
+        # Re-enumerate on discovery, including after unplug or a USB mode change.
+        close()
+        if _wpd is None:
+            _wpd = windows_mtp.library()
+        _device_list[:] = windows_mtp.discover(_wpd, _sessions, uri)
+        return list(_device_list)
+
+
+def _libmtp_devices():
     with _lock:
         if _sessions:
             healthy = True
@@ -335,6 +355,8 @@ def ensure_directory(value):
 
 
 def children(handle, storage, parent):
+    if isinstance(handle, windows_mtp.Device):
+        return handle.children(storage, parent)
     lib = library()
     lib.LIBMTP_Clear_Errorstack(handle)
     node = lib.LIBMTP_Get_Files_And_Folders(handle, storage, parent or 0xffffffff)
@@ -358,9 +380,12 @@ def children(handle, storage, parent):
 def resolve(handle, storage, parts, create=False):
     current = {'id': 0, 'folder': True}
     for name in parts:
+        if not current['folder']:
+            raise ValueError('掌机路径中包含非目录文件')
         entry = next((x for x in children(handle, storage, current['id']) if x['name'] == name), None)
         if entry is None and create:
-            ident = library().LIBMTP_Create_Folder(handle, name.encode(), current['id'], storage)
+            ident = (handle.mkdir(storage, current['id'], name) if isinstance(handle, windows_mtp.Device)
+                     else library().LIBMTP_Create_Folder(handle, name.encode(), current['id'], storage))
             if not ident:
                 raise RuntimeError('无法创建 MTP 目录：' + name)
             entry = {'id': ident, 'folder': True}
@@ -379,12 +404,21 @@ def read(value):
             raise ValueError('目标是 MTP 目录')
         with tempfile.TemporaryDirectory(prefix='plcn-mtp-read-') as temporary:
             file = Path(temporary) / 'content'
-            if library().LIBMTP_Get_File_To_File(handle, entry['id'], str(file).encode(), None, None):
+            if isinstance(handle, windows_mtp.Device):
+                handle.download(entry['id'], file, lambda: None, None)
+                if file.stat().st_size != entry['size']:
+                    raise RuntimeError('MTP 文件读取不完整')
+            elif library().LIBMTP_Get_File_To_File(handle, entry['id'], str(file).encode(), None, None):
                 raise RuntimeError('MTP 文件读取失败')
             return file.read_bytes()
 
 
 def upload(handle, storage, parent, name, content):
+    if isinstance(handle, windows_mtp.Device):
+        with tempfile.TemporaryDirectory(prefix='plcn-wpd-write-') as temporary:
+            file = Path(temporary) / 'content'
+            file.write_bytes(content)
+            return handle.upload(storage, parent, name, file, lambda: None, None)
     lib = library()
     metadata = lib.LIBMTP_new_file_t()
     metadata.contents.name = C.cast(_libc.strdup(name.encode()), C.c_char_p)
@@ -405,6 +439,26 @@ def digest(content):
     return hashlib.sha256(content).hexdigest() if content is not None else None
 
 
+def _rename(handle, ident, name):
+    if isinstance(handle, windows_mtp.Device):
+        return handle.rename(ident, name)
+    lib = library()
+    metadata = lib.LIBMTP_new_file_t()
+    metadata.contents.id = ident
+    try:
+        if lib.LIBMTP_Set_File_Name(handle, metadata, name.encode()):
+            raise RuntimeError('MTP 重命名失败：' + name)
+    finally:
+        lib.LIBMTP_destroy_file_t(metadata)
+
+
+def _delete(handle, ident):
+    if isinstance(handle, windows_mtp.Device):
+        handle.delete(ident)
+        return False
+    return bool(library().LIBMTP_Delete_Object(handle, ident))
+
+
 def write(value, content, expected, suffix=None):
     """Stage, verify and atomically swap the named object in place.
 
@@ -422,32 +476,28 @@ def write(value, content, expected, suffix=None):
         if read(stage_uri) != content:
             raise RuntimeError('MTP 暂存校验失败，原文件未替换')
         old = resolve(handle, storage, parts)
-        def rename(ident, name):
-            metadata = library().LIBMTP_new_file_t()
-            metadata.contents.id = ident
-            try:
-                if library().LIBMTP_Set_File_Name(handle, metadata, name.encode()):
-                    raise RuntimeError('MTP 重命名失败：' + name)
-            finally:
-                library().LIBMTP_destroy_file_t(metadata)
         if digest(read(value)) != expected:
             raise RuntimeError('设备文件在传输期间发生变化')
         old_name = parts[-1] + '.plcn-' + suffix + '.old'
         if old:
-            rename(old['id'], old_name)
+            _rename(handle, old['id'], old_name)
         try:
-            rename(ident, parts[-1])
+            _rename(handle, ident, parts[-1])
             if read(value) != content:
                 raise RuntimeError('MTP 写回校验失败')
         except RuntimeError:
             # `ident` still holds the stage name or already the target name;
             # removing it clears either the stray stage file or the bad write.
-            library().LIBMTP_Delete_Object(handle, ident)
+            _delete(handle, ident)
             if old and read(value) is None:
-                rename(old['id'], parts[-1])
+                _rename(handle, old['id'], parts[-1])
             raise
         if old:
-            if library().LIBMTP_Delete_Object(handle, old['id']):
+            try:
+                leftover = _delete(handle, old['id'])
+            except windows_mtp.WpdError:
+                leftover = True
+            if leftover:
                 # New content is verified and live; only the parked object remains.
                 return uri(parse(value)[0], storage, '/'.join(parts[:-1] + [old_name]))
 
@@ -492,7 +542,7 @@ def read_playlist_summary(path):
     return base
 
 
-def scan(value):
+def scan(value, discovery=False):
     entries = listing(value)
     names = {entry['name'].lower(): entry['name'] for entry in entries if entry['folder']}
     root_folders = set(names)
@@ -514,6 +564,9 @@ def scan(value):
     playlists = []
     for entry in listing(playlist_dir):
         if not entry['folder'] and entry['name'].lower().endswith('.lpl'):
+            if discovery:
+                return {'root_path': value, 'playlists': [entry],
+                        **({'device_kind': 'switch'} if is_switch else {})}
             playlists.append(read_playlist_summary(join(playlist_dir, entry['name'])))
     return {**({'device_kind': 'switch'} if is_switch else {}), 'connected': True, 'root_path': value, 'target_path': value, 'transport': 'mtp',
             'status': 'ready' if playlists else 'no_playlists', 'message': '已通过文件传输读取掌机游戏库',
@@ -550,6 +603,8 @@ def stat_file(value):
 
 def free_bytes(value):
     with session(value) as (handle, storage, _):
+        if isinstance(handle, windows_mtp.Device):
+            return handle.free(storage)
         if library().LIBMTP_Get_Storage(handle,0): raise RuntimeError('无法刷新 MTP 可用空间')
         node=handle.contents.storage
         while node:
@@ -571,7 +626,11 @@ def download_file(value,target,cancelled=lambda: None,on_bytes=None):
     with session(value) as (handle, storage, parts):
         entry=resolve(handle,storage,parts)
         if entry is None or entry['folder']: raise ValueError('MTP 源文件不存在：'+value)
-        result=library().LIBMTP_Get_File_To_File(handle,entry['id'],str(target).encode(),C.cast(progress,C.c_void_p),None)
+        if isinstance(handle, windows_mtp.Device):
+            handle.download(entry['id'], target, cancelled, on_bytes)
+            result = 0
+        else:
+            result=library().LIBMTP_Get_File_To_File(handle,entry['id'],str(target).encode(),C.cast(progress,C.c_void_p),None)
         if errors: raise errors[0]
         if result: raise RuntimeError('MTP 文件拉取失败：'+value)
         cancelled()
@@ -594,31 +653,31 @@ def upload_file(value,source,expected,stage,cancelled=lambda: None,on_bytes=None
         else:
             parent=resolve(handle,storage,parts[:-1])
             if parent is None or not parent['folder']: raise ValueError('MTP 目标目录不存在')
-            errors=[];sent=[0]
-            @Progress
-            def progress(done,total,data):
+            if isinstance(handle, windows_mtp.Device):
+                ident = handle.upload(storage, parent['id'], parse(stage)[2][-1], source, cancelled, on_bytes)
+            else:
+                errors=[];sent=[0]
+                @Progress
+                def progress(done,total,data):
+                    try:
+                        cancelled()
+                        if on_bytes and done>sent[0]: on_bytes(done-sent[0]);sent[0]=done
+                        return 0
+                    except Exception as error: errors.append(error);return 1
+                metadata=library().LIBMTP_new_file_t()
+                metadata.contents.name=C.cast(_libc.strdup(parse(stage)[2][-1].encode()),C.c_char_p)
+                metadata.contents.parent,metadata.contents.storage=parent['id'],storage
+                metadata.contents.size,metadata.contents.type=Path(source).stat().st_size,44
                 try:
-                    cancelled()
-                    if on_bytes and done>sent[0]: on_bytes(done-sent[0]);sent[0]=done
-                    return 0
-                except Exception as error: errors.append(error);return 1
-            metadata=library().LIBMTP_new_file_t()
-            metadata.contents.name=C.cast(_libc.strdup(parse(stage)[2][-1].encode()),C.c_char_p)
-            metadata.contents.parent,metadata.contents.storage=parent['id'],storage
-            metadata.contents.size,metadata.contents.type=Path(source).stat().st_size,44
-            try:
-                result=library().LIBMTP_Send_File_From_File(handle,str(source).encode(),metadata,C.cast(progress,C.c_void_p),None)
-                if errors: raise errors[0]
-                if result: raise RuntimeError('MTP 上传失败；暂存保留：'+stage)
-                ident=metadata.contents.id
-            finally: library().LIBMTP_destroy_file_t(metadata)
+                    result=library().LIBMTP_Send_File_From_File(handle,str(source).encode(),metadata,C.cast(progress,C.c_void_p),None)
+                    if errors: raise errors[0]
+                    if result: raise RuntimeError('MTP 上传失败；暂存保留：'+stage)
+                    ident=metadata.contents.id
+                finally: library().LIBMTP_destroy_file_t(metadata)
             if chd_io.digest(stage,cancelled,on_bytes)!=expected: raise ValueError('MTP 暂存回读不一致')
         cancelled()
         if resolve(handle,storage,parts) is not None: raise ValueError('MTP 目标在上传期间出现')
-        metadata=library().LIBMTP_new_file_t();metadata.contents.id=ident
-        try:
-            if library().LIBMTP_Set_File_Name(handle,metadata,parts[-1].encode()): raise RuntimeError('MTP 暂存重命名失败')
-        finally: library().LIBMTP_destroy_file_t(metadata)
+        _rename(handle, ident, parts[-1])
         if chd_io.digest(value,cancelled,on_bytes)!=expected: raise ValueError('MTP 目标回读校验失败')
 
 
@@ -659,7 +718,7 @@ def remove_file(value,expected,cancelled=lambda: None,expected_id=None):
         if current is None or current['id']!=entry['id']: raise chd_io.RemoveUnverified('对象已移动或路径已变化：'+value)
         cancelled()
         try:
-            failed=bool(library().LIBMTP_Delete_Object(handle,current['id']))
+            failed=_delete(handle, current['id'])
         except Exception as error: raise chd_io.RemoveUnverified('删除指令结果未知：'+value) from error
         # The delete command was issued; a nonzero status is ambiguous — the
         # device may have deleted then reported failure. Presence decides.
@@ -682,14 +741,7 @@ def rename_object(value, name):
         target = parts[:-1] + [name]
         if resolve(handle, storage, target) is not None:
             raise ValueError('已有同名文件')
-        lib = library()
-        metadata = lib.LIBMTP_new_file_t()
-        metadata.contents.id = entry['id']
-        try:
-            if lib.LIBMTP_Set_File_Name(handle, metadata, name.encode()):
-                raise RuntimeError('MTP 重命名失败')
-        finally:
-            lib.LIBMTP_destroy_file_t(metadata)
+        _rename(handle, entry['id'], name)
         updated = resolve(handle, storage, target)
         if not updated or updated['id'] != entry['id']:
             raise RuntimeError('MTP 重命名未通过核对')
@@ -702,7 +754,7 @@ def delete_object(value):
         entry = resolve(handle, storage, parts)
         if entry is None:
             raise ValueError('对象不存在')
-        if library().LIBMTP_Delete_Object(handle, entry['id']):
+        if _delete(handle, entry['id']):
             raise RuntimeError('MTP 删除失败')
         if resolve(handle, storage, parts) is not None:
             raise RuntimeError('MTP 删除核对失败')
