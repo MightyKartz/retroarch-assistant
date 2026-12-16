@@ -122,6 +122,8 @@ def _run_adb(args, timeout=10, adb_runner=None):
             [adb_executable()] + list(args), **subprocess_options(),
             capture_output=True,
             text=True,
+            encoding='utf-8',
+            errors='replace',
             timeout=timeout,
             check=False,
         )
@@ -134,17 +136,26 @@ def _run_adb(args, timeout=10, adb_runner=None):
 
 
 def list_adb_devices(adb_runner=None, include_unavailable=False):
-    output = _run_adb(["devices", "-l"], timeout=8, adb_runner=adb_runner)
+    output = _run_adb(["devices", "-l"], timeout=15, adb_runner=adb_runner)
     devices = []
     for line in output.splitlines():
         line = line.strip()
         if not line or line.startswith("List of devices"):
             continue
         parts = line.split()
-        if len(parts) < 2 or parts[1] not in ({'device', 'offline', 'unauthorized'} if include_unavailable else {'device'}):
+        if len(parts) < 2:
+            continue
+        state = parts[1]
+        meta_tokens = parts[2:]
+        if state == 'authorizing':
+            state = 'unauthorized'
+        elif state == 'no' and len(parts) >= 3 and parts[2] == 'permissions':
+            state = 'no_permissions'
+            meta_tokens = parts[3:]
+        if state not in ({'device', 'offline', 'unauthorized', 'no_permissions'} if include_unavailable else {'device'}):
             continue
         meta = {}
-        for token in parts[2:]:
+        for token in meta_tokens:
             if ":" in token:
                 key, value = token.split(":", 1)
                 meta[key] = value
@@ -153,7 +164,7 @@ def list_adb_devices(adb_runner=None, include_unavailable=False):
             "model": meta.get("model", ""),
             "device": meta.get("device", ""),
             "transport": "adb",
-            **({'state': parts[1]} if include_unavailable else {}),
+            **({'state': state} if include_unavailable else {}),
         })
     return devices
 
@@ -326,15 +337,22 @@ def _find_adb_root(serial, requested_path="", adb_runner=None):
 
     quoted_roots = " ".join(shlex.quote(path) for path in ADB_RETROARCH_ROOTS)
     script = (
-        f"for p in {quoted_roots}; do "
-        "if [ -d \"$p/playlists\" ]; then echo \"$p\"; fi; "
+        f"first=\"\"; for p in {quoted_roots} /storage/*/RetroArch /storage/*/retroarch; do "
+        "for sub in playlists Playlists playlist; do "
+        "if [ -d \"$p/$sub\" ]; then "
+        "if [ -z \"$first\" ]; then first=\"$p/$sub\"; fi; "
+        "for f in \"$p/$sub\"/*.lpl; do "
+        "if [ -f \"$f\" ]; then echo \"$p/$sub\"; exit 0; fi; "
         "done; "
-        "for p in /storage/*/RetroArch /storage/*/retroarch; do "
-        "if [ -d \"$p/playlists\" ]; then echo \"$p\"; fi; "
-        "done"
+        "fi; "
+        "done; "
+        "done; "
+        "if [ -n \"$first\" ]; then echo \"$first\"; fi"
     )
     found = _adb_first_line(_adb_shell(serial, script, adb_runner=adb_runner))
     if found:
+        if os.path.basename(found).lower() in PLAYLIST_DIR_NAMES:
+            return os.path.dirname(found), found
         return found, f"{found}/playlists"
     return requested_path, None
 

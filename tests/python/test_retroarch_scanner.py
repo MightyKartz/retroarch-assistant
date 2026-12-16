@@ -346,3 +346,40 @@ def test_playlist_item_count_collapses_nonpreferred_disc_entries(tmp_path):
     scan = scan_retroarch_target(str(root))
     assert scan['playlists'][0]['item_count'] == 2
     assert scan['totals']['items'] == 2
+
+
+def test_adb_device_states_include_authorizing_and_no_permissions():
+    from retroarch_scanner import list_adb_devices
+    output = ('List of devices attached\n'
+              'waiting authorizing\n'
+              'locked no permissions usb:1-2 model:Lenovo_Y700\n')
+    devices = list_adb_devices(adb_runner=lambda *args, **kwargs: output, include_unavailable=True)
+    assert [(device['serial'], device['state']) for device in devices] == [
+        ('waiting', 'unauthorized'), ('locked', 'no_permissions')]
+    assert devices[1]['model'] == 'Lenovo_Y700'
+
+
+def test_find_adb_root_prefers_playlists_with_lpl_and_accepts_returned_subdir(tmp_path, monkeypatch):
+    import subprocess
+    from types import SimpleNamespace
+    import retroarch_scanner as scanner
+    empty = tmp_path / 'empty RetroArch'
+    populated = tmp_path / 'sd RetroArch'
+    (empty / 'playlists').mkdir(parents=True)
+    (populated / 'playlists').mkdir(parents=True)
+    (populated / 'playlists' / 'PS1.lpl').write_text('{}', encoding='utf-8')
+    monkeypatch.setattr(scanner, 'ADB_RETROARCH_ROOTS', [str(empty), str(populated)])
+    run = subprocess.run
+    def run_probe(command, **kwargs):
+        if os.name == 'nt':
+            return SimpleNamespace(returncode=0, stdout=str(populated / 'playlists') + '\n', stderr='')
+        return run(['/bin/sh', '-c', command[4]], **kwargs)
+    monkeypatch.setattr(scanner.subprocess, 'run', run_probe)
+    root, playlists = scanner._find_adb_root('serial')
+    assert root == str(populated)
+    assert playlists == str(populated / 'playlists')
+
+    legacy = scanner._find_adb_root('serial', adb_runner=lambda *args, **kwargs: '/sdcard/RetroArch\n')
+    assert legacy == ('/sdcard/RetroArch', '/sdcard/RetroArch/playlists')
+    sd = scanner._find_adb_root('serial', adb_runner=lambda *args, **kwargs: '/storage/1234-5678/RetroArch/playlists\n')
+    assert sd == ('/storage/1234-5678/RetroArch', '/storage/1234-5678/RetroArch/playlists')

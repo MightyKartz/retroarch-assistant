@@ -12,7 +12,15 @@ function homeMtpGuidance() {
         restart: ['掌机的 USB 连接已卡死，重新插拔也无效；请重启掌机后再试。', 'The handheld USB connection is wedged and replugging did not help. Restart the handheld.']
     })[level] || null;
 }
+function homeMtpSupported() {
+    return libraryHome.data?.mtp_supported !== false;
+}
 function homeStatus(source) {
+    if (source.status === 'usb_only' && !homeMtpSupported()) {
+        return homeText(...(source.hint === 'adb_driver'
+            ? ['检测到 USB 调试接口，但系统尚未识别 ADB；请安装厂商或通用 Android ADB 驱动后重新检测。', 'USB debugging interface detected, but ADB is not recognized yet. Install the vendor or generic Android ADB driver and refresh.']
+            : ['已通过 USB 连接，当前系统需使用 ADB：请在设备上开启「USB 调试」并授权此电脑。', 'Connected via USB. This platform requires ADB: enable USB debugging on the device and authorize this computer.']));
+    }
     const labels = {
         usb_only: source.error
             ? (homeMtpGuidance() || ['USB 已连接，掌机存储暂不可用；请解锁掌机，稍后自动重试。', 'USB is connected, but storage is unavailable. Unlock the handheld; detection will retry automatically.'])
@@ -22,6 +30,7 @@ function homeStatus(source) {
         offline: ['设备离线 · 请重新连接 USB', 'Device offline · Reconnect USB'],
         disconnected: ['设备未连接', 'Device disconnected'],
         missing: ['目录不存在或磁盘未挂载', 'Folder missing or drive not mounted'],
+        no_permissions: ['ADB 权限不足 · 请配置 USB 设备权限后重新连接', 'Insufficient ADB permissions · Configure USB device permissions and reconnect'],
         no_library: source.transport === 'mtp'
             ? ['存储可读取，未找到游戏库', 'Storage is readable; no game library found']
             : ['设备已连接，未找到游戏库', 'Device connected; no game library found']
@@ -79,7 +88,7 @@ function renderLibraryHome() {
         row.className = 'home-source';
         row.dataset.status = source.status;
         row.dataset.tone = libraryHome.loading ? 'muted' : source.status === 'ready' ? 'ready'
-            : (source.status === 'usb_only' || source.status === 'unauthorized') ? 'warn' : 'muted';
+            : (['usb_only', 'unauthorized', 'no_permissions'].includes(source.status)) ? 'warn' : 'muted';
         if (source.status === 'usb_only' && source.error) row.dataset.retrying = 'true';
         const icon = document.createElement('span');
         icon.className = 'home-source-icon';
@@ -133,7 +142,13 @@ function renderLibraryHome() {
             if (!libraryHome.error) {
                 const desc = document.createElement('p');
                 desc.className = 'home-empty-desc';
-                desc.textContent = homeText('使用 USB 数据线连接掌机，解锁屏幕并选择「文件传输」，然后点击「重新检测」。', 'Connect the handheld with a USB data cable, unlock it and select file transfer, then refresh detection.');
+                if (!homeMtpSupported()) {
+                    desc.textContent = libraryHome.data?.platform === 'win32'
+                        ? homeText('使用 USB 数据线连接掌机或安卓平板，在「开发者选项」中开启「USB 调试」并授权此电脑，然后点击「重新检测」。若仍未识别，请安装厂商或通用 Android ADB 驱动。', 'Connect your handheld or Android tablet via USB, enable USB debugging in Developer Options and authorize this computer, then refresh. If it is still not detected, install the vendor or generic Android ADB driver.')
+                        : homeText('使用 USB 数据线连接掌机或安卓平板，开启「USB 调试」并授权此电脑，然后点击「重新检测」。', 'Connect your handheld or Android tablet via USB, enable USB debugging and authorize this computer, then refresh.');
+                } else {
+                    desc.textContent = homeText('使用 USB 数据线连接掌机，解锁屏幕并选择「文件传输」，然后点击「重新检测」。', 'Connect the handheld with a USB data cable, unlock it and select file transfer, then refresh detection.');
+                }
                 guide.append(desc);
             }
             const actions = document.createElement('div');
@@ -245,6 +260,9 @@ function homeSourceLabelKey(source) {
 
 function homeDeviceSources(sources) {
     const devices = [], grouped = new Map(), byUsbSerial = new Map();
+    const adbDeviceSerials = new Set(sources
+        .filter(source => source.transport === 'adb' && source.status !== 'usb_only')
+        .map(source => homeSourceSerial(source)).filter(Boolean));
     for (const source of sources) {
         if (source.transport !== 'mtp') continue;
         const key = homeSourceSerial(source);
@@ -275,6 +293,7 @@ function homeDeviceSources(sources) {
     for (const source of sources) {
         if (source.transport !== 'adb') continue;
         const key = homeSourceSerial(source);
+        if (source.status === 'usb_only' && key && adbDeviceSerials.has(key)) continue;
         const mtpDevice = (key && (grouped.get(key) || byUsbSerial.get(key)))
             || byUniqueLabel.get(homeSourceLabelKey(source)) || null;
         if (mtpDevice && ['ready', 'no_library'].includes(mtpDevice.status)) {

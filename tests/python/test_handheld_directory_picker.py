@@ -53,3 +53,22 @@ def test_adb_permission_error_is_not_an_empty_usable_folder(monkeypatch):
     monkeypatch.setattr(api_library.subprocess, 'run', lambda *args, **kwargs: SimpleNamespace(returncode=1, stdout=''))
     with pytest.raises(RuntimeError, match='无法读取掌机目录'):
         api_library._handheld_directory('adb://physical/storage', 'adb://physical/storage')
+
+
+def test_adb_storage_listing_names_internal_storage_and_avoids_unreadable_parent(monkeypatch):
+    commands = []
+    def run(command, **kwargs):
+        commands.append(command)
+        return SimpleNamespace(returncode=0, stdout='/storage/emulated/0\0/storage/1234-5678\0')
+    monkeypatch.setattr(api_library.subprocess, 'run', run)
+    result = api_library._handheld_directory('adb://physical/storage', 'adb://physical/storage')
+    assert 'find ' not in commands[0][-1]
+    assert '/storage/self' in commands[0][-1]
+    assert result['items'] == [
+        {'name': '1234-5678', 'path': 'adb://physical/storage/1234-5678', 'is_dir': True},
+        {'name': 'emulated/0', 'path': 'adb://physical/storage/emulated/0', 'is_dir': True},
+    ]
+
+    monkeypatch.setattr(api_library.subprocess, 'run', lambda *args, **kwargs: SimpleNamespace(returncode=0, stdout=''))
+    nested = api_library._handheld_directory('adb://physical/storage/emulated/0', 'adb://physical/storage')
+    assert nested['items'][0] == {'name': '..', 'path': 'adb://physical/storage', 'is_dir': True}

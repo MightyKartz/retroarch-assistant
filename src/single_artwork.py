@@ -343,7 +343,7 @@ def read_target(target):
 
 
 def adb_command(serial, script):
-    result = subprocess.run([adb_executable(), '-s', serial, 'shell', script], capture_output=True, text=True, timeout=25, **subprocess_options())
+    result = subprocess.run([adb_executable(), '-s', serial, 'shell', script], capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=25, **subprocess_options())
     if result.returncode:
         raise RuntimeError('设备操作失败：' + (result.stderr.strip() or result.stdout.strip() or '请检查连接与权限'))
     return result.stdout

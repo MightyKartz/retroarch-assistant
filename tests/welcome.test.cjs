@@ -161,3 +161,53 @@ test('standalone unauthorized ADB device schedules auto-retry while suppressed A
     await c2.refreshLibrarySources();
     assert.deepEqual(timersSuppressed, []);
 });
+
+function homeDomRuntime(data) {
+    function element(tag='div') {
+        return {tag,value:'',children:[],textContent:'',dataset:{},disabled:false,hidden:false,
+            append(...children){this.children.push(...children);},
+            replaceChildren(...children){this.children=children;},
+            setAttribute(){},classList:{add(){}}};
+    }
+    const elements=new Map();
+    const context={setTimeout,clearTimeout,window:{addEventListener(){}},workbench:{operation:null},
+        workbenchText:zh=>zh,closeGameFiles(){},scanDevice:async()=>{},builtInFilePicker(){},
+        document:{activeElement:null,createElement:element,getElementById(id){if(!elements.has(id))elements.set(id,element());return elements.get(id);}}};
+    vm.createContext(context);
+    vm.runInContext(source+'\nthis.home=libraryHome;',context);
+    context.home.loading=false;context.home.data=data;
+    context.renderLibraryHome();
+    return {context,elements};
+}
+const homeDescendants=node=>[node,...node.children.flatMap(homeDescendants)];
+const homeTextContent=node=>homeDescendants(node).map(item=>item.textContent).join(' ');
+
+test('Windows empty home guidance mentions USB debugging authorization and ADB driver',()=>{
+    const {elements}=homeDomRuntime({sources:[],recent:[],platform:'win32',mtp_supported:false});
+    const content=homeTextContent(elements.get('home-devices'));
+    assert.match(content,/USB 调试/);
+    assert.match(content,/授权此电脑/);
+    assert.match(content,/ADB 驱动/);
+});
+
+test('non-macOS USB-only hints render debugging and driver guidance',()=>{
+    const c=harness();
+    c.state.data={platform:'win32',mtp_supported:false,sources:[]};
+    assert.match(c.homeStatus({status:'usb_only',hint:'enable_usb_debug'}),/开启「USB 调试」/);
+    assert.match(c.homeStatus({status:'usb_only',hint:'adb_driver'}),/安装厂商或通用 Android ADB 驱动/);
+});
+
+test('ADB no-permissions status renders permission guidance',()=>{
+    const c=harness();
+    assert.match(c.homeStatus({status:'no_permissions'}),/ADB 权限不足/);
+});
+
+test('usb_only duplicate is hidden when the same serial is already visible over ADB',()=>{
+    const c=harness();
+    const devices=c.homeDeviceSources([
+        {transport:'adb',serial:'HA1ABCDE',label:'Lenovo Y700',path:'adb://HA1ABCDE',status:'unauthorized'},
+        {transport:'adb',serial:'ha1abcde',label:'Lenovo Y700',path:'',status:'usb_only'}
+    ]);
+    assert.equal(devices.length,1);
+    assert.equal(devices[0].status,'unauthorized');
+});
