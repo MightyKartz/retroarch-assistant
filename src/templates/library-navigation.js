@@ -109,13 +109,14 @@ async function refreshLibraryPlaylists(paths) {
 }
 
 function getPlaylistSystemName(playlist) {
-    return playlist?.system || playlist?.db_name || playlist?.name || uiText('未命名主机');
+    return playlist?.name?.replace(/\.lpl$/i, '') || playlist?.system || playlist?.db_name || uiText('未命名主机');
 }
 
 function getSystemAbbreviation(systemName) {
     const name = String(systemName || '').trim();
     if (!name) return uiText('未命名主机');
 
+    if (/^\d+[-_ ]|hacks?$/i.test(name)) return name;
     const rules = [
         [/FinalBurn\s+Neo|FBNeo/i, 'FBNeo'],
         [/Microsoft\s*[-–]\s*MSX2/i, 'MSX2'],

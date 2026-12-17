@@ -1,4 +1,5 @@
 """Analyze playlist entries and produce repair proposals without writing playlists."""
+from functools import cache
 import os
 import re
 from playlist_manager import PlaylistManager
@@ -6,6 +7,7 @@ from translator import Translator
 from rom_fingerprint import build_rom_match_candidates
 from rom_paths import disc_group, preferred_disc_entry, rom_filename, rom_title, DISC_MARKER
 from manual_overrides import find_override, load_overrides
+from system_catalog import catalog_system
 from system_resources import is_system_resource
 from artwork_resolver import ArtworkResolver, sanitize_filename, validate_system
 from playlist_proposals import (
@@ -141,12 +143,12 @@ def analyze_playlist(playlist_path, system_name, rom_name_cn_path, thumbnails_di
 
     # Normalize system name (remove timestamp and number suffixes)
     # e.g., "Nintendo - SNES (20240830-122750) (3308)" -> "Nintendo - SNES"
+    @cache
     def normalize_system_name(system_name):
-        import re
         # Remove patterns like (YYYYMMDD-HHMMSS) and (number)
         normalized = re.sub(r'\s*\(\d{8}-\d{6}\)\s*', '', system_name)
         normalized = re.sub(r'\s*\(\d+\)\s*$', '', normalized)
-        return normalized.strip()
+        return catalog_system(normalized.strip(), rom_name_cn_path)
 
     normalized_system = normalize_system_name(system_name)
     print(f"System: {system_name}")
@@ -232,6 +234,8 @@ def analyze_playlist(playlist_path, system_name, rom_name_cn_path, thumbnails_di
             if proposal['match_status'] == 'ready' and any(value['status'] != 'exists' for value in artwork.values()):
                 proposal['match_status'] = 'download'
                 proposal['match_reason'] = '名称已就绪，仍有图片需要补齐'
+        if normalized_system != system_name:
+            proposal["catalog_system"] = normalized_system
         proposed_changes.append(proposal)
 
     def build_rom_match_diagnostics(rom_matches, dat_result, matched_candidate=None, matched_source=None):

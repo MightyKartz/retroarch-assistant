@@ -38,7 +38,8 @@ async function openContentScan(targetRoot = '') {
         contentField('recursive').checked = true; contentField('dat-filter').checked = false;
         document.getElementById('content-directory-picker').hidden = true;
         changeContentSystem();
-        const profile = setup.profiles.findIndex(p => p.system === contentField('system').value);
+        const profile = setup.profiles.findIndex(p => p.system === contentField('system').value
+            && p.playlist_name === contentField('playlist-name').value);
         if (profile >= 0) { contentField('profile').value = String(profile); loadContentProfile(); }
         contentField('status').textContent = uiText('首次指定目录、主机与核心；更新成功后会记住配置。');
     } catch (error) { if (request === contentScan.openGeneration) contentField('status').textContent = error.message; }
@@ -57,7 +58,10 @@ function changeContentSystem() {
     const system = contentScan.setup.systems.find(s => s.name === contentField('system').value);
     contentField('core').replaceChildren(...system.cores.map(c => new Option(c.name + (c.id === system.recommended ? uiText(' · 默认推荐') : ''), c.id)));
     contentField('extensions').value = system.extensions;
-    const existing = currentDeviceScan?.root_path === contentScan.setup.root ? currentDeviceScan.playlists.find(p => p.valid && p.system === system.name) : null;
+    const matches = currentDeviceScan?.root_path === contentScan.setup.root
+        ? currentDeviceScan.playlists.filter(p => p.valid && p.system === system.name) : [];
+    const existing = matches.find(p => p.path === document.getElementById('playlist_path').value)
+        || (matches.length === 1 ? matches[0] : null);
     contentField('playlist-name').value = existing ? decodeURIComponent(existing.path.split('/').pop()) : system.name + '.lpl';
     contentField('recommendation').textContent = system.name === 'MAME' ? uiText('MAME 核心必须与 ROM 集及 DAT 版本一致，不自动认定任意版本可用。')
         : system.name === 'Sega - Saturn' ? uiText('Beetle Saturn 是兼容性候选，需在掌机验证性能；缺少 BIOS 时也无法正常运行。')

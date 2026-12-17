@@ -20,6 +20,7 @@ import uuid
 from PIL import Image, ImageOps
 import requests
 from libretro_gallery import get_image
+from system_catalog import catalog_system
 
 import app_paths
 from artwork_resolver import THUMBNAIL_TYPES, sanitize_filename, validate_system, valid_png, repair_png_metadata
@@ -92,6 +93,7 @@ class ImageLinks(HTMLParser):
 
 
 def catalog_names(system, kind):
+    system = catalog_system(system)
     cache = app_paths.cache_dir() / 'artwork-index' / (digest((system + kind).encode()) + '.json')
     if cache.exists() and time.time() - cache.stat().st_mtime < 3600:
         return json.loads(cache.read_text(encoding='utf-8'))
@@ -124,7 +126,7 @@ def catalog_names(system, kind):
 
 
 def catalog_image(system, kind, name):
-    system, kind = validate_system(system), validated_kind(kind)
+    system, kind = catalog_system(validate_system(system)), validated_kind(kind)
     if not name or name not in catalog_names(system, kind):
         raise ValueError('图库中没有此图片源，请重新搜索')
     cache = app_paths.cache_dir() / 'artwork-candidates' / (digest((system + kind + name).encode()) + '.png')
@@ -422,7 +424,7 @@ def candidate_source(payload, system, kind, allow_missing=False):
     source = str(payload.get('source') or '').strip()
     if not source:
         raise ValueError('请输入图片源名称，或导入本地图片')
-    url = f'{BASE}/{quote(system, safe="")}/{kind}/{quote(sanitize_filename(source) + ".png", safe="")}'
+    url = f'{BASE}/{quote(catalog_system(system), safe="")}/{kind}/{quote(sanitize_filename(source) + ".png", safe="")}'
     return download(url, allow_missing=allow_missing), source, {}, True
 
 

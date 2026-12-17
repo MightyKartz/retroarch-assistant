@@ -2,6 +2,8 @@ import json
 import os
 import sys
 
+import pytest
+
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "src"))
 
 from playlist_service import analyze_playlist
@@ -44,9 +46,10 @@ def test_fbneo_preview_uses_rom_path_stem_before_wrong_playlist_label(tmp_path):
     assert changes[0]["match_source"] == "libretro-dat-rom"
 
 
-def test_fbneo_preview_finds_chinese_by_zip_short_name(tmp_path):
+@pytest.mark.parametrize("system", ["FBNeo - Arcade Games", "FBNeo"])
+def test_fbneo_preview_finds_chinese_by_zip_short_name(tmp_path, system):
     """MAME.csv indexes arcade sets by zip short name even when the DAT title differs."""
-    playlist_path = tmp_path / "FBNeo - Arcade Games.lpl"
+    playlist_path = tmp_path / (system + ".lpl")
     playlist_path.write_text(
         json.dumps(
             {
@@ -54,7 +57,7 @@ def test_fbneo_preview_finds_chinese_by_zip_short_name(tmp_path):
                     {
                         "path": "/storage/roms/fbneo/kov.zip",
                         "label": "kov",
-                        "db_name": "FBNeo - Arcade Games.lpl",
+                        "db_name": (system + ".lpl"),
                     }
                 ],
             },
@@ -63,8 +66,9 @@ def test_fbneo_preview_finds_chinese_by_zip_short_name(tmp_path):
         encoding="utf-8",
     )
 
-    changes = analyze_playlist(str(playlist_path), "FBNeo - Arcade Games", "data/rom-name-cn")
+    changes = analyze_playlist(str(playlist_path), system, "data/rom-name-cn")
 
+    assert changes[0]["system"] == system
     assert changes[0]["new_label"] == "三国战纪"
     assert changes[0]["translation_match_source"] == "exact_alias"
 

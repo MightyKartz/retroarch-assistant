@@ -2,6 +2,7 @@
 import content_scan as scan
 import core_catalog
 import automatic_scan
+import scan_backups
 import requests
 from api_common import reply, background
 
@@ -32,6 +33,19 @@ def auto_apply(handler, context, payload):
     reply(handler, {'job_id': background(context.job_manager, '导入新增游戏', lambda jid: automatic_scan.apply(result, targets,
         lambda a, b, text: context.job_manager.update_job(jid, a, b, text), lambda: context.job_manager.cancelled(jid),
         replace_duplicates=replace_duplicates))})
+
+
+def auto_restore(handler, context, payload):
+    ident, name = payload.get('preview_job_id'), payload.get('name')
+    job = context.job_manager.get_job(ident)
+    with context.job_manager.lock:
+        result = context.job_manager.contexts.get(ident, {}).get('automatic_plan')
+        if (not job or job['status'] != 'completed' or not result or
+                not isinstance(name, str) or name not in result['backups']):
+            raise ValueError('请选择本次扫描列出的备份')
+        context.job_manager.contexts[ident].pop('automatic_plan')
+    reply(handler, {'job_id': background(context.job_manager, '恢复游戏列表',
+                                        lambda jid: scan_backups.restore(result, name))})
 
 
 def setup(handler, context, query):

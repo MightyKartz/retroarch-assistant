@@ -1,18 +1,19 @@
 """Discover supported console folders; review incremental playlist imports before writing."""
+from functools import cache
 import json
-from pathlib import Path
+import re
+from pathlib import Path, PurePosixPath
 import content_scan as scan
 import mtp_runtime as mtp
 import switch_runtime
+import scan_backups
+from system_catalog import PLAYLIST_ALIASES, catalog_system
 from task_control import checkpoint
 
 ALIASES = {
-    'nes': 'Nintendo - Nintendo Entertainment System', 'fc': 'Nintendo - Nintendo Entertainment System',
-    'snes': 'Nintendo - Super Nintendo Entertainment System', 'sfc': 'Nintendo - Super Nintendo Entertainment System',
-    'gb': 'Nintendo - Game Boy', 'gbc': 'Nintendo - Game Boy Color', 'gba': 'Nintendo - Game Boy Advance',
-    'md': 'Sega - Mega Drive - Genesis', 'genesis': 'Sega - Mega Drive - Genesis', 'megadrive': 'Sega - Mega Drive - Genesis',
+    **PLAYLIST_ALIASES,
     'ss': 'Sega - Saturn', 'saturn': 'Sega - Saturn', 'ps': 'Sony - PlayStation', 'ps1': 'Sony - PlayStation', 'psx': 'Sony - PlayStation',
-    'fbneo': 'FBNeo - Arcade Games', 'mame': 'MAME',
+    'mame': 'MAME',
     'n64': 'Nintendo - Nintendo 64', 'nintendo64': 'Nintendo - Nintendo 64',
     'nds': 'Nintendo - Nintendo DS', 'ds': 'Nintendo - Nintendo DS',
     'gc': 'Nintendo - GameCube', 'ngc': 'Nintendo - GameCube', 'gamecube': 'Nintendo - GameCube',
@@ -75,17 +76,145 @@ def validate(payload):
     return root, list(dict.fromkeys(sources))
 
 
+def platform(name):
+    key = catalog_system(name).casefold()
+    return ALIASES.get(key) or next((s for s in scan.SYSTEMS if s.casefold() == key), None)
+
+
+def folder_name(directory):
+    if mtp.is_mtp(directory):
+        parts = mtp.parse(directory)[2]
+        return parts[-1] if parts else ''
+    return Path(directory).name
+
+
+def target_name(directory, system, documents):
+    """Prefer the collection itself, then proven membership. Never adopt the
+    first playlist merely because a game in it shares the requested system."""
+    leaf = folder_name(directory)
+    exact = next((name for name in documents if name[:-4].casefold() == leaf.casefold()), None)
+    if exact:
+        return exact
+    owners = [name for name, doc in documents.items()
+              if any(PurePosixPath(item['path'].replace('\\', '/')).parent.name.casefold() == leaf.casefold()
+                     for item in doc.get('items', []))]
+    if owners:
+        return owners[0] if len(owners) == 1 else None
+    if leaf.casefold() not in ALIASES and leaf.casefold() != system.casefold():
+        return scan.playlist_name(system, leaf + '.lpl')
+    if system + '.lpl' in documents:
+        return system + '.lpl'
+    aliases = [n for n in documents if ALIASES.get(n[:-4].casefold()) == system]
+    return aliases[0] if len(aliases) == 1 else system + '.lpl'
+
+
+def infer_collection(directory, document):
+    # An archive extension alone says nothing about the platform.
+    choices = set(scan.SYSTEMS)
+    for item in document.get('items', []):
+        db = platform((item.get('db_name') or '').removesuffix('.lpl'))
+        if db:
+            choices.intersection_update([db])
+    core_paths = {item.get('core_path') for item in document.get('items', [])}
+    core_paths.add(document.get('default_core_path'))
+    for path in core_paths:
+        core = PurePosixPath((path or '').replace('\\', '/')).name.split('_libretro')[0]
+        if core in scan.CORE_NAMES:
+            choices.intersection_update(s for s, (default, _, _) in scan.SYSTEMS.items()
+                                        if core in scan.ALTERNATIVES.get(default, [default]))
+    for entry in scan.folders(directory):
+        if entry['folder']:
+            continue
+        ext = PurePosixPath(entry['name']).suffix.lower()[1:]
+        supported = {s for s, (_, _, exts) in scan.SYSTEMS.items() if ext in exts.split()}
+        if supported:
+            choices.intersection_update(supported)
+    return next(iter(choices)) if len(choices) == 1 else None
+
+
+def core_settings(root, old, system, prefix, is_switch, android, profile):
+    default = scan.SYSTEMS[system][0]
+    ids = scan.ALTERNATIVES.get(default, [default])
+    current = old.get('default_core_path') or 'DETECT'
+    name = old.get('default_core_name') or 'DETECT'
+    candidates = {}
+    if is_switch:
+        for ident in ids:
+            path = switch_runtime.find_core_on_sd(root, ident, prefix=prefix)
+            if path:
+                candidates[ident] = path
+    elif not android:
+        for ident in ids:
+            for suffix in ('.so', '.dll', '.dylib'):
+                path = Path(root) / 'cores' / (ident + '_libretro' + suffix)
+                if path.is_file():
+                    candidates[ident] = str(path)
+                    break
+    elif profile and profile.get('core_path', '').endswith('.so'):
+        candidates[profile['core_id']] = profile['core_path']
+
+    @cache
+    def obsolete(path):
+        if not path or path == 'DETECT':
+            return False
+        if is_switch:
+            if not path.endswith('_libnx.nro') or path.startswith('mtp://'):
+                return True
+            if path in candidates.values():
+                return False
+            physical = switch_runtime.to_physical_path(root, path)
+            if not physical or (not mtp.is_mtp(physical) and physical == path):
+                return True
+            if mtp.is_mtp(physical):
+                entry = mtp.stat_file(physical)
+                return not entry or entry['folder']
+            return not Path(physical).is_file()
+        if android:
+            return path.endswith(('.dll', '.dylib', '.nro')) or path.startswith('mtp://')
+        return ('_libretro' in path and (Path(path).is_absolute() or re.match(r'^[A-Za-z]:[/\\]', path))
+                and not Path(path).is_file())
+
+    if current == 'DETECT' or obsolete(current):
+        selected = next(iter(candidates), None)
+        current = candidates.get(selected, 'DETECT')
+        name = scan.CORE_NAMES[selected].split('（')[0] if selected else 'DETECT'
+    elif name == 'DETECT':
+        installed = next((ident for ident, path in candidates.items() if path == current), None)
+        if installed:
+            name = scan.CORE_NAMES[installed].split('（')[0]
+    return current, name, obsolete
+
+
 def preview(root, sources, progress=lambda *args: None, cancel_check=None):
     is_switch = switch_runtime.is_switch_root(root)
-    documents = {}
-    has_playlists = any(entry['folder'] and entry['name'] == 'playlists' for entry in scan.folders(root))
+    documents, originals = {}, {}
+    folders = {entry['name'] for entry in scan.folders(root) if entry['folder']}
+    has_playlists = 'playlists' in folders
+    artwork = {e['name'].casefold() for e in scan.folders(scan.join(root, 'thumbnails'))
+               if e['folder']} if 'thumbnails' in folders else set()
     for entry in scan.folders(scan.join(root, 'playlists')) if has_playlists else []:
-        if not entry['folder'] and entry['name'].endswith('.lpl'):
+        if not entry['folder'] and not entry['name'].startswith('.') and entry['name'].endswith('.lpl'):
             content = scan.read(scan.join(root, 'playlists', entry['name']))
             document = json.loads(content.decode('utf-8-sig'))
+            if (not isinstance(document, dict) or not isinstance(document.get('items'), list) or
+                    any(not isinstance(item, dict) or not isinstance(item.get('path'), str)
+                        or any(not isinstance(item.get(key) or '', str) for key in ('core_path', 'db_name'))
+                        for item in document['items']) or
+                    not isinstance(document.get('default_core_path') or '', str)):
+                raise ValueError('游戏列表格式无效：' + entry['name'])
             documents[entry['name']] = document
+            originals[entry['name']] = mtp.digest(content)
     all_paths = [item.get('path', '') for doc in documents.values() for item in doc.get('items', [])]
+    # A locally mounted Android SD card may hold multiple console folders.
+    # Propagate only a unique storage prefix evidenced by this card's playlists.
+    card_mounts = set()
+    if not is_switch and not mtp.is_mtp(root):
+        for path in all_paths:
+            match = re.match(r'^(/storage/(?:emulated/\d+|[^/]+)|/sdcard)/([^/]+)/', path)
+            if match and match[2].casefold() in CONTAINERS:
+                card_mounts.add(match[1])
     plans, unclassified, visited = {}, [], set()
+    conflicts = set()
     profiles = scan.profiles().get(root, [])
     discovered, deferred = [], []
     # Mount prefixes learned from profiles and, during preparation, from
@@ -105,7 +234,10 @@ def preview(root, sources, progress=lambda *args: None, cancel_check=None):
             name = entry['name'].casefold()
             if name.startswith('.') or name in {'bios', 'system', 'saves', 'savestates', 'screenshots'} or name in NON_GAME or (is_switch and name in switch_runtime.SWITCH_NON_GAME_DIRS):
                 continue
-            system = ALIASES.get(name) or next((s for s in scan.SYSTEMS if s.casefold() == name), None)
+            system = next((p['system'] for p in profiles if p['directory'] == path), None) or platform(name)
+            if not system and depth and name not in UNSUPPORTED and name not in CONTAINERS:
+                doc = next((doc for n, doc in documents.items() if n[:-4].casefold() == name), {})
+                system = infer_collection(path, doc)
             if system:
                 discovered.append((path, system))
             elif name in CONTAINERS and depth < 3:
@@ -121,16 +253,27 @@ def preview(root, sources, progress=lambda *args: None, cancel_check=None):
     def prepare(directory, system, deferred_ok=True):
         checkpoint(cancel_check)
         profile = next((p for p in profiles if p['directory'] == directory and p['system'] == system), None)
-        if profile:
-            filename = profile['playlist_name']
-            old = documents.get(filename, {})
-        else:
-            filename, old = next(
-                ((name, doc) for name, doc in documents.items()
-                 if name == system + '.lpl' or ALIASES.get(name[:-4].casefold()) == system
-                 or any(item.get('db_name') == system + '.lpl' for item in doc.get('items', []))),
-                (system + '.lpl', {}),
-            )
+        filename = profile['playlist_name'] if profile else target_name(directory, system, documents)
+        if not filename:
+            unclassified.append({'directory': directory, 'kind': 'conflict', 'reason': '多个列表引用此目录'})
+            return
+        scan.playlist_name(system, filename)
+        old = documents.get(filename, {})
+        databases = {(item.get('db_name') or '').removesuffix('.lpl') for item in old.get('items', [])}
+        databases.difference_update({'', 'DETECT'})
+        conflicting = {db for db in databases if (platform(db) or
+                       (system if db == filename[:-4] else None)) != system}
+        if conflicting:
+            # Only override a wrong database if every entry has an extension
+            # exclusive to this platform, and the directory agrees.
+            unique = set(scan.SYSTEMS[system][2].split())
+            for other, (_, _, exts) in scan.SYSTEMS.items():
+                if other != system:
+                    unique.difference_update(exts.split())
+            if (len(databases) != 1 or platform(folder_name(directory)) != system or
+                    any(PurePosixPath(item['path']).suffix.lower()[1:] not in unique for item in old['items'])):
+                unclassified.append({'directory': directory, 'kind': 'conflict', 'reason': '列表中的主机归属不一致'})
+                return
         core = scan.SYSTEMS[system][0]
         android = ''
         prefix = switch_runtime.playlist_prefix(old) if is_switch else '/'
@@ -146,38 +289,76 @@ def preview(root, sources, progress=lambda *args: None, cancel_check=None):
             suffix = '/' + '/'.join(parts)
             candidates = {p.split(suffix + '/', 1)[0] + suffix for p in all_paths
                           if p.startswith(('/storage/', '/sdcard/')) and p.count(suffix + '/') == 1}
-            android = profile['android_directory'] if profile else next(iter(candidates)) if len(candidates) == 1 else ''
-            if android and android.endswith(suffix):
-                learned.setdefault(storage, android[:-len(suffix)])
-            elif not android:
-                mount = learned.get(storage)
-                if mount:
-                    android = mount + suffix
-                elif deferred_ok:
+            android = (profile or {}).get('android_directory') or ''
+            if not android and storage in learned:
+                android = learned[storage] + suffix
+            if not android and len(candidates) == 1:
+                android = next(iter(candidates))
+            if not android:
+                if deferred_ok:
                     deferred.append((directory, system))
-                    return
                 else:
                     unclassified.append({'directory': directory, 'kind': 'android_path',
                                          'reason': '需要确认掌机实际启动路径；请通过手动添加设置一次'})
-                    return
-        default_core = old.get('default_core_path') or 'DETECT'
-        if is_switch and default_core == 'DETECT':
-            default_core = switch_runtime.find_core_on_sd(root, core, prefix=prefix) or 'DETECT'
-        config = dict(profile) if profile else dict(root=root, directory=directory, system=system, core_id=core,
+                return
+            if android.endswith(suffix):
+                learned.setdefault(storage, android[:-len(suffix)])
+        else:
+            # An Android SD card in a reader must retain its on-device mount.
+            suffix = '/' + Path(directory).relative_to(Path(root).parent).as_posix() if Path(directory).is_relative_to(Path(root).parent) else ''
+            mounts = {p.split(suffix + '/', 1)[0] for p in all_paths if suffix and
+                      p.startswith(('/storage/', '/sdcard/')) and suffix + '/' in p}
+            if not mounts and suffix:
+                mounts = card_mounts
+            if len(mounts) == 1:
+                android = next(iter(mounts)) + suffix
+            elif mounts:
+                unclassified.append({'directory': directory, 'kind': 'android_path', 'reason': '多个启动路径'})
+                return
+        default_core, core_name, obsolete = core_settings(root, old, system, prefix, is_switch,
+            not is_switch and (mtp.is_mtp(root) or bool(android)), profile)
+        config = dict(root=root, directory=directory, system=system, core_id=core,
             core_path=default_core, extensions=scan.SYSTEMS[system][2], recursive=True,
             dat_path='', dat_filter=False, android_directory=android, abi=abi, playlist_name=filename)
-        # Suggested = fresh console folder with neither a saved profile nor an
-        # existing playlist — the flag must be recomputed each scan, never
-        # persisted via the profile saved by scan.apply.
+        if profile:
+            config.update(profile)
+            config.update(core_path=default_core, android_directory=android)
         config['suggested'] = profile is None and not old
-        plan = scan.preview(config, progress, cancel_check)
-        plan['document']['default_core_path'] = old.get('default_core_path') or default_core
-        plan['document']['default_core_name'] = old.get('default_core_name') or 'DETECT'
+        # Retain an existing custom thumbnail namespace. Changing db_name
+        # would hide the user's local artwork.
+        db = next(iter(databases), filename[:-4])
+        database = db if not conflicting and len(databases) <= 1 and db.casefold() in artwork else system
+        repair = dict(database=database + '.lpl', core_path=default_core, core_name=core_name,
+                      replace_core=obsolete, dedicated=filename[:-4].casefold() == folder_name(directory).casefold())
+        plan = scan.preview(config, progress, cancel_check, repair=repair)
+        if plan['expected'] != originals.get(filename):
+            raise RuntimeError('列表已变化，请重新扫描预览')
+        plan['core_changed'] = bool(old and (plan['matched'] or plan['added']) and
+            ((old.get('default_core_path') or 'DETECT') != default_core or
+             (old.get('default_core_name') or 'DETECT') != core_name))
+        plan['needs_core'] = default_core == 'DETECT'
+        plan['unverified_core'] = not is_switch and bool(android)
         target = plan['target']
+        if target in conflicts:
+            return
         if target not in plans:
             plans[target] = plan
         else:
             merged = plans[target]
+            # When multiple storage roots claim the same broken entry,
+            # neither scan is entitled to choose the replacement.
+            overlap = merged['matched'] & plan['matched']
+            if any(merged['document']['items'][i]['path'] != plan['document']['items'][i]['path'] for i in overlap):
+                conflicts.add(target)
+                del plans[target]
+                unclassified.append({'directory': directory, 'kind': 'conflict', 'reason': '多个目录匹配同一条目'})
+                return
+            for index, fields in plan['changed'].items():
+                merged['document']['items'][index] = plan['document']['items'][index]
+                merged['changed'][index] = fields
+            merged['matched'].update(plan['matched'])
+            merged['uncertain'].update(plan['uncertain'])
+            merged['core_changed'] |= plan['core_changed']
             existing = {item['path'] for item in merged['document']['items']}
             added = [item for item in plan['added'] if item['path'] not in existing]
             merged['added'].extend(added)
@@ -188,11 +369,12 @@ def preview(root, sources, progress=lambda *args: None, cancel_check=None):
                 if dup['path'] not in seen_duplicates:
                     merged.setdefault('format_duplicates', []).append(dup)
                     seen_duplicates.add(dup['path'])
-        plans[target]['can_apply'] = bool(plans[target]['added'])
+        combined = plans[target]
+        combined['can_apply'] = bool(combined['added'] or combined['changed'] or combined['core_changed'])
     for source in sources:
-        name = (mtp.parse(source)[2][-1] if mtp.is_mtp(source) and mtp.parse(source)[2] else Path(source).name).casefold()
-        if name in ALIASES:
-            discovered.append((source, ALIASES[name]))
+        system = platform(folder_name(source))
+        if system:
+            discovered.append((source, system))
         else:
             walk(source)
     # Mounts proven while preparing early directories unblock their siblings,
@@ -202,7 +384,10 @@ def preview(root, sources, progress=lambda *args: None, cancel_check=None):
         prepare(directory, system)
     for directory, system in deferred:
         prepare(directory, system, deferred_ok=False)
-    return {'plans': plans, 'unclassified': unclassified}
+    for plan in plans.values():
+        plan['uncertain'].difference_update(plan['matched'])
+    return {'root': root, 'plans': plans, 'unclassified': unclassified,
+            'backups': scan_backups.available(root, originals)}
 
 
 def infer(root, directory):
@@ -218,10 +403,12 @@ def infer(root, directory):
             name = parts[-1].casefold() if parts else ''
         except ValueError:
             name = ''
-        system = ALIASES.get(name) or next((s for s in scan.SYSTEMS if s.casefold() == name), None)
+        system = platform(name)
     if not system:
         return {}
-    result = {'system': system, 'playlist_name': (profile or {}).get('playlist_name') or scan.playlist_name(system)}
+    leaf = folder_name(directory)
+    filename = leaf + '.lpl' if leaf.casefold() not in ALIASES and platform(leaf) else None
+    result = {'system': system, 'playlist_name': (profile or {}).get('playlist_name') or scan.playlist_name(system, filename)}
     if profile and profile.get('android_directory'):
         result['android_directory'] = profile['android_directory']
     else:
@@ -233,7 +420,16 @@ def infer(root, directory):
 
 
 def public_result(result):
-    return {'rows': [{'system': plan['config']['system'], 'added': len(plan['added']),
+    return {'backups': [{'name': name, 'time': info['path'].parent.name[:19]}
+                        for name, info in result.get('backups', {}).items() if info['digest'] != info['expected']],
+            'rows': [{'system': plan['config']['system'], 'name': plan['config']['playlist_name'][:-4],
+                      'repaired': len(plan['changed']), 'uncertain': len(plan['uncertain']),
+                      'cores': sum('core' in fields for fields in plan['changed'].values()),
+                      'paths': sum('path' in fields for fields in plan['changed'].values()),
+                      'databases': sum('database' in fields for fields in plan['changed'].values()),
+                      'core_changed': plan['core_changed'], 'needs_core': plan['needs_core'],
+                      'unverified_core': plan['unverified_core'],
+                      'core_path': plan['document']['default_core_path'], 'added': len(plan['added']),
                       'retained': plan['retained'], 'skipped': plan['skipped'], 'target': target,
                       'format_duplicates': plan.get('format_duplicates', []),
                       'suggested': bool(plan['config'].get('suggested')),
@@ -245,23 +441,24 @@ def apply(result, targets, progress=lambda *args: None, cancel_check=None, repla
     targets = list(dict.fromkeys(list(targets) + [target for target in (replace_duplicates or {}) if target not in targets]))
     replace_duplicates = replace_duplicates or {}
     completed = []
-    applied = []
+    scope = {}
     for index, target in enumerate(targets):
         checkpoint(cancel_check)
         plan = result['plans'][target]
         replacements = list(replace_duplicates.get(target) or [])
         if plan['can_apply'] or replacements:
             progress(index, len(targets), '导入：' + plan['config']['playlist_name'])
+            if plan['expected'] is not None:
+                before = scan.read(target)
+                if mtp.digest(before) != plan['expected']:
+                    raise RuntimeError('列表已变化，请重新扫描预览')
+                scan_backups.snapshot(plan['config']['root'], plan['config']['playlist_name'], before)
             outcome = scan.apply(plan, replace_paths=replacements)
             completed.append(outcome)
-            applied.append(target)
-    scope = {}
-    for target in applied:
-        plan = result['plans'][target]
-        added = {row['path'] for row in plan['added']}
-        entries = [{'index':index, 'path':row['path']} for index, row in enumerate(plan['document']['items']) if row['path'] in added]
-        if entries: scope[target] = entries
+            if outcome['completion_entries']:
+                scope[target] = outcome['completion_entries']
     outcome = {'playlists': completed, 'added': sum(p['added'] for p in completed),
+               'repaired': sum(p['repaired'] for p in completed),
                'replaced': sum(p.get('replaced', 0) for p in completed), 'completion_scope':scope}
     cores = stage_cores(result, targets, progress, cancel_check)
     if cores:

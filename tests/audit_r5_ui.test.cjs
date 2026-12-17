@@ -367,3 +367,27 @@ test('content scan duplicate copy explains preserved metadata and post-replaceme
     assert.deepEqual(Array.from(submitted.replace_paths), ['/roms/Game.chd']);
     assert.match(document.getElementById('content-scan-status').textContent, /替换 1 项。如确认新版本可用，可手动删除旧格式文件释放空间。/);
 });
+
+test('repair-only scan exposes collection, changes and guarded restore', async () => {
+    const {context, document} = workbenchHarness();
+    context.autoScanResult = {rows:[{system:'Nintendo - Game Boy Advance', name:'GBAhack',
+        target:'GBAhack.lpl', added:0, repaired:1, paths:1, databases:1, cores:0, core_changed:true,
+        core_path:'/retroarch/cores/mgba_libretro_libnx.nro'}], unclassified:[],
+        backups:[{name:'GBAhack.lpl',time:'2026-12-17 12-00-00'}]};
+    vm.runInContext('autoScanJob = async () => ({id:"preview", result:autoScanResult});', context);
+    await vm.runInContext('previewAutoScan()', context);
+    const results = document.getElementById('auto-scan-results');
+    assert.match(results.textContent, /GBAhack/);
+    assert.match(results.textContent, /启动路径 1 · 平台关联 1/);
+    assert.equal(document.getElementById('auto-scan-apply').hidden, false);
+    assert.match(results.textContent, /恢复列表/);
+    context.desktopConfirm = async () => false;
+    vm.runInContext('autoScanJob = async (route,payload) => { restorePayload = payload; return {result:{target:"GBAhack.lpl"}}; };', context);
+    await vm.runInContext('restoreScanPlaylist("GBAhack.lpl")', context);
+    assert.equal(context.restorePayload, undefined);
+    context.desktopConfirm = async () => true;
+    await vm.runInContext('restoreScanPlaylist("GBAhack.lpl")', context);
+    assert.equal(context.restorePayload.preview_job_id, 'preview');
+    assert.equal(context.restorePayload.name, 'GBAhack.lpl');
+    assert.equal(document.getElementById('auto-scan-apply').hidden, true);
+});

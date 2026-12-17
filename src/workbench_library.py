@@ -37,4 +37,5 @@ def playlist_overview(playlist, thumbnails):
         if item.get('index') is not None and (item['artwork_status'].get('Named_Boxarts') != 'exists'
                 or (not item.get('name_confirmed') and not re.search(r'[\u3400-\u4dbf\u4e00-\u9fff\U00020000-\U000323af]', item['label']))):
             pending.append({'index':item['index'], 'path':item['rom_path'], 'kind':kind, 'label':item['label']})
-    return {'system': playlist['system'], 'path': playlist['path'], 'locations': locations, 'pending_entries':pending}
+    return {'system': playlist['system'], 'category': (playlist.get('name') or '').removesuffix('.lpl'),
+            'path': playlist['path'], 'locations': locations, 'pending_entries':pending}

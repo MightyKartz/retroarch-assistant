@@ -10,6 +10,7 @@ from pathlib import Path
 
 import app_paths
 from artwork_identity import title_key
+from system_catalog import catalog_system
 
 # CJK ideographs, kana and hangul: a query in these scripts cannot appear in the
 # English gallery index, so it must be translated before it can match.
@@ -54,11 +55,12 @@ def suggest(system, query, config_path=None, name_source=None, limit=8):
         return []
     try:
         from data_pack import open_database
-        database = open_database(source_path(config_path, name_source))
+        source = source_path(config_path, name_source)
+        database = open_database(source)
     except Exception:
         return []
     try:
-        rows = database.search_by_keyword(text, system=system, limit=limit * 2)
+        rows = database.search_by_keyword(text, system=catalog_system(system, source), limit=limit * 2)
     except Exception:
         return []
     finally:

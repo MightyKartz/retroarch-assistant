@@ -1,16 +1,18 @@
-## 4.1.1 · 修复 Switch 补全封面时的「设备正忙」
+## 4.1.2 · 修复整合包补全与游戏列表识别
 
-- 修复通过 USB 文件传输（MTP）补全封面后，游戏列表可能提示「设备正忙」并显示 0 个游戏的问题。补全结束只刷新一次列表，封面和列表按请求顺序读取。
-- 批量补图先检查图片目录，减少对缺失图片的重复查询。传输时逐张校验并显示进度，避免整批图片共用一次超时计时。
+- 修复部分自定义列表显示缺封面，一键补全却提示无需处理的问题。支持 `15-FC`、`04-SFC Hack`、`GBAhack` 等命名，保留原有分类。需要确认游戏身份、图库查询失败和已补全会分别提示。
+- 扫描可修复已有条目的启动路径、平台和核心关联，即使没有新增游戏也能预览并确认更新。遇到同名文件或平台冲突时会提示核对。
+- 更新已有列表前会在电脑上保存备份。再次扫描可恢复上一次更新前的列表，恢复不会撤销图片下载。
 
-写入前请退出 RetroArch，传输期间保持 USB 连接。已用模拟设备验证 463 个游戏、1,389 张图片的补全和回读。Windows 连接 Switch 的实机表现仍待验证。
+请先退出 RetroArch，再扫描并确认更新。通过模拟设备和临时目录测试了 Switch、Android 文件传输和读卡器场景，尚未进行真机启动验证。Android 私有目录中的核心安装状态需在设备上确认。
 
-## 4.1.1 · Fix for “device busy” after Switch artwork completion
+## 4.1.2 · Custom playlist and artwork fixes
 
-- Fixed a case where the playlist could show zero games and a busy error after artwork completion over MTP. The app refreshes the list once and processes cover and playlist reads in order.
-- Batch completion checks directories first to avoid repeated lookups for missing images. Each image now has its own transfer timeout, verification and progress update.
+- Artwork completion now recognizes collection names such as `15-FC`, `04-SFC Hack` and `GBAhack` while keeping categories separate. Messages distinguish unconfirmed games, failed gallery lookups and completed collections.
+- Review and repair launch paths, platform links and core associations even when no games were added. Ambiguous matches are flagged for review.
+- Existing playlists are backed up on your computer before scan updates. Scan again to restore the previous list. Downloaded artwork is kept.
 
-Close RetroArch before writing and keep USB connected during transfers. A simulated device test completed and verified 1,389 images for 463 games. Testing with a physical Switch connected to Windows is still pending.
+Close RetroArch before applying changes. Tests used simulated devices and temporary directories for Switch, Android MTP and SD cards. Launching games on physical devices remains unverified. Check Android core installation on the device.
 
 ## 下载与使用
 

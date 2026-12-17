@@ -1937,9 +1937,12 @@ async function main() {
     await waitFor(()=>gameLibrary.data?.items.length===1,'imported game removed from list');
     await click('#back-to-systems');
     await click('#overview-scan-entry');
-    await waitFor(()=>document.querySelector('#auto-scan-dialog').open,'auto-scan from add-games workspace');
+    // Loading the storage choices moves the footer of the centered dialog.
+    await waitFor(()=>document.querySelector('#auto-scan-dialog').open
+        && !document.querySelector('#auto-scan-start').disabled, 'storage ready for manual scan');
     await click('#auto-scan-dialog footer button[onclick="openContentScan()"]');
-    await waitFor(()=>!document.querySelector('#content-scan-fields').disabled,'English manual setup loaded');
+    await waitFor(()=>document.querySelector('#content-scan-dialog').open
+        && !document.querySelector('#content-scan-fields').disabled,'English manual setup loaded');
     assert.equal(await evaluate(()=>document.querySelector('#content-scan-title').textContent),'Add games manually');
     assert.doesNotMatch(await evaluate(()=>document.querySelector('#content-scan-dialog footer').innerText),/\p{Script=Han}/u);
     assert.doesNotMatch(await evaluate(()=>document.querySelector('#content-scan-recommendation').textContent),/\p{Script=Han}/u);

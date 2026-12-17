@@ -56,6 +56,7 @@ POST_ROUTES = {
     '/api/games/apply': api_games.apply,
     '/api/content/auto-preview': api_content.auto_preview,
     '/api/content/auto-apply': api_content.auto_apply,
+    '/api/content/auto-restore': api_content.auto_restore,
     '/api/rom-storage/relocation/preview': api_rom_storage.relocation_preview,
     '/api/rom-storage/relocation/apply': api_rom_storage.relocation_apply,
     '/api/rom-storage/analyze': api_rom_storage.analyze,

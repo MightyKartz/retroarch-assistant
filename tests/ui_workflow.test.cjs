@@ -540,7 +540,7 @@ test('direct completion reports applied games and counts only review items as ma
     vm.runInContext(source('manualBreakdownText')+source('runDirectCompletion'),context);
     await context.runDirectCompletion();
     assert.equal(toasts.length,1);
-    assert.equal(toasts[0].message,'已补全 1 个游戏，2 个游戏需手动处理（2 个尚未使用中文名，1 个无可用封面，1 个待确认）');
+    assert.equal(toasts[0].message,'已补全 1 个游戏，2 个游戏需手动处理（2 个尚未使用中文名，1 个封面待补全，1 个需确认游戏身份）');
     toasts[0].details();
     assert.notEqual(previewed,undefined);
 });
@@ -765,12 +765,18 @@ test('all-systems completion without apply reports analysis failures separately 
         {system: 'SNES', error: null, review: 3, names: 0, artwork: 0,
             review_reasons: {identity: 0, name: 2, artwork: 1}},
     ]}, null);
-    assert.equal(toasts[0].message, '没有需要自动补全的内容，3 个游戏需手动处理（2 个尚未使用中文名，1 个无可用封面），1 个列表分析失败：NES：Expecting value: line 1');
+    assert.equal(toasts[0].message, '本次未自动补全，3 个游戏需手动处理（2 个尚未使用中文名，1 个封面待补全），1 个列表分析失败：NES：Expecting value: line 1');
     context.finishBatchRun('completed', {rows: [{system: 'NES', error: null, review: 0, names: 0, artwork: 0}]}, null);
     assert.equal(toasts[1].message, '没有需要自动补全的内容');
     context.finishBatchRun('completed', {rows: [
         {system: 'NES', error: 'bad file', review: 0, names: 0, artwork: 0},
         {system: 'MAME', error: 'bad file', review: 0, names: 0, artwork: 0},
     ]}, null);
-    assert.equal(toasts[2].message, '没有需要自动补全的内容，2 个列表分析失败：NES：bad file；MAME：bad file');
+    assert.equal(toasts[2].message, '2 个列表分析失败：NES：bad file；MAME：bad file');
+    context.finishBatchRun('completed', {rows: [
+        {review: 2681, review_reasons: {name: 7, artwork: 2681, identity: 2681}},
+    ]}, null);
+    assert.equal(toasts[3].message, '本次未自动补全，2681 个游戏需手动处理（7 个尚未使用中文名，2681 个封面待补全，2681 个需确认游戏身份）');
+    context.finishBatchRun('completed', {rows: [{review: 1, review_reasons: {gallery: 1}}]}, null);
+    assert.match(toasts[4].message, /查询图库失败，请检查网络后重试/);
 });

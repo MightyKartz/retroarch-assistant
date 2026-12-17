@@ -1,4 +1,5 @@
 """Exact title families: packaging and release metadata are not fuzzy matches."""
+from functools import cache
 import re
 
 from rom_paths import DISC_MARKER
@@ -49,11 +50,19 @@ def recommend_source(names):
 
 def resolve_artwork(proposals, verify_artwork):
     """Choose a gallery image for known families without claiming ROM revision."""
+    from artwork_resolver import sanitize_filename
     from gallery_names import release_tags
     from single_artwork import catalog_names
+    from system_catalog import catalog_system
+
+    @cache
+    def gallery_family(name):
+        return family_key(sanitize_filename(name))
+
     catalogs = {}
     for row in proposals:
-        arcade_default = (any(term in row['system'] for term in ('Arcade', 'FBNeo', 'MAME'))
+        system = catalog_system(row['system'])
+        arcade_default = (any(term in system for term in ('Arcade', 'FBNeo', 'MAME'))
                           and row.get('match_source') != 'manual_override' and not row.get('artwork_source_confirmed'))
         if not arcade_default and not row.get('default_recommendation') and (row.get('translation_match_source') != 'title_family' or (row['system'] == 'Sega - Saturn' and not row.get('automatic_name_match'))):
             continue
@@ -64,7 +73,6 @@ def resolve_artwork(proposals, verify_artwork):
         row['artwork_identity_status'] = 'resolved'
         if not verify_artwork:
             continue
-        system = row['system']
         if system not in catalogs:
             try:
                 catalogs[system] = catalog_names(system, 'Named_Boxarts')
@@ -83,9 +91,8 @@ def resolve_artwork(proposals, verify_artwork):
         if change_sources := row.get('chinese_title_sources'):
             families.update(family_key(name) for name in change_sources)
             constraints = set(row['chinese_title_constraints'])
-        from artwork_resolver import sanitize_filename
-        families.update(family_key(sanitize_filename(name)) for name in [source] + list(row.get('chinese_title_sources', [])))
-        names = sorted(name for name in catalog if family_key(sanitize_filename(name)) in families
+        families.update(gallery_family(name) for name in [source] + list(row.get('chinese_title_sources', [])))
+        names = sorted(name for name in catalog if gallery_family(name) in families
                        and constraints <= release_tags(name))
         # Arcade DATs and thumbnail packs use different region, board and date
         # annotations. A default display image may use another release of the
@@ -107,7 +114,7 @@ def resolve_artwork(proposals, verify_artwork):
                     catalogs[key] = error
             snapshots = catalogs[key]
             if not isinstance(snapshots, Exception):
-                names = sorted(name for name in snapshots if family_key(sanitize_filename(name)) in families
+                names = sorted(name for name in snapshots if gallery_family(name) in families
                                and constraints <= release_tags(name))
                 if not names and arcade_default:
                     from artwork_identity import title_key
