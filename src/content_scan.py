@@ -260,7 +260,7 @@ def _format_identity(path, is_remote=False):
     return str(PurePosixPath(physical).parent) + '/' + PurePosixPath(physical).stem.casefold()
 
 
-def preview(config, progress=lambda *args: None, cancel_check=None):
+def preview(config, progress=lambda *args: None, cancel_check=None, *, repair=None):
     system = config['system']
     target = join(config['root'], 'playlists', config['playlist_name'])
     original = read(target)
@@ -274,16 +274,6 @@ def preview(config, progress=lambda *args: None, cancel_check=None):
     is_switch = switch_runtime.is_switch_root(config['root'])
     prefix = switch_runtime.playlist_prefix(document) if is_switch else '/'
     launch_dir = switch_runtime.to_switch_path(config['root'], config['directory'], prefix=prefix) if is_switch else config['android_directory']
-    existing_by_identity = {}
-    for item_index, item in enumerate(items):
-        if is_system_resource(item, system):
-            continue
-        existing_by_identity.setdefault(_format_identity(item['path'], is_remote or is_switch), (item_index, item))
-    batch_by_identity = {}
-    format_duplicates = []
-    existing = {str(item.get('path', '')).replace('\\', '/') for item in items}
-    if not mtp.is_mtp(target) and not is_switch:
-        existing = {str(Path(path.split('#', 1)[0]).resolve()) + ('#' + path.split('#', 1)[1] if '#' in path else '') for path in existing}
     dat = {}
     if config['dat_path']:
         data = read(config['dat_path'])
@@ -317,6 +307,22 @@ def preview(config, progress=lambda *args: None, cancel_check=None):
             for line in (data or b'').decode('utf-8-sig').splitlines():
                 if line.strip() and not line.lstrip().startswith('#'):
                     ignored.add(posixpath.normpath(posixpath.join(posixpath.dirname(rel), line.strip().replace('\\', '/'))))
+    logical_paths = is_remote or is_switch or bool(repair and launch_dir)
+    changed, claimed, uncertain, matched = {}, set(), set(), set()
+    if repair:
+        from scan_repair import match_entries
+        changed, claimed, uncertain, matched = match_entries(items, files, config,
+            launch_dir if logical_paths else '', repair, is_switch)
+    existing_by_identity = {}
+    for item_index, item in enumerate(items):
+        if is_system_resource(item, system):
+            continue
+        existing_by_identity.setdefault(_format_identity(item['path'], logical_paths), (item_index, item))
+    batch_by_identity = {}
+    format_duplicates = []
+    existing = {str(item.get('path', '')).replace('\\', '/') for item in items}
+    if not logical_paths:
+        existing = {str(Path(path.split('#', 1)[0]).resolve()) + ('#' + path.split('#', 1)[1] if '#' in path else '') for path in existing}
     additions, skipped = [], 0
     for index, (rel, path) in enumerate(sorted(files)):
         checkpoint(cancel_check)
@@ -324,8 +330,8 @@ def preview(config, progress=lambda *args: None, cancel_check=None):
         if PurePosixPath(rel).suffix.lower().lstrip('.') not in extensions:
             skipped += 1
             continue
-        android_path = posixpath.join(launch_dir.rstrip('/'), rel) if (mtp.is_mtp(target) or is_switch) else path
-        if android_path in existing or rel in ignored:
+        android_path = posixpath.join(launch_dir.rstrip('/'), rel) if logical_paths else path
+        if android_path in existing or android_path in claimed or rel in ignored:
             continue
         stem = PurePosixPath(rel).stem
         if is_system_resource({'path': path, 'label': dat.get(stem, stem)}, system):
@@ -334,7 +340,7 @@ def preview(config, progress=lambda *args: None, cancel_check=None):
         if config['dat_filter'] and stem not in dat:
             skipped += 1
             continue
-        ident = _format_identity(android_path, is_remote or is_switch)
+        ident = _format_identity(android_path, logical_paths)
         new_ext = PurePosixPath(rel).suffix.lower().lstrip('.')
         if ident in existing_by_identity:
             ex_index, ex_item = existing_by_identity[ident]
@@ -353,11 +359,11 @@ def preview(config, progress=lambda *args: None, cancel_check=None):
                                       'existing_format': first_ext.upper(), 'replaceable': False})
             continue
         entry = {'path': android_path, 'label': dat.get(stem, stem), 'core_path': 'DETECT',
-                 'core_name': 'DETECT', 'crc32': 'DETECT', 'db_name': system + '.lpl'}
+                 'core_name': 'DETECT', 'crc32': 'DETECT', 'db_name': repair['database'] if repair else system + '.lpl'}
         additions.append(entry)
         existing.add(android_path)
         batch_by_identity[ident] = entry
-    # Existing per-game overrides and custom metadata are retained verbatim.
+    # Manual imports preserve all overrides. Auto scans edit only the matched fields above.
     output = copy.deepcopy(document)
     output['items'].extend(additions)
     default_core = config['core_path']
@@ -381,10 +387,21 @@ def preview(config, progress=lambda *args: None, cancel_check=None):
                   scan_content_dir=launch_dir if is_switch else config['android_directory'] if mtp.is_mtp(target) else config['directory'],
                   scan_file_exts=config['extensions'], scan_search_recursively=config['recursive'],
                   scan_search_archives=False, scan_overwrite_playlist=False)
+    if repair:
+        # A collection can span several directories. Do not narrow an existing
+        # RetroArch refresh profile to the last folder that happened to scan.
+        if original:
+            output = copy.deepcopy(document)
+            output['items'].extend(additions)
+        output['default_core_path'] = repair['core_path']
+        output['default_core_name'] = repair['core_name']
+        if not original or (repair['dedicated'] and len(matched) == len(items) and document.get('scan_content_dir')):
+            output['scan_content_dir'] = launch_dir or config['directory']
     metadata_changed = output != document
     return {'config': config, 'target': target, 'expected': mtp.digest(original), 'document': output,
             'added': additions, 'retained': len(items), 'skipped': skipped, 'format_duplicates': format_duplicates,
-            'can_apply': metadata_changed, 'core_status': '安装状态未知（MTP 无法验证私有目录）' if mtp.is_mtp(target) else '核心文件已存在',
+            'changed': changed, 'uncertain': uncertain, 'matched': matched,
+            'can_apply': metadata_changed or bool(changed), 'core_status': '安装状态未知（MTP 无法验证私有目录）' if mtp.is_mtp(target) else '核心文件已存在',
             'note': '保留所有现有条目；不删除失效项。压缩包作为单个游戏入口，不读取包内内容。'
                     + ('DAT 路径仅保存在 RetroArch 助手配置中，RetroArch 端刷新前需重新指定 DAT。' if config['dat_path'] and not scan_dat else '')}
 
@@ -412,9 +429,13 @@ def apply(plan, replace_paths=None):
                 raise RuntimeError('列表已变化，请重新扫描预览')
             atomic_write_bytes(target, content, expected_digest=plan['expected'])
     added = {row['path'] for row in plan['added']}
+    repaired = set(plan.get('changed', {}))
+    if plan.get('core_changed'):
+        repaired.update(plan['matched'])
+    repaired.update(dup['existing_index'] for dup in applied_replacements)
     result = {'playlist_path': target, 'added': len(plan['added']), 'retained': plan['retained'],
-              'replaced': len(applied_replacements),
-              'completion_entries':[{'index':index, 'path':row['path']} for index, row in enumerate(doc['items']) if row['path'] in added]}
+              'replaced': len(applied_replacements), 'repaired': len(repaired),
+              'completion_entries':[{'index':index, 'path':row['path']} for index, row in enumerate(doc['items']) if index in repaired or row['path'] in added]}
     if leftover:
         result['cleanup_warnings'] = ['列表已更新，但旧版本残留未能移除：' + leftover]
     path = profiles_path()

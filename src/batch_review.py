@@ -41,12 +41,13 @@ def classify_change(change, options, thumbnails_dir='', system='', readers=None)
     missing = any(image['status'] != 'exists' for image in artwork.values()) if artwork else not change.get('cover_exists')
     needs_name = options['write_names'] and not change.get('name_confirmed') and not HAN.search(current)
     needs_artwork = options['download_thumbnails'] and missing
+    artwork_reason = 'gallery' if change.get('artwork_gallery_status') == 'unavailable' else 'artwork'
     if change.get('identity', {}).get('requires_review') or not label:
         reasons = ['identity']
         if needs_name:
             reasons.append('name')
         if needs_artwork:
-            reasons.append('artwork')
+            reasons.append(artwork_reason)
         return {'rename': False, 'artwork': False, 'manual': bool(needs_name or needs_artwork),
                 'reasons': reasons if needs_name or needs_artwork else []}
     artwork_missing = options['download_thumbnails'] and (
@@ -60,7 +61,7 @@ def classify_change(change, options, thumbnails_dir='', system='', readers=None)
     if needs_name and not HAN.search(label):
         reasons.append('name')
     if artwork_missing and needs_artwork:
-        reasons.append('artwork')
+        reasons.append(artwork_reason)
     return {'rename': rename, 'artwork': images, 'manual': bool(reasons), 'reasons': reasons}
 
 
@@ -81,7 +82,7 @@ def prepare_review(directory, thumbnails, source, overrides, options, progress, 
         system, path = entry['system'], entry['path']
         progress(index, len(playlists), '正在分析 ' + system)
         row = {'system': system, 'path': path, 'names': 0, 'artwork': 0, 'review': 0,
-               'analyzed': 0, 'review_reasons': {'identity': 0, 'name': 0, 'artwork': 0}, 'error': None}
+               'analyzed': 0, 'review_reasons': {'identity': 0, 'name': 0, 'artwork': 0, 'gallery': 0}, 'error': None}
         try:
             with TemporaryDirectory(prefix='plcn-batch-review-') as staging:
                 local = mtp.materialize(path, staging) if mtp.is_mtp(path) else materialize_adb_file(path, cache_dir=staging) if is_adb_uri(path) else path

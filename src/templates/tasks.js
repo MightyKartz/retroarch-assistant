@@ -132,16 +132,17 @@ async function runDirectCompletion(scope = null) {
         const included = prepared.filter(change => verdict(change).rename || verdict(change).artwork);
         // One game counts once, even when a rename applies while its artwork gap stays manual.
         const needsManual = prepared.filter(change => verdict(change).manual).length;
-        const manualReasons = {name: 0, artwork: 0, identity: 0};
+        const manualReasons = {name: 0, artwork: 0, gallery: 0, identity: 0};
         for (const change of prepared) for (const reason of verdict(change).reasons || []) {
             if (reason in manualReasons) manualReasons[reason] += 1;
         }
         const manualSuffix = needsManual ? manualBreakdownText(manualReasons) : '';
         const openHistory = () => openOperationHistory('completion');
         if (!included.length) {
-            showActionToast({message: workbenchText('没有可自动补全的内容', 'Nothing can be completed automatically')
-                + (needsManual ? workbenchText(`，${needsManual} 个游戏需手动处理`, `, ${needsManual} games need manual work`) + manualSuffix : ''),
-                details: needsManual ? () => previewTask(scope) : openHistory});
+            const message = needsManual
+                ? workbenchText(`本次未自动补全，${needsManual} 个游戏需手动处理`, `${needsManual} games need manual work`) + manualSuffix
+                : workbenchText('没有需要自动补全的内容', 'Nothing needed auto-completion');
+            showActionToast({message, details: needsManual ? () => previewTask(scope) : openHistory});
             return;
         }
         const applyOptions = {...options};
@@ -235,18 +236,19 @@ async function runAllSystemsCompletion(options = {write_names: true, download_th
 }
 
 function manualBreakdownText(reasons) {
-    // reasons: {name, artwork, identity} game counts — facets, not a partition.
+    // reasons: {name, artwork, gallery, identity} game counts — facets, not a partition.
     const parts = [];
     if (reasons.name) parts.push(workbenchText(`${reasons.name} 个尚未使用中文名`, `${reasons.name} still lack Chinese names`));
-    if (reasons.artwork) parts.push(workbenchText(`${reasons.artwork} 个无可用封面`, `${reasons.artwork} lack verified artwork`));
-    if (reasons.identity) parts.push(workbenchText(`${reasons.identity} 个待确认`, `${reasons.identity} unconfirmed`));
+    if (reasons.artwork) parts.push(workbenchText(`${reasons.artwork} 个封面待补全`, `${reasons.artwork} lack verified artwork`));
+    if (reasons.identity) parts.push(workbenchText(`${reasons.identity} 个需确认游戏身份`, `${reasons.identity} need identification`));
+    if (reasons.gallery) parts.push(workbenchText(`${reasons.gallery} 个游戏查询图库失败，请检查网络后重试`, `Gallery lookup failed for ${reasons.gallery} games. Check your connection and retry.`));
     if (!parts.length) return '';
     const joined = parts.join(currentUILanguage === 'en' ? ', ' : '，');
     return currentUILanguage === 'en' ? ` (${joined})` : `（${joined}）`;
 }
 
 function batchManualReasons(analysis) {
-    const reasons = {name: 0, artwork: 0, identity: 0};
+    const reasons = {name: 0, artwork: 0, gallery: 0, identity: 0};
     for (const item of analysis?.rows || []) {
         const counts = item.review_reasons || {};
         for (const key of Object.keys(reasons)) reasons[key] += counts[key] || 0;
@@ -297,14 +299,16 @@ function finishBatchRun(outcome, analysis, applyResult, errorMessage = '') {
         showActionToast({message: text, details: openHistory});
     } else {
         const failedRows = (analysis?.rows || []).filter(row => row.error);
-        let message = workbenchText('没有需要自动补全的内容', 'Nothing needed auto-completion')
-            + (manual ? workbenchText(`，${manual} 个游戏需手动处理`, `, ${manual} games need manual work`) + manualSuffix : '');
+        let message = manual
+            ? workbenchText(`本次未自动补全，${manual} 个游戏需手动处理`, `${manual} games need manual work`) + manualSuffix
+            : '';
         if (failedRows.length) {
             const failures = failedRows.map(row => `${row.system}：${row.error}`).join('；');
-            message += workbenchText(`，${failedRows.length} 个列表分析失败：${failures}`,
-                `, ${failedRows.length} ${failedRows.length === 1 ? 'playlist' : 'playlists'} failed to analyze: ${failures}`);
+            if (message) message += workbenchText('，', ', ');
+            message += workbenchText(`${failedRows.length} 个列表分析失败：${failures}`,
+                `${failedRows.length} ${failedRows.length === 1 ? 'playlist' : 'playlists'} failed to analyze: ${failures}`);
         }
-        showActionToast({message});
+        showActionToast({message: message || workbenchText('没有需要自动补全的内容', 'Nothing needed auto-completion')});
     }
     if (batchRunCreatedArtworkDir && filledArtwork && currentDeviceScan?.directories) {
         currentDeviceScan.directories.thumbnails_exists = true;

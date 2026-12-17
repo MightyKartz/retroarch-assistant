@@ -181,7 +181,10 @@ function syncWorkbenchOverviewPlaylist(data) {
     if (!data?.playlist_path || !Array.isArray(data.items) || !workbenchOverview.data?.playlists) return;
     const overview = buildPlaylistOverviewFromItems(data.playlist_path, data.system, data.items);
     const index = workbenchOverview.data.playlists.findIndex(playlist => playlist.path === data.playlist_path);
-    if (index >= 0) workbenchOverview.data.playlists[index] = overview;
+    if (index >= 0) {
+        overview.category = workbenchOverview.data.playlists[index].category;
+        workbenchOverview.data.playlists[index] = overview;
+    }
     else workbenchOverview.data.playlists.push(overview);
     searchPalette.indexKey = '';
     renderWorkbenchOverview(!document.getElementById('library-overview').hidden);
@@ -196,13 +199,14 @@ function setStorageScope(scope) {
 function workbenchGroups(data, scope) {
     const groups = new Map();
     for (const playlist of data.playlists) {
-        const group = groups.get(playlist.system) || {system:playlist.system,count:0,missing:0,nonChineseNames:0,covers:[],locations:new Set()};
+        const category = playlist.category || playlist.system;
+        const group = groups.get(category) || {system:category,count:0,missing:0,nonChineseNames:0,covers:[],locations:new Set()};
         for (const [kind, location] of Object.entries(playlist.locations)) {
             if (scope !== 'all' && scope !== kind) continue;
             group.count += location.count; group.missing += location.missing; group.nonChineseNames += location.non_chinese_names || 0;
             group.covers.push(...location.covers); group.locations.add(kind);
         }
-        if (group.count) groups.set(playlist.system, group);
+        if (group.count) groups.set(category, group);
     }
     return [...groups.values()];
 }
@@ -366,7 +370,7 @@ function renderWorkbenchOverview(visible) {
     }
     panel.replaceChildren();
     const actual = workbenchOverview.data;
-    const groups = (actual ? workbenchGroups(actual, workbenchOverview.scope) : [...new Set(currentDeviceScan.playlists.map(p => p.system))].map(system => ({system,count:currentDeviceScan.playlists.filter(p => p.system === system).reduce((n,p)=>n+p.item_count,0),covers:[],locations:new Set(),missing:null})))
+    const groups = (actual ? workbenchGroups(actual, workbenchOverview.scope) : [...new Set(currentDeviceScan.playlists.map(getPlaylistSystemName))].map(system => ({system,count:currentDeviceScan.playlists.filter(p => getPlaylistSystemName(p) === system).reduce((n,p)=>n+p.item_count,0),covers:[],locations:new Set(),missing:null})))
         .slice()
         .sort((a, b) => getSystemAbbreviation(a.system).localeCompare(getSystemAbbreviation(b.system), 'en', {numeric: true, sensitivity: 'base'}));
     const total = actual ? groups.reduce((n,g)=>n+g.count,0) : currentDeviceScan.totals?.items || 0;
@@ -759,9 +763,9 @@ async function autoScanJob(route,payload){
     }finally{document.getElementById('auto-scan-dialog').classList.remove('scan-running');autoScanState.busy=false;autoScanState.job=null;document.getElementById('auto-scan-start').disabled=false;document.getElementById('auto-scan-apply').disabled=false;document.querySelectorAll('#auto-scan-roots input, #auto-scan-results input').forEach(input=>input.disabled=false);endWorkbenchOperation();}
 }
 function updateAutoScanApplyVisibility() {
-    const added = [...document.querySelectorAll('#auto-scan-results input:checked:not([data-replace-target])')].length;
+    const selected = document.querySelector('#auto-scan-results input:checked:not([data-replace-target])');
     const replacements = document.querySelector('#auto-scan-results [data-replace-target]:checked');
-    document.getElementById('auto-scan-apply').hidden = !(added > 0 || replacements);
+    document.getElementById('auto-scan-apply').hidden = !(selected || replacements);
 }
 async function previewAutoScan(){
     const sources=[...document.querySelectorAll('#auto-scan-roots input:checked')].map(input=>input.value);
@@ -769,14 +773,21 @@ async function previewAutoScan(){
     try{
         const {id,result}=await autoScanJob('/api/content/auto-preview',{root:autoScanState.root,sources});autoScanState.previewId=id;autoScanState.plan=result;
         const rows=document.getElementById('auto-scan-results');
-        const fresh=result.rows.filter(row=>row.added>0);
+        const fresh=result.rows.filter(row=>row.added || row.repaired || row.core_changed);
         const resultRow=row=>{
             const article=wbElement('label','auto-scan-result');
             const input=document.createElement('input');
-            input.type='checkbox';input.value=row.target;input.checked=row.added>0;input.disabled=!row.added;input.onchange=updateAutoScanApplyVisibility;
+            input.type='checkbox';input.value=row.target;input.checked=true;input.onchange=updateAutoScanApplyVisibility;
             const details=wbElement('div','');
-            details.append(wbElement('strong','',wbSystemName(row.system)),
+            const title = row.name && row.name !== row.system ? row.name + ' · ' + wbSystemName(row.system) : wbSystemName(row.system);
+            details.append(wbElement('strong','',title),
                 wbElement('small','',workbenchText(`新增 ${row.added} 个游戏`,`${row.added} new games`)));
+            if (row.repaired) details.append(wbElement('small','',workbenchText(
+                `修复 ${row.repaired} 个游戏 · 启动路径 ${row.paths} · 平台关联 ${row.databases} · 核心关联 ${row.cores}`,
+                `Repair ${row.repaired} games · ${row.paths} paths · ${row.databases} platform links · ${row.cores} core links`)));
+            if (row.core_changed && !row.needs_core) details.append(wbElement('small','',workbenchText('关联核心 ','Use core ') + row.core_path));
+            if (row.needs_core) details.append(wbElement('small','',workbenchText('默认核心待确认，请在 RetroArch 中检查核心是否已安装。','Check the default core installation in RetroArch.')));
+            else if (row.unverified_core) details.append(wbElement('small','',workbenchText('已保留 Android 核心配置，安装状态需在设备上确认。','Android core configuration kept. Verify installation on the device.')));
             if(row.suggested)details.append(wbElement('small','auto-scan-suggested',workbenchText(`建议核心：${row.core}`,`Suggested core: ${row.core}`)));
             article.append(input,details);
             return article;
@@ -804,16 +815,34 @@ async function previewAutoScan(){
             }
             rows.append(section);
         }
-        /* Playlists with no additions are unchanged and carry no decision —
-           they simply do not appear. Unidentified folders stay behind one
-           expandable line, worded so a new user understands what it means. */
+        for (const row of result.rows.filter(row => row.uncertain || (row.needs_core && !fresh.includes(row) && row.retained))) {
+            const note = row.uncertain
+                ? workbenchText(`${row.uncertain} 个游戏的路径待确认，保留原条目`, `${row.uncertain} paths need review. Original entries kept.`)
+                : workbenchText('请在 RetroArch 中检查默认核心','Check the default core in RetroArch');
+            rows.append(wbElement('p', 'auto-scan-more-note', row.name + ' · ' + note));
+        }
+        if (result.backups?.length) {
+            const section = wbElement('details','auto-scan-more');
+            section.append(wbElement('summary','',workbenchText('恢复上次扫描前的列表','Restore playlists from before the last scan')));
+            for (const backup of result.backups) {
+                const entry = wbElement('div','auto-scan-result');
+                const button = wbElement('button','btn btn-small btn-muted',workbenchText('恢复列表','Restore playlist'));
+                button.type = 'button';
+                button.onclick = () => restoreScanPlaylist(backup.name);
+                entry.append(wbElement('div','',backup.name + ' · ' + backup.time),button);
+                section.append(entry);
+            }
+            rows.append(section);
+        }
         if(result.unclassified.length){
             const more=wbElement('details','auto-scan-more');
             more.append(wbElement('summary','',workbenchText(`${result.unclassified.length} 个目录无法识别主机`,`${result.unclassified.length} folders could not be identified`)));
             for(const row of result.unclassified){
                 const article=wbElement('div','auto-scan-result');const details=wbElement('div','');
                 const leaf=row.directory.split(/[\\/]/).filter(Boolean).pop()||row.directory;
-                const reason=row.kind==='unsupported'
+                const reason=row.kind==='conflict'
+                    ?workbenchText('列表归属有冲突，已跳过。请手动指定主机和目标列表。','Conflicting playlists. Choose the system and playlist manually.')
+                    :row.kind==='unsupported'
                     ?workbenchText(`${row.label||leaf} 没有可用的 Android RetroArch 核心，建议使用专用模拟器`,`${row.label||leaf} has no Android RetroArch core — a dedicated emulator app is needed`)
                     :row.kind==='android_path'
                     ?workbenchText('系统已识别，但无法确定掌机中的实际路径；可关闭对话框后用「手动指定目录」添加一次','System recognized, but the on-device path could not be resolved — add it once via “Choose folder manually”')
@@ -823,12 +852,40 @@ async function previewAutoScan(){
             }
             rows.append(more);
         }
-        const count=fresh.reduce((n,r)=>n+r.added,0);document.getElementById('auto-scan-status').textContent=workbenchText(`扫描完成：新增 ${count} 个游戏`+(duplicates.length?`；${duplicates.length} 个已有其他格式（默认跳过）`:'')+(result.unclassified.length?`；${result.unclassified.length} 个目录无法识别主机`:''),`Scan complete: ${count} new games`+(duplicates.length?`; ${duplicates.length} already exist in another format (skipped)`:'' )+(result.unclassified.length?`; ${result.unclassified.length} folders could not be identified`:''));
+        const count = fresh.reduce((n,r)=>n+r.added,0);
+        const repairs = fresh.filter(row=>row.repaired || row.core_changed).length;
+        const notes = [workbenchText(`扫描完成：新增 ${count} 个游戏`, `Scan complete: ${count} new games`)];
+        if (repairs) notes.push(workbenchText(`${repairs} 个列表可修复`, `${repairs} playlists can be repaired`));
+        if (duplicates.length) notes.push(workbenchText(`${duplicates.length} 个已有其他格式（默认跳过）`, `${duplicates.length} duplicates skipped by default`));
+        if (result.unclassified.length) notes.push(workbenchText(`${result.unclassified.length} 个目录待确认`, `${result.unclassified.length} folders need review`));
+        if (fresh.length || duplicates.length) notes.push(workbenchText('请先退出 RetroArch。更新前会在本机备份原列表。', 'Close RetroArch first. Existing playlists will be backed up locally.'));
+        document.getElementById('auto-scan-status').textContent = notes.join(' · ');
+        document.getElementById('auto-scan-apply').textContent = workbenchText('确认更新','Apply changes');
         updateAutoScanApplyVisibility();
-        /* With importable results the only action is 确认导入 — re-scan and the
-           manual-directory escape come back if the storage checkboxes change. */
-        document.getElementById('auto-scan-start').hidden=document.getElementById('auto-scan-manual').hidden=Boolean(count);
+        document.getElementById('auto-scan-start').hidden=Boolean(fresh.length);
+        document.getElementById('auto-scan-manual').hidden=Boolean(fresh.length && !result.unclassified.length && !fresh.some(row=>row.uncertain || row.needs_core));
     }catch(error){document.getElementById('auto-scan-status').textContent=error.message;}
+}
+async function restoreScanPlaylist(name) {
+    if (autoScanState.busy || !autoScanState.previewId) return;
+    if (!await desktopConfirm(workbenchText(
+        `恢复 ${name} 将覆盖此列表后续的名称和路径修改。当前列表会先备份，游戏和图片文件保持不变。请先退出 RetroArch。`,
+        `Restore ${name}? Later label and path edits will be replaced. The current list will be backed up. Games and images are unchanged. Close RetroArch first.`),
+        workbenchText('恢复列表','Restore playlist'))) return;
+    const status = document.getElementById('auto-scan-status');
+    try {
+        const {result} = await autoScanJob('/api/content/auto-restore',{preview_job_id:autoScanState.previewId,name});
+        await refreshLibraryPlaylists([result.target]);
+        status.textContent = workbenchText('已恢复列表，当前版本已备份。','Playlist restored. Previous version saved.') +
+            (result.leftover ? workbenchText(' 旧文件未清除 ',' Leftover file ') + result.leftover : '');
+    } catch (error) {
+        status.textContent = error.message;
+    } finally {
+        autoScanState.previewId = null;
+        document.getElementById('auto-scan-results').replaceChildren();
+        document.getElementById('auto-scan-apply').hidden = true;
+        document.getElementById('auto-scan-start').hidden = document.getElementById('auto-scan-manual').hidden = false;
+    }
 }
 async function applyAutoScan(){
     const targets=[...document.querySelectorAll('#auto-scan-results input:checked:not([data-replace-target])')].map(input=>input.value);
@@ -838,12 +895,14 @@ async function applyAutoScan(){
         if(!targets.includes(input.dataset.replaceTarget))targets.push(input.dataset.replaceTarget);
     }
     if (!targets.length && !Object.values(replace_duplicates).some(paths=>paths.length)) {
-        document.getElementById('auto-scan-status').textContent = workbenchText('请选择至少一个有新增游戏的列表。', 'Choose at least one playlist with new games.');
+        document.getElementById('auto-scan-status').textContent = workbenchText('请选择要更新的列表。', 'Select a playlist to update.');
         return;
     }
     const complete=document.getElementById('auto-scan-complete').checked;
     try{const {result}=await autoScanJob('/api/content/auto-apply',{preview_job_id:autoScanState.previewId,targets,replace_duplicates});autoScanState.previewId=null;document.getElementById('auto-scan-apply').hidden=true;document.getElementById('auto-scan-start').hidden=false;document.getElementById('auto-scan-manual').hidden=false;
         let status=workbenchText(`已导入 ${result.added} 个游戏。原始游戏文件保持不变。`,`Imported ${result.added} games. Original game files are unchanged.`);
+        if(result.repaired)status+=workbenchText(`已修复 ${result.repaired} 个游戏。`,`Repaired ${result.repaired} games.`);
+        document.getElementById('auto-scan-results').replaceChildren();
         if(result.replaced>0)status+=workbenchText(`已替换 ${result.replaced} 个格式条目。如确认新版本可用，可手动删除旧格式文件释放空间。`,`Replaced ${result.replaced} format entries. If the new version works as expected, you can manually delete the old format file to free space.`);
         const cores=result.cores||[];
         if(cores.some(c=>c.status==='staged'||c.status==='present'))status+=workbenchText('推荐核心已放到掌机 Download/RetroArchAssistant-cores，在 RetroArch「安装或恢复核心」中完成安装即可。','Suggested cores are in Download/RetroArchAssistant-cores on the device — finish installing via RetroArch “Install or Restore Core”.');

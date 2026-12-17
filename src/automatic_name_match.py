@@ -25,7 +25,7 @@ def numbers(title):
 def resolve(proposals, translators):
     catalogs = {}
     for row in proposals:
-        system = row['system']
+        system = row.get('catalog_system', row['system'])
         if row.get('translation_match_source') in {'exact', 'exact_alias', 'curated_alias', 'title_family'}:
             continue
         if (row.get('translation_match_source') != 'fuzzy_candidate' and row.get('match_source') != 'playlist') or row.get('match_diagnostics', {}).get('conflicts'):

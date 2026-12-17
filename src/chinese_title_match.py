@@ -50,7 +50,8 @@ def resolve_chinese_titles(proposals, translators):
                 or row.get('artwork_identity_reason') in {'confirmed', 'remembered', 'curated'}
                 or row.get('match_diagnostics', {}).get('conflicts')):
             continue
-        translator = translators[row['system']]
+        system = row.get('catalog_system', row['system'])
+        translator = translators[system]
         if title_aliases is None:
             path = Path(translator.rom_name_cn_path) / 'title_aliases.json'
             title_aliases = json.loads(path.read_text(encoding='utf-8-sig')) if path.exists() else []
@@ -91,7 +92,6 @@ def resolve_chinese_titles(proposals, translators):
             continue
         if any(family_key('(' + (a or b) + ')') for a, b in re.findall(r'\(([^()]*)\)|\[([^\[\]]*)\]', query)):
             continue
-        system = row['system']
         aliases = [entry for entry in title_aliases if entry['system'] == system
                    and key in {chinese_key(a) for a in entry['aliases']}]
         if len({family_key(a['english_name']) for a in aliases}) > 1:

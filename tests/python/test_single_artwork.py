@@ -175,10 +175,11 @@ def test_artwork_suggestions_read_configured_catalog_as_utf8(tmp_path, monkeypat
     assert source_path(config) == source
 
 
-def test_a_chinese_query_expands_through_the_name_catalog(monkeypatch):
+@pytest.mark.parametrize('system', ['Sega - Mega Drive - Genesis', '17-MD'])
+def test_a_chinese_query_expands_through_the_name_catalog(monkeypatch, system):
     monkeypatch.setattr(art, 'catalog_names', lambda *args: ['Romance of the Three Kingdoms III - Dragon of Destiny (USA)',
         'Sangokushi III (Japan)', 'Romance of the Three Kingdoms II (USA)', 'Sangokushi II (Japan)'])
-    result = art.search({'system': 'Sega - Mega Drive - Genesis', 'kind': 'Named_Boxarts',
+    result = art.search({'system': system, 'kind': 'Named_Boxarts',
                          'query': '三国志3', 'label': '三国志3'})
     # The exact catalog hit (三国志3) is used; the weak 三国志2 match is not.
     assert result['names'] == ['Romance of the Three Kingdoms III - Dragon of Destiny (USA)', 'Sangokushi III (Japan)']

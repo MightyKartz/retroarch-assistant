@@ -200,7 +200,7 @@ def base_change(**overrides):
     (base_change(thumbnail_source=None, artwork_gallery_status='not_found'), True, True,
      {'rename': True, 'artwork': False, 'manual': True, 'reasons': ['artwork']}),
     (base_change(thumbnail_source=None, artwork_gallery_status='unavailable'), True, True,
-     {'rename': True, 'artwork': False, 'manual': True, 'reasons': ['artwork']}),
+     {'rename': True, 'artwork': False, 'manual': True, 'reasons': ['gallery']}),
     # Complete game, gallery empty: nothing to do, nothing manual.
     (base_change(original_item_label='游戏', thumbnail_source=None, artwork_gallery_status='not_found',
                  cover_exists=True, artwork={'Named_Boxarts': {'status': 'exists'}}), True, True,
@@ -252,3 +252,69 @@ def test_classify_change_artwork_only_uses_current_label_for_missing_images(tmp_
     assert checked == ['Game']
     assert change['new_label'] == 'Game'
     assert verdict == {'rename': False, 'artwork': False, 'manual': False, 'reasons': []}
+
+
+@pytest.mark.parametrize('custom,platform', [
+    ('15-FC', 'Nintendo - Nintendo Entertainment System'),
+    ('03-FC Hack', 'Nintendo - Nintendo Entertainment System'),
+    ('16-SFC', 'Nintendo - Super Nintendo Entertainment System'),
+    ('04-SFC Hack', 'Nintendo - Super Nintendo Entertainment System'),
+    ('17-MD', 'Sega - Mega Drive - Genesis'),
+    ('GBA', 'Nintendo - Game Boy Advance'),
+    ('GBAhack', 'Nintendo - Game Boy Advance'),
+])
+def test_custom_switch_playlist_matches_catalog_and_writes_original_folder(library, monkeypatch, custom, platform):
+    import io
+    from types import SimpleNamespace
+    from urllib.parse import unquote
+    from PIL import Image
+    from playlist_browser import read_playlist
+
+    lists, images, source, original = library
+    path = original.rename(lists / (custom + '.lpl'))
+    item = {'label': '边境任务', 'path': 'sdmc:/roms/边境任务.zip', 'db_name': path.name}
+    path.write_text(json.dumps({'items': [item]}), encoding='utf-8')
+    before = path.read_bytes()
+    (source / (platform + '.csv')).write_text(
+        'Name EN,Name CN\nFrontier (Japan),边境任务\nFrontier (USA),边境任务\n', encoding='utf-8')
+    urls = []
+    def catalog(url, **kwargs):
+        urls.append(unquote(url))
+        return b'<a href="Frontier%20(Japan).png">Frontier</a>'
+    png = io.BytesIO()
+    Image.new('RGB', (4, 4)).save(png, format='PNG')
+    def download(session, url, **kwargs):
+        urls.append(unquote(url))
+        return SimpleNamespace(status_code=200, content=png.getvalue())
+    monkeypatch.setattr('single_artwork.download', catalog)
+    monkeypatch.setattr('requests.Session.get', download)
+    plan = review(library, images=True)
+    assert plan['rows'][0]['artwork'] == 1, plan['rows']
+    assert not plan['rows'][0]['review']
+    assert plan['plans'][0]['changes'][0]['system'] == custom
+    result = apply_review(plan, lambda *args: None, lambda: False)
+    assert not result['errors']
+    assert len(urls) == 4 and all('/' + platform + '/' in url for url in urls)
+    assert path.read_bytes() == before and not (images / platform).exists()
+    assert read_playlist(str(path), custom, str(images))['items'][0]['image_status'] == 'exists'
+    assert not review(library, images=True)['plans'][0]['changes']
+
+
+def test_catalog_aliases_preserve_explicit_sources_and_unknown_names(library):
+    from system_catalog import catalog_system
+    source = library[2]
+    for name in ('NES', 'SFC Classics', 'GBAhack Pack', 'FC-MD', '03-FC Unknown'):
+        assert catalog_system(name, source) == name
+
+
+def test_hack_playlist_does_not_confirm_unknown_edition(library, monkeypatch):
+    lists, _, source, original = library
+    path = original.rename(lists / '03-FC Hack.lpl')
+    item = {'label': '边境任务 (Unknown Hack)', 'path': 'sdmc:/roms/边境任务 (Unknown Hack).zip'}
+    path.write_text(json.dumps({'items': [item]}), encoding='utf-8')
+    (source / 'Nintendo - Nintendo Entertainment System.csv').write_text(
+        'Name EN,Name CN\nFrontier (Japan),边境任务\n', encoding='utf-8')
+    monkeypatch.setattr('single_artwork.catalog_names', lambda *args: ['Frontier (Japan)'])
+    plan = review(library, images=True)
+    assert plan['rows'][0]['review'] == 1
+    assert not plan['plans'][0]['changes']

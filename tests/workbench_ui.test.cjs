@@ -210,3 +210,14 @@ test('playlist overview pending rows fall back to image presence and count missi
     assert.equal(overview.pending_entries.length, 1);
     assert.deepEqual(Array.from(overview.pending_entries.map(row => row.index)), [2]);
 });
+
+test('custom categories remain individually selectable when they share one platform', () => {
+    const {workbenchGroups} = runtime();
+    const lists = ['15-FC', '03-FC Hack'].map(category => ({
+        category, system: 'Nintendo - Nintendo Entertainment System',
+        locations: {local: {count: 1, missing: 0, covers: []}}
+    }));
+    const groups = workbenchGroups({playlists:lists}, 'all');
+    assert.equal(groups.length, 2);
+    assert.equal(groups[1].system, '03-FC Hack');
+});

@@ -16,7 +16,7 @@ def resolve(proposals, translators):
     for row in proposals:
         if identity_state(row)['state'] != 'candidate':
             continue
-        system = row['system']
+        system = row.get('catalog_system', row['system'])
         if system not in catalogs:
             db = translators[system].db
             systems = db.expand_system_mapping(system)

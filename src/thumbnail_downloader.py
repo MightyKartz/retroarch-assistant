@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from artwork_resolver import artwork_path, sanitize_filename, valid_image_file, valid_png, repair_png_metadata
 from safe_io import atomic_write_bytes, file_lock
 from libretro_gallery import get_image
+from system_catalog import catalog_system
 
 class ThumbnailDownloader:
     BASE_URL = "https://thumbnails.libretro.com"
@@ -93,6 +94,8 @@ class ThumbnailDownloader:
         """
         # The filename on the server usually matches the game label in the playlist (English),
         # but with special characters replaced.
+        gallery = catalog_system(system)
+        gallery_url = f"{self.BASE_URL}/{urllib.parse.quote(gallery, safe='')}"
         server_filename = self.sanitize_filename(game_english_name) + ".png"
         
         results = []
@@ -101,7 +104,7 @@ class ThumbnailDownloader:
                 results.append({'type': type_name, 'game': game_chinese_name, 'source': game_english_name,
                                 'system': system, 'status': 'skipped', 'reason': 'cancelled', 'message': '已取消'})
                 continue
-            url = f"{self.BASE_URL}/{urllib.parse.quote(system)}/{type_name}/{urllib.parse.quote(server_filename)}"
+            url = f"{gallery_url}/{type_name}/{urllib.parse.quote(server_filename)}"
             
             # Target directory
             target_dir = os.path.join(self.thumbnails_dir, system, type_name)
@@ -148,20 +151,20 @@ class ThumbnailDownloader:
                 if response.status_code == 404 and not (self.cancel_check and self.cancel_check()):
                     from single_artwork import catalog_names
                     from gallery_names import matching_artwork_name
-                    matched = matching_artwork_name(system, game_english_name, catalog_names(system, type_name),
+                    matched = matching_artwork_name(gallery, game_english_name, catalog_names(gallery, type_name),
                         constraints=self.artwork_constraints.get((system, game_english_name, game_chinese_name)))
                     if matched and matched != game_english_name and not (self.cancel_check and self.cancel_check()):
-                        url = f"{self.BASE_URL}/{urllib.parse.quote(system, safe='')}/{type_name}/{urllib.parse.quote(self.sanitize_filename(matched) + '.png', safe='')}"
+                        url = f"{gallery_url}/{type_name}/{urllib.parse.quote(self.sanitize_filename(matched) + '.png', safe='')}"
                         response = get_image(self.session.get, url, cancel_check=self.cancel_check, timeout=10)
                 fallback_kind = self.cover_fallbacks.get((system, game_english_name, game_chinese_name))
                 if response.status_code == 404 and type_name == 'Named_Boxarts' and fallback_kind == 'Named_Snaps':
                     from single_artwork import catalog_names
                     from gallery_names import matching_artwork_name
-                    matched = matching_artwork_name(system, game_english_name, catalog_names(system, fallback_kind),
+                    matched = matching_artwork_name(gallery, game_english_name, catalog_names(gallery, fallback_kind),
                         constraints=self.artwork_constraints.get((system, game_english_name, game_chinese_name)))
                     if matched:
                         download_kind = fallback_kind
-                        url = f"{self.BASE_URL}/{urllib.parse.quote(system, safe='')}/{fallback_kind}/{urllib.parse.quote(self.sanitize_filename(matched) + '.png', safe='')}"
+                        url = f"{gallery_url}/{fallback_kind}/{urllib.parse.quote(self.sanitize_filename(matched) + '.png', safe='')}"
                         response = get_image(self.session.get, url, cancel_check=self.cancel_check, timeout=10)
                 if response.status_code == 200:
                     content = repair_png_metadata(response.content) if len(response.content) <= 32 * 1024 * 1024 else response.content
@@ -170,10 +173,10 @@ class ThumbnailDownloader:
                             and (len(content) > 32 * 1024 * 1024 or not valid_png(content))):
                         from single_artwork import catalog_names
                         from gallery_names import matching_artwork_name
-                        snapshot = matching_artwork_name(system, game_english_name, catalog_names(system, 'Named_Snaps'),
+                        snapshot = matching_artwork_name(gallery, game_english_name, catalog_names(gallery, 'Named_Snaps'),
                             constraints=self.artwork_constraints.get((system, game_english_name, game_chinese_name)))
                         if snapshot:
-                            snapshot_url = f"{self.BASE_URL}/{urllib.parse.quote(system, safe='')}/Named_Snaps/{urllib.parse.quote(self.sanitize_filename(snapshot) + '.png', safe='')}"
+                            snapshot_url = f"{gallery_url}/Named_Snaps/{urllib.parse.quote(self.sanitize_filename(snapshot) + '.png', safe='')}"
                             snapshot_response = get_image(self.session.get, snapshot_url, cancel_check=self.cancel_check, timeout=10)
                             if snapshot_response.status_code == 200 and len(snapshot_response.content) <= 32 * 1024 * 1024:
                                 snapshot_content = repair_png_metadata(snapshot_response.content)
