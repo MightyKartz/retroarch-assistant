@@ -37,10 +37,10 @@ function startCompletion() {
 }
 
 function refreshAfterCompletion() {
-    if (document.getElementById('playlist_path').value) retryGameLibrary();
-    else resetGameLibrary();
-    refreshWorkbenchOverview();
-    renderWorkbench();
+    // Apply already reset the hidden list. Invalidate before the first idle
+    // render so it starts exactly one read, without loading stale covers.
+    invalidateWorkbenchOverview();
+    endWorkbenchOperation();
     if (desktopDialog.open && desktopView === 'completion') refreshDesktop();
 }
 
@@ -88,7 +88,6 @@ async function retryCompletionArtwork(jobId) {
         await watchCompletionJob(started.job_id, workbenchText('正在重试图片：', 'Retrying artwork: '));
     } finally {
         workbench.jobId = null;
-        endWorkbenchOperation();
         refreshAfterCompletion();
     }
 }
@@ -177,7 +176,6 @@ async function runDirectCompletion(scope = null) {
         }
     } finally {
         workbench.jobId = null;
-        endWorkbenchOperation();
         refreshAfterCompletion();
     }
 }
@@ -232,7 +230,6 @@ async function runAllSystemsCompletion(options = {write_names: true, download_th
     } finally {
         batchRunJobId = null;
         batchRunStage = '';
-        endWorkbenchOperation();
         refreshAfterCompletion();
     }
 }

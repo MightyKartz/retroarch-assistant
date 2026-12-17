@@ -189,7 +189,7 @@ function renderGameLibrary() {
     const items = (gameLibrary.data?.items || []).filter(item => typeof workbenchOverview === 'undefined'
         || workbenchOverview.scope === 'all' || wbStorageKind(item.rom_path) === workbenchOverview.scope);
     const filters = document.getElementById('game-library-filters');
-    if (filters) filters.hidden = gameLibrary.loading && !items.length;
+    if (filters) filters.hidden = !gameLibrary.data && (gameLibrary.loading || Boolean(gameLibrary.error));
     renderGameLibraryFilters(items);
 
     const query = (search?.value || '').trim().toLowerCase();

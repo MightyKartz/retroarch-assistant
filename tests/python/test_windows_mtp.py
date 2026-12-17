@@ -154,3 +154,36 @@ def test_windows_worker_reports_errors_and_can_restart():
             proxy.close()
     finally:
         proxy.close()
+
+
+def test_playlist_waits_for_slow_cover_read_but_does_not_replay_transfers(monkeypatch):
+    import json
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    client = WindowsClient(queue_timeout=.05, idle_timeout=2)
+    started = threading.Event()
+    release = threading.Event()
+    calls = []
+
+    def exchange(request):
+        method = json.loads(request)['method']
+        calls.append(method)
+        if method == 'read':
+            started.set()
+            assert release.wait(2)
+        yield b'{"type":"result","value":"ok"}\n'
+
+    monkeypatch.setattr(client, 'start', lambda: None)
+    monkeypatch.setattr(client, 'exchange', exchange)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        cover = pool.submit(client.call, 'read', {})
+        assert started.wait(1)
+        playlist = pool.submit(client.call, 'materialize', {})
+        try:
+            with pytest.raises(RuntimeError, match='设备正忙'):
+                client.call('write', {})
+        finally:
+            release.set()
+        assert cover.result() == playlist.result() == 'ok'
+    assert calls == ['read', 'materialize']

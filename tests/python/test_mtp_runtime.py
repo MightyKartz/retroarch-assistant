@@ -703,3 +703,45 @@ def test_mtp_playlist_summary_collapses_nonpreferred_disc_entries(monkeypatch):
     ]}).encode()
     monkeypatch.setattr(mtp, 'read', lambda path: content)
     assert mtp.read_playlist_summary(playlist)['item_count'] == 2
+
+
+def test_switch_batch_checks_inventory_once_and_keeps_write_preconditions(tmp_path, monkeypatch):
+    import io
+    from PIL import Image
+    import playlist_transport
+
+    root = mtp.uri('switch', 65537, 'retroarch/thumbnails')
+    rows = [{'system': '0SH', 'path': f'/roms/Game{i}.zip', 'original_item_label': f'游戏{i}',
+             'new_label': f'游戏{i}', 'thumbnail_source': f'Source{i}'} for i in range(463)]
+    buffer = io.BytesIO()
+    Image.new('RGB', (2, 2)).save(buffer, format='PNG')
+    png = buffer.getvalue()
+    inventories, reads, writes = [], [], []
+    folder = mtp.join(root, '0SH', 'Named_Boxarts')
+    files = {mtp.join(folder, name): png for name in ['游戏0.png', 'Game1.png']}
+
+    def inventory(path, kinds):
+        inventories.append(path)
+        return {kind: [{'name': name, 'folder': False} for name in ['游戏0.png', 'Game1.png']]
+                if kind == 'Named_Boxarts' else [] for kind in kinds}
+
+    def read(path):
+        reads.append(path)
+        return files.get(path)
+
+    def apply(path, changes, local, **kwargs):
+        box = Path(local) / '0SH' / 'Named_Boxarts'
+        assert (box / '游戏0.png').read_bytes() == (box / '游戏1.png').read_bytes() == png
+        return {'details': [{'status': 'skipped', 'path': str(box / f'游戏{i}.png')} for i in range(2)]}
+
+    monkeypatch.setattr(mtp, 'child_listings', inventory)
+    monkeypatch.setattr(mtp, 'read', read)
+    monkeypatch.setattr(mtp, 'write', lambda path, data, expected: writes.append((path, data, expected)))
+    monkeypatch.setattr(playlist_transport.playlist_service, 'apply_changes', apply)
+    playlist_transport.apply_playlist(str(tmp_path / '0SH.lpl'), rows, root, options={'write_names': False},
+                                      progress=lambda *args: None, cancel_check=lambda: False)
+    new = mtp.join(folder, '游戏1.png')
+    assert len(reads) == 3
+    assert inventories == [mtp.join(root, '0SH')]
+    assert reads == [*files, new]
+    assert writes == [(new, png, None)]

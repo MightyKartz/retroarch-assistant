@@ -168,3 +168,37 @@ test('describeMissingArtwork tracks displayed box art consistently with overview
     assert.equal(mixed.filterLabel[0], '缺封面');
     assert.equal(mixed.bannerText, '1 款游戏缺少封面');
 });
+
+test('completion refreshes the Switch playlist once without starting an abandoned read', async () => {
+    const {context, pending} = harness();
+    context.getThumbnailsDirectory = () => 'mtp://device/00010001/RetroArch/thumbnails';
+    context.select('mtp://device/00010001/RetroArch/playlists/0SH.lpl');
+    await context.reply(0, {items: [{label:'Old'}]});
+    Object.assign(context, {
+        desktopDialog: {open:false}, workbenchOverview: {key:'old', loadedKey:'old'}, searchPalette:{},
+        getProcessingOptions:()=>({write_names:false, download_thumbnails:true}),
+        workbenchInputKey:()=> '0SH', saveConfig:async()=>true, preparePreviewChanges:rows=>rows,
+        currentMatchesWriteName:()=>true, invalidateWorkbenchPreview(){}
+    });
+    const script = name => fs.readFileSync(require('node:path').join(__dirname, '../src/templates', name + '.js'), 'utf8');
+    const fn = (file, name) => script(file).match(new RegExp('function ' + name + '\\([^]*?\\n}'))[0];
+    vm.runInContext([script('tasks'), fn('workflow','beginWorkbenchOperation'), fn('workflow','endWorkbenchOperation'),
+        fn('workbench','invalidateWorkbenchOverview')].join('\n'), context);
+    const read = context.desktopRequest;
+    context.desktopRequest = async (url, ...args) => {
+        if (url === '/api/playlist/preview') return {changes:[{completion:{artwork:true}}]};
+        if (url === '/api/playlist/apply') return {job_id:'completion'};
+        return read(url, ...args);
+    };
+    let message;
+    context.showActionToast = toast => { message = toast.message; };
+    context.watchCompletionJob = async()=>({applied_count:1});
+    await context.startCompletion();
+    assert.match(message, /已补全/);
+    assert.equal(context.workbench.operation, null);
+    assert.equal(context.workbenchOverview.loadedKey, '');
+    assert.equal(pending.length, 2);
+    assert.equal(pending[1].options.signal.aborted, false);
+    await context.reply(1, {items:[{label:'Fresh'}]});
+    assert.equal(context.store.data.items[0].label, 'Fresh');
+});
