@@ -577,19 +577,25 @@ def scan(value, discovery=False):
             'playlists': playlists, 'totals': {'playlists': len(playlists), 'items': sum(p['item_count'] for p in playlists)}}
 
 
-def push_directory(local, target, expected_hashes=None, include_files=None):
-    """Upload changed files; returns any verified-but-uncleaned old-object URIs."""
+def push_directory(local, target, expected_hashes=None, include_files=None, on_file=None):
+    """Run the batch in the desktop process. Each read and verified write has
+    its own worker timeout and cancellation boundary, even for a large set.
+    Return any verified-but-uncleaned old-object URIs.
+    """
     leftovers = []
-    for file in Path(local).rglob('*'):
-        if file.is_file() and (include_files is None or str(file.relative_to(local)) in include_files):
-            destination = join(target, *file.relative_to(local).parts)
-            content = file.read_bytes()
-            old = read(destination)
-            if old != content:
-                expected = expected_hashes[destination] if expected_hashes is not None and destination in expected_hashes else digest(old)
-                leftover = write(destination, content, expected)
-                if leftover:
-                    leftovers.append(leftover)
+    files = [file for file in Path(local).rglob('*')
+             if file.is_file() and (include_files is None or str(file.relative_to(local)) in include_files)]
+    for index, file in enumerate(files, 1):
+        destination = join(target, *file.relative_to(local).parts)
+        content = file.read_bytes()
+        old = read(destination)
+        if old != content:
+            expected = expected_hashes[destination] if expected_hashes is not None and destination in expected_hashes else digest(old)
+            leftover = write(destination, content, expected)
+            if leftover:
+                leftovers.append(leftover)
+        if on_file:
+            on_file(index, len(files))
     return leftovers
 
 

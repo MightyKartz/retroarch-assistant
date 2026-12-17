@@ -1,14 +1,16 @@
-## 4.1.0 · Windows 掌机连接
+## 4.1.1 · 修复 Switch 补全封面时的「设备正忙」
 
-- Windows 默认通过 USB 文件传输管理掌机。解锁掌机，从顶部下滑，点开 USB 通知，选择「文件传输」。无需开启开发者选项。
-- 保持连接页打开，插线、选择文件传输或拔线后会自动更新。可选择内部存储或存储卡上的游戏库。
-- 保留「改用 USB 调试（备用）」入口和原有的 macOS、Switch、SD 卡及本地目录支持。
+- 修复通过 USB 文件传输（MTP）补全封面后，游戏列表可能提示「设备正忙」并显示 0 个游戏的问题。补全结束只刷新一次列表，封面和列表按请求顺序读取。
+- 批量补图先检查图片目录，减少对缺失图片的重复查询。传输时逐张校验并显示进度，避免整批图片共用一次超时计时。
 
-写入前请退出 RetroArch。Windows 实体掌机及不同固件的兼容性仍需实机验证。
+写入前请退出 RetroArch，传输期间保持 USB 连接。已用模拟设备验证 463 个游戏、1,389 张图片的补全和回读。Windows 连接 Switch 的实机表现仍待验证。
 
-## 4.1.0 · Windows handheld connections
+## 4.1.1 · Fix for “device busy” after Switch artwork completion
 
-Windows now defaults to USB File Transfer. Unlock the handheld, swipe down, tap the USB notification and select File transfer. The connection screen updates automatically. USB debugging remains available as a fallback. Close RetroArch before writing. Physical Windows handheld and firmware compatibility still needs device testing.
+- Fixed a case where the playlist could show zero games and a busy error after artwork completion over MTP. The app refreshes the list once and processes cover and playlist reads in order.
+- Batch completion checks directories first to avoid repeated lookups for missing images. Each image now has its own transfer timeout, verification and progress update.
+
+Close RetroArch before writing and keep USB connected during transfers. A simulated device test completed and verified 1,389 images for 463 games. Testing with a physical Switch connected to Windows is still pending.
 
 ## 下载与使用
 

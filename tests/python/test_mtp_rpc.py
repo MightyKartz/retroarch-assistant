@@ -154,3 +154,31 @@ def test_streak_survives_dropping_the_worker(client):
         client.call('devices', {})
     assert mtp_health.snapshot()['streak'] == 2
     mtp_health.record_success()
+
+
+def test_installed_batch_yields_worker_between_verified_images(tmp_path):
+    # install patches the entire runtime, so exercise the desktop entry in isolation.
+    import subprocess
+    subprocess.run([sys.executable, '-c', """
+from pathlib import Path
+import sys
+sys.path.insert(0, sys.argv[1])
+import mtp_rpc
+import mtp_runtime as mtp
+
+calls = []
+def call(self, method, values, cancelled, on_bytes):
+    calls.append(method)
+    if method == 'write':
+        assert values['expected'] is None and values['content'] == b'image' and values['suffix']
+
+mtp_rpc.Client.call = call
+mtp_rpc.install()
+local = Path(sys.argv[2])
+for name in ('a.png', 'b.png'):
+    (local / name).write_bytes(b'image')
+updates = []
+mtp.push_directory(local, 'mtp://switch/00010001/thumbs', on_file=lambda n, total: updates.append((n, total)))
+assert calls == ['read', 'write', 'read', 'write'], calls
+assert updates == [(1, 2), (2, 2)], updates
+""", str(Path(__file__).resolve().parents[2] / 'src'), str(tmp_path)], check=True)

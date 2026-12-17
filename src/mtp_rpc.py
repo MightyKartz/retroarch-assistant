@@ -25,9 +25,10 @@ import mtp_health
 
 
 METHODS = ('devices', 'listing', 'child_listings', 'directory_listing', 'ensure_directory', 'read', 'write',
-           'materialize', 'read_playlist_summary', 'scan', 'push_directory', 'stat_file',
+           'materialize', 'read_playlist_summary', 'scan', 'stat_file',
            'free_bytes', 'download_file', 'upload_file', 'remove_file', 'rename_object', 'delete_object')
-MUTATIONS = {'ensure_directory', 'write', 'push_directory', 'upload_file', 'remove_file', 'rename_object', 'delete_object'}
+MUTATIONS = {'ensure_directory', 'write', 'upload_file', 'remove_file', 'rename_object', 'delete_object'}
+LIBRARY_READS = {'materialize', 'read_playlist_summary', 'listing', 'child_listings', 'scan', 'read'}
 _cancellation = ContextVar('mtp_cancellation', default=lambda: None)
 
 
@@ -65,7 +66,8 @@ class MTPInterrupted(RuntimeError):
 class Client:
     def __init__(self, command=None, idle_timeout=90, queue_timeout=30):
         self.command, self.idle_timeout, self.queue_timeout = command, idle_timeout, queue_timeout
-        self.lock = threading.Lock()
+        self.condition = threading.Condition()
+        self.queue = []
         self.process = None
 
     def close(self):
@@ -93,19 +95,46 @@ class Client:
             while True:
                 yield os.read(self.process.stdout.fileno(), 65536) if selector.select(.1) else None
 
+    @contextmanager
+    def turn(self, method, check):
+        # Share one worker in arrival order. In particular, new cover requests
+        # must not jump ahead of a playlist waiting for the same device.
+        ticket = (object(), method)
+        deadline = time.monotonic() + self.queue_timeout
+        with self.condition:
+            self.queue.append(ticket)
+        try:
+            while True:
+                check()
+                with self.condition:
+                    if self.queue[0] is ticket:
+                        break
+                    # Library reads have no progress stream and are already
+                    # bounded by the worker idle timeout. Let earlier reads
+                    # finish, but keep the busy limit for file transfers.
+                    if method in LIBRARY_READS and self.queue[0][1] in LIBRARY_READS:
+                        deadline = time.monotonic() + self.queue_timeout
+                    elif time.monotonic() >= deadline:
+                        raise RuntimeError('设备正忙，请等待当前传输结束后重试')
+                    self.condition.wait(.1)
+            yield
+        finally:
+            with self.condition:
+                self.queue.remove(ticket)
+                self.condition.notify_all()
+
     def call(self, method, values, cancelled=None, on_bytes=None):
         job_cancelled = _cancellation.get()
         def check():
             job_cancelled()
             if cancelled: cancelled()
-        waiting = time.monotonic()
-        while not self.lock.acquire(timeout=.1):
-            check()
-            if time.monotonic() - waiting > self.queue_timeout:
-                raise RuntimeError('设备正忙，请等待当前传输结束后重试')
+        with self.turn(method, check):
+            return self._execute(method, values, check, on_bytes)
+
+    def _execute(self, method, values, check, on_bytes):
         sent = False
         try:
-            check(); self.start()
+            self.start()
             request = json.dumps({'method': method, 'values': encode(values)}, ensure_ascii=True).encode() + b'\n'
             sent = True
             pending = b''; last_activity = time.monotonic()
@@ -157,8 +186,6 @@ class Client:
                         failure.leftover.extend(values['value'] + '.plcn-' + values['suffix'] + suffix for suffix in ('.tmp', '.old'))
                     raise failure from error
             raise
-        finally:
-            self.lock.release()
 
 
 class WindowsClient(Client):

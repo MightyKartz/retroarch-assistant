@@ -63,17 +63,28 @@ def apply_playlist(path, changes, thumbnails, *, options, progress, cancel_check
             from single_artwork import read_target
             from rom_paths import rom_title
             from task_control import checkpoint
-            for change in changes if download else relabel_changes:
+            rows = changes if download else relabel_changes
+            inventories = {}
+            for change in rows:
                 label = change.get('new_label') if options.get('write_names', True) else change.get('original_item_label') or change.get('original_label')
                 system = change.get('system')
                 if not label or not system:
                     continue
                 system = validate_system(system)
+                # A missing filename costs a full WPD directory walk per probe.
+                # Use this batch's listing only to skip misses. Writes still
+                # verify the destination digest (including expected absence).
+                if len(rows) > 1 and system not in inventories:
+                    checkpoint(cancel_check)
+                    entries = mtp.child_listings(mtp.join(thumbnails, system), THUMBNAIL_TYPES)
+                    inventories[system] = {kind: {entry['name'] for entry in entries[kind]}
+                                           for kind in THUMBNAIL_TYPES}
                 for kind in THUMBNAIL_TYPES:
                     checkpoint(cancel_check)
                     relative = Path(system) / kind / (sanitize_filename(label) + '.png')
                     destination = mtp.join(thumbnails, *relative.parts)
-                    content = read_target(destination)
+                    names = inventories[system][kind] if system in inventories else None
+                    content = read_target(destination) if names is None or relative.name in names else None
                     mtp_digests[destination] = mtp.digest(content)
                     if content is not None and valid_png(content):
                         expected = change.get('replace_artwork_hashes', {}).get(kind)
@@ -83,7 +94,10 @@ def apply_playlist(path, changes, thumbnails, *, options, progress, cancel_check
                         for alias in dict.fromkeys([change.get('original_item_label'), change.get('thumbnail_source'), rom_title(change.get('path'))]):
                             if not alias or alias == label:
                                 continue
-                            candidate = read_target(mtp.join(thumbnails, system, kind, sanitize_filename(alias) + '.png'))
+                            filename = sanitize_filename(alias) + '.png'
+                            if names is not None and filename not in names:
+                                continue
+                            candidate = read_target(mtp.join(thumbnails, system, kind, filename))
                             if candidate is not None and valid_png(candidate):
                                 content = candidate
                                 break
@@ -115,8 +129,9 @@ def apply_playlist(path, changes, thumbnails, *, options, progress, cancel_check
                                       for kind in THUMBNAIL_TYPES
                                       for relative in [Path(record['system']) / kind / (sanitize_filename(record['new_label']) + '.png')]
                                       if (Path(local_images) / relative).is_file()}
-                image_leftovers = mtp.push_directory(local_images, thumbnails, expected_hashes=mtp_digests,
-                                                     include_files=reviewed_files - existing_mtp)
+                image_leftovers = mtp.push_directory(
+                    local_images, thumbnails, expected_hashes=mtp_digests, include_files=reviewed_files - existing_mtp,
+                    on_file=lambda done, total: progress(done, total, f'正在推送缩略图到实机… {done}/{total}'))
             else:
                 push_adb_directory(local_images, thumbnails)
         from artwork_provenance import save

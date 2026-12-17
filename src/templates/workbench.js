@@ -247,10 +247,13 @@ async function loadWorkbenchOverview(key, root) {
         }
     }
 }
-function refreshWorkbenchOverview() {
+function invalidateWorkbenchOverview() {
     workbenchOverview.key = workbenchOverview.loadedKey = '';
     searchPalette.indexKey = '';
     if (typeof invalidateGameLibraryCache === 'function') invalidateGameLibraryCache();
+}
+function refreshWorkbenchOverview() {
+    invalidateWorkbenchOverview();
     renderWorkbench();
 }
 // Reuse decoded images when the surrounding overview is redrawn for the same library read.
