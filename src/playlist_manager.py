@@ -1,8 +1,8 @@
-import json
+import lpl_codec
 import os
 from pathlib import Path
 import hashlib
-from safe_io import atomic_write_json
+from safe_io import atomic_write_bytes
 
 class PlaylistManager:
     def __init__(self, playlist_path):
@@ -17,12 +17,8 @@ class PlaylistManager:
         
         raw = Path(self.playlist_path).read_bytes()
         self.loaded_digest = hashlib.sha256(raw).hexdigest()
-        self.data = json.loads(raw.decode('utf-8-sig'))
-        if not isinstance(self.data, dict) or not isinstance(self.data.get('items'), list):
-            raise ValueError('游戏列表必须是包含 items 数组的 JSON 文件')
+        self.data = lpl_codec.loads(raw)
         self.items = self.data['items']
-        if any(not isinstance(item, dict) for item in self.items):
-            raise ValueError('游戏列表条目必须是 JSON 对象')
 
     def save(self, output_path=None):
         """Saves the playlist to the file."""
@@ -31,7 +27,7 @@ class PlaylistManager:
         self.data['items'] = self.items
         
         same_file = Path(target_path).resolve() == Path(self.playlist_path).resolve()
-        atomic_write_json(target_path, self.data, self.loaded_digest if same_file else None)
+        atomic_write_bytes(target_path, lpl_codec.dumps(self.data), self.loaded_digest if same_file else None)
         if same_file:
             self.loaded_digest = hashlib.sha256(Path(target_path).read_bytes()).hexdigest()
 

@@ -1,6 +1,7 @@
 """Reviewed game copies and playlist-only removals; ROM deletion is not exposed."""
 import copy
 import json
+import lpl_codec
 from pathlib import Path, PureWindowsPath
 import posixpath
 import shutil
@@ -17,7 +18,7 @@ from system_resources import is_system_resource
 
 
 def playlist_path(value):
-    if not isinstance(value, str) or not value.endswith('.lpl') or value.startswith('adb://'):
+    if not isinstance(value, str) or not value.lower().endswith('.lpl') or value.startswith('adb://'):
         raise ValueError('请选择本地或 MTP 游戏列表')
     if mtp.is_mtp(value):
         mtp.parse(value)
@@ -27,7 +28,7 @@ def playlist_path(value):
 
 def document(path):
     raw = scan.read(path)
-    data = json.loads(raw.decode('utf-8-sig')) if raw is not None else {'version': '1.5', 'items': []}
+    data = lpl_codec.loads(raw) if raw is not None else {'version': '1.5', 'items': []}
     if not isinstance(data, dict) or not isinstance(data.get('items'), list) or any(
             not isinstance(item, dict) or not isinstance(item.get('path'), str) for item in data['items']):
         raise ValueError('游戏列表字段无效')
@@ -37,7 +38,7 @@ def document(path):
 def transaction(path, before, after, mode, label):
     return {'playlist': path, 'label': label, 'mode': mode, 'dependencies': [], 'patches': [],
             'can_apply': True, 'writes': [{'path': path, 'expected': mtp.digest(before),
-                'content': (json.dumps(after, ensure_ascii=False, indent=2) + '\n').encode('utf-8'), 'kind': 'playlist'}]}
+                'content': lpl_codec.dumps(after), 'kind': 'playlist'}]}
 
 
 def remove_preview(payload):
@@ -267,7 +268,7 @@ def validate_import(payload):
             raise ValueError('目标目录不能位于来源目录内部')
     filename = scan.playlist_name(system, payload.get('playlist_name'))
     return {'root': root, 'destination': destination, 'system': system, 'sources': list(dict.fromkeys(selected)),
-            'android_directory': android.rstrip('/'), 'mapping_state': mapping_state, 'playlist_name': filename, 'playlist': scan.join(root, 'playlists', filename)}
+            'android_directory': android.rstrip('/'), 'mapping_state': mapping_state, 'playlist_name': filename, 'playlist': scan.playlist_target(root, filename)}
 
 
 def save_import_mapping(payload):

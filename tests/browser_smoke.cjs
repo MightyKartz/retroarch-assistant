@@ -180,8 +180,9 @@ async function main() {
     assert.equal(await evaluate(()=>document.getElementById('scan-default-btn').getAttribute('aria-label')),'重新检测');
     assert.equal(await evaluate(()=>document.getElementById('home-library-folder')),null);
     assert.equal(await evaluate(()=>document.querySelector('#home-recent, #home-recent-title')),null);
-    assert.equal(await evaluate(()=>document.querySelector('#home-title').textContent),'连接掌机');
-    assert.equal(await evaluate(()=>document.querySelector('#topbar-device-name').textContent),'连接掌机');
+    assert.deepEqual(await evaluate(()=>[...document.querySelectorAll('.home-choices button')].map(b=>b.id)),['home-pc','home-usb','home-sd']);
+    assert.equal(await evaluate(()=>document.querySelector('#home-title').textContent),'打开游戏库');
+    assert.equal(await evaluate(()=>document.querySelector('#topbar-device-name').textContent),'打开游戏库');
     await screenshot('01-home');
     assert.equal(await evaluate(()=>document.querySelector('.workbench-nav, #workbench-task')),null);
     assert.equal(await evaluate(()=>document.querySelector('#task-center-button,#task-popover,[data-desktop-view="tasks"]')),null);

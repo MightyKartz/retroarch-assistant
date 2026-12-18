@@ -63,6 +63,9 @@ body[data-theme="dark"] .storage-segments button[aria-pressed="true"],body[data-
 .btn-icon-back:hover:not(:disabled) {background:var(--surface);border-color:var(--border-strong);color:var(--text);}
 .btn-icon-back .icon {width:17px;height:17px;}
 .overview-actions {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;margin:0 0 18px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);box-shadow:var(--bevel-top);overflow:hidden;}
+@media(min-width:1100px) { .overview-actions:has(> :last-child:nth-child(3)) {grid-template-columns:repeat(3,minmax(0,1fr));} }
+.scan-paths {white-space:pre-wrap;max-height:240px;overflow:auto;font:inherit;line-height:1.7;}
+.auto-scan-root span, .scan-paths, .auto-scan-result strong, .desktop-entry p {overflow-wrap:anywhere;}
 .overview-actions .tool-row {padding:13px 15px;border:0;border-radius:0;background:transparent;box-shadow:none;transition:background-color 140ms var(--ease-out);}
 .overview-actions .tool-row + .tool-row {border-left:1px solid var(--border);}
 .overview-actions .tool-row:hover {background:var(--surface-soft);}

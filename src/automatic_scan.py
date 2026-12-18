@@ -1,6 +1,7 @@
 """Discover supported console folders; review incremental playlist imports before writing."""
 from functools import cache
-import json
+import lpl_codec
+from rom_paths import split_archive
 import re
 from pathlib import Path, PurePosixPath
 import content_scan as scan
@@ -10,39 +11,8 @@ import scan_backups
 from system_catalog import PLAYLIST_ALIASES, catalog_system
 from task_control import checkpoint
 
-ALIASES = {
-    **PLAYLIST_ALIASES,
-    'ss': 'Sega - Saturn', 'saturn': 'Sega - Saturn', 'ps': 'Sony - PlayStation', 'ps1': 'Sony - PlayStation', 'psx': 'Sony - PlayStation',
-    'mame': 'MAME',
-    'n64': 'Nintendo - Nintendo 64', 'nintendo64': 'Nintendo - Nintendo 64',
-    'nds': 'Nintendo - Nintendo DS', 'ds': 'Nintendo - Nintendo DS',
-    'gc': 'Nintendo - GameCube', 'ngc': 'Nintendo - GameCube', 'gamecube': 'Nintendo - GameCube',
-    'wii': 'Nintendo - Wii',
-    'vb': 'Nintendo - Virtual Boy', 'virtualboy': 'Nintendo - Virtual Boy',
-    'pce': 'NEC - PC Engine - TurboGrafx 16', 'pcengine': 'NEC - PC Engine - TurboGrafx 16', 'tg16': 'NEC - PC Engine - TurboGrafx 16',
-    'pce-cd': 'NEC - PC Engine CD - TurboGrafx-CD', 'pcecd': 'NEC - PC Engine CD - TurboGrafx-CD',
-    'tgcd': 'NEC - PC Engine CD - TurboGrafx-CD', 'tg-cd': 'NEC - PC Engine CD - TurboGrafx-CD',
-    'pcfx': 'NEC - PC-FX',
-    'dc': 'Sega - Dreamcast', 'dreamcast': 'Sega - Dreamcast',
-    'segacd': 'Sega - Mega-CD - Sega CD', 'megacd': 'Sega - Mega-CD - Sega CD', 'mega-cd': 'Sega - Mega-CD - Sega CD',
-    'sega-cd': 'Sega - Mega-CD - Sega CD', 'scd': 'Sega - Mega-CD - Sega CD',
-    '32x': 'Sega - 32X', 'sega32x': 'Sega - 32X',
-    'gg': 'Sega - Game Gear', 'gamegear': 'Sega - Game Gear',
-    'sms': 'Sega - Master System - Mark III', 'mastersystem': 'Sega - Master System - Mark III',
-    'psp': 'Sony - PlayStation Portable',
-    'ngp': 'SNK - Neo Geo Pocket', 'ngpc': 'SNK - Neo Geo Pocket - Color', 'neogeopocket': 'SNK - Neo Geo Pocket - Color',
-    'neogeocd': 'SNK - Neo Geo CD', 'ngcd': 'SNK - Neo Geo CD',
-    'ws': 'Bandai - WonderSwan', 'wsc': 'Bandai - WonderSwan - Color', 'wswan': 'Bandai - WonderSwan - Color', 'wonderswan': 'Bandai - WonderSwan - Color',
-    'lynx': 'Atari - Lynx', 'atarilynx': 'Atari - Lynx',
-    'a7800': 'Atari - 7800', '7800': 'Atari - 7800', 'atari7800': 'Atari - 7800',
-    'a2600': 'Atari - 2600', '2600': 'Atari - 2600', 'atari2600': 'Atari - 2600', 'vcs': 'Atari - 2600',
-    'fba': 'FBNeo - Arcade Games', 'fbalpha': 'FBNeo - Arcade Games', 'neogeo': 'FBNeo - Arcade Games',
-    'arcade': 'FBNeo - Arcade Games', 'cps1': 'FBNeo - Arcade Games', 'cps2': 'FBNeo - Arcade Games', 'cps3': 'FBNeo - Arcade Games',
-    'msx': 'Microsoft - MSX2', 'msx2': 'Microsoft - MSX2',
-    'pc98': 'NEC - PC-98', 'pc-98': 'NEC - PC-98',
-    'dos': 'DOS', 'msdos': 'DOS', 'ms-dos': 'DOS',
-}
-CONTAINERS = {'roms', 'rom', 'games', 'game', 'emulation'}
+ALIASES = PLAYLIST_ALIASES
+CONTAINERS = {'roms', 'rom', 'games', 'game', 'emulation', '游戏', '游戏库', '游戏合集', 'rom合集'}
 # Camera rolls, media libraries, OS folders and dot-directories are never
 # game content — they are skipped silently rather than reported unidentified.
 NON_GAME = {'dcim', 'pictures', 'photos', 'music', 'movies', 'videos', 'android', 'lost+found'}
@@ -102,8 +72,9 @@ def target_name(directory, system, documents):
         return owners[0] if len(owners) == 1 else None
     if leaf.casefold() not in ALIASES and leaf.casefold() != system.casefold():
         return scan.playlist_name(system, leaf + '.lpl')
-    if system + '.lpl' in documents:
-        return system + '.lpl'
+    canonical = next((name for name in documents if name[:-4].casefold() == system.casefold()), None)
+    if canonical:
+        return canonical
     aliases = [n for n in documents if ALIASES.get(n[:-4].casefold()) == system]
     return aliases[0] if len(aliases) == 1 else system + '.lpl'
 
@@ -127,7 +98,7 @@ def infer_collection(directory, document):
             continue
         ext = PurePosixPath(entry['name']).suffix.lower()[1:]
         supported = {s for s, (_, _, exts) in scan.SYSTEMS.items() if ext in exts.split()}
-        if supported:
+        if supported and (document or ext not in {'exe', 'bat', 'conf'}):
             choices.intersection_update(supported)
     return next(iter(choices)) if len(choices) == 1 else None
 
@@ -188,22 +159,38 @@ def core_settings(root, old, system, prefix, is_switch, android, profile):
 def preview(root, sources, progress=lambda *args: None, cancel_check=None):
     is_switch = switch_runtime.is_switch_root(root)
     documents, originals = {}, {}
-    folders = {entry['name'] for entry in scan.folders(root) if entry['folder']}
-    has_playlists = 'playlists' in folders
-    artwork = {e['name'].casefold() for e in scan.folders(scan.join(root, 'thumbnails'))
-               if e['folder']} if 'thumbnails' in folders else set()
-    for entry in scan.folders(scan.join(root, 'playlists')) if has_playlists else []:
-        if not entry['folder'] and not entry['name'].startswith('.') and entry['name'].endswith('.lpl'):
-            content = scan.read(scan.join(root, 'playlists', entry['name']))
-            document = json.loads(content.decode('utf-8-sig'))
-            if (not isinstance(document, dict) or not isinstance(document.get('items'), list) or
-                    any(not isinstance(item, dict) or not isinstance(item.get('path'), str)
-                        or any(not isinstance(item.get(key) or '', str) for key in ('core_path', 'db_name'))
-                        for item in document['items']) or
-                    not isinstance(document.get('default_core_path') or '', str)):
-                raise ValueError('游戏列表格式无效：' + entry['name'])
-            documents[entry['name']] = document
-            originals[entry['name']] = mtp.digest(content)
+    remote = mtp.is_mtp(root)
+    pc = not is_switch and not remote
+    if pc:
+        sources = list(dict.fromkeys(str(Path(source).resolve()) for source in sources))
+    lists, images = scan.library_directories(root)
+    folders = {entry['name'] for entry in scan.folders(root) if entry['folder']} if remote else set()
+    excluded = {str(Path(path).resolve()) for path in (lists, images, root)} if pc else set()
+    has_playlists = 'playlists' in folders if remote else Path(lists).is_dir()
+    has_images = 'thumbnails' in folders if remote else Path(images).is_dir()
+    artwork = {e['name'].casefold() for e in scan.folders(images) if e['folder']} if has_images else set()
+    unclassified, invalid = [], set()
+    for entry in scan.folders(lists) if has_playlists else []:
+        name = entry['name']
+        if entry['folder'] or name.startswith('.') or not name.lower().endswith('.lpl'):
+            continue
+        path = scan.join(lists, name)
+        try:
+            content = scan.read(path)
+            if content is None:
+                raise ValueError('文件不存在')
+            document = lpl_codec.loads(content)
+            if (any(not isinstance(item.get('path'), str) for item in document['items'])
+                    or not isinstance(document.get('default_core_path') or '', str)):
+                raise ValueError('游戏列表格式无效')
+        except (ValueError, OSError) as error:
+            if not pc:
+                raise
+            invalid.add(name.casefold())
+            unclassified.append({'directory': path, 'kind': 'invalid', 'reason': str(error)})
+            continue
+        documents[name] = document
+        originals[name] = mtp.digest(content)
     all_paths = [item.get('path', '') for doc in documents.values() for item in doc.get('items', [])]
     # A locally mounted Android SD card may hold multiple console folders.
     # Propagate only a unique storage prefix evidenced by this card's playlists.
@@ -213,7 +200,20 @@ def preview(root, sources, progress=lambda *args: None, cancel_check=None):
             match = re.match(r'^(/storage/(?:emulated/\d+|[^/]+)|/sdcard)/([^/]+)/', path)
             if match and match[2].casefold() in CONTAINERS:
                 card_mounts.add(match[1])
-    plans, unclassified, visited = {}, [], set()
+    plans, visited = {}, set()
+    missing = []
+    if pc:
+        for name, doc in documents.items():
+            for item in doc['items']:
+                checkpoint(cancel_check)
+                physical = split_archive(item['path'].replace('\\', '/'))[0]
+                if not physical or physical.startswith(('/storage/', '/sdcard/', '//', 'sdmc:/', 'adb:', 'mtp:')):
+                    continue
+                if re.match('^[A-Za-z]:', physical) and not Path(physical).is_absolute():
+                    continue
+                target = Path(root) / physical.removeprefix(':/')
+                if not target.is_file():
+                    missing.append({'playlist': name, 'path': item['path']})
     conflicts = set()
     profiles = scan.profiles().get(root, [])
     discovered, deferred = [], []
@@ -221,7 +221,7 @@ def preview(root, sources, progress=lambda *args: None, cancel_check=None):
     # directories whose Android path is already proven by playlist items. A
     # sibling folder on the same storage then resolves to mount + its parts.
     learned = dict(scan.storage_mounts(root))
-    def walk(directory, depth=0):
+    def walk(directory, depth=0, deep=False):
         checkpoint(cancel_check)
         if directory in visited:
             return
@@ -232,17 +232,21 @@ def preview(root, sources, progress=lambda *args: None, cancel_check=None):
                 continue
             path = scan.join(directory, entry['name'])
             name = entry['name'].casefold()
+            if pc and (path in excluded or name in {'cores', 'assets', 'config', 'database', 'downloads', 'shaders', 'overlays', 'logs', 'backups', 'windows', 'users', 'program files', 'program files (x86)'}):
+                continue
             if name.startswith('.') or name in {'bios', 'system', 'saves', 'savestates', 'screenshots'} or name in NON_GAME or (is_switch and name in switch_runtime.SWITCH_NON_GAME_DIRS):
                 continue
             system = next((p['system'] for p in profiles if p['directory'] == path), None) or platform(name)
-            if not system and depth and name not in UNSUPPORTED and name not in CONTAINERS:
+            if not system and (depth or deep) and name not in UNSUPPORTED and name not in CONTAINERS:
                 doc = next((doc for n, doc in documents.items() if n[:-4].casefold() == name), {})
                 system = infer_collection(path, doc)
             if system:
                 discovered.append((path, system))
             elif name in CONTAINERS and depth < 3:
-                walk(path, depth + 1)
-            elif depth:
+                walk(path, depth + 1, pc)
+            elif deep and depth < 4 and name not in UNSUPPORTED and any(e['folder'] for e in scan.folders(path)):
+                walk(path, depth + 1, True)
+            elif depth or deep:
                 label = UNSUPPORTED.get(name)
                 if label:
                     unclassified.append({'directory': path, 'kind': 'unsupported', 'label': label,
@@ -256,6 +260,8 @@ def preview(root, sources, progress=lambda *args: None, cancel_check=None):
         filename = profile['playlist_name'] if profile else target_name(directory, system, documents)
         if not filename:
             unclassified.append({'directory': directory, 'kind': 'conflict', 'reason': '多个列表引用此目录'})
+            return
+        if filename.casefold() in invalid or (folder_name(directory) + '.lpl').casefold() in invalid:
             return
         scan.playlist_name(system, filename)
         old = documents.get(filename, {})
@@ -331,7 +337,7 @@ def preview(root, sources, progress=lambda *args: None, cancel_check=None):
         repair = dict(database=database + '.lpl', core_path=default_core, core_name=core_name,
                       replace_core=obsolete, dedicated=filename[:-4].casefold() == folder_name(directory).casefold())
         plan = scan.preview(config, progress, cancel_check, repair=repair)
-        if plan['expected'] != originals.get(filename):
+        if plan['expected'] != originals.get(filename) or plan['target'] != scan.join(lists, filename):
             raise RuntimeError('列表已变化，请重新扫描预览')
         plan['core_changed'] = bool(old and (plan['matched'] or plan['added']) and
             ((old.get('default_core_path') or 'DETECT') != default_core or
@@ -373,10 +379,15 @@ def preview(root, sources, progress=lambda *args: None, cancel_check=None):
         combined['can_apply'] = bool(combined['added'] or combined['changed'] or combined['core_changed'])
     for source in sources:
         system = platform(folder_name(source))
+        if pc and not system and source != str(Path(root).resolve()) and Path(source) != Path(root).parent:
+            # A manually chosen, flat collection may have no recognizable folder name.
+            if not any(entry['folder'] for entry in scan.folders(source)):
+                system = infer_collection(source, {})
         if system:
             discovered.append((source, system))
         else:
-            walk(source)
+            deep = pc and Path(source) not in (Path(root).parent, Path.home(), Path(Path(source).anchor))
+            walk(source, deep=deep)
     # Mounts proven while preparing early directories unblock their siblings,
     # so deferred directories are prepared once every mount is known.
     abi = next((p.get('abi') for p in profiles if p.get('abi')), 'arm64-v8a')
@@ -386,7 +397,7 @@ def preview(root, sources, progress=lambda *args: None, cancel_check=None):
         prepare(directory, system, deferred_ok=False)
     for plan in plans.values():
         plan['uncertain'].difference_update(plan['matched'])
-    return {'root': root, 'plans': plans, 'unclassified': unclassified,
+    return {'root': root, 'plans': plans, 'missing': missing, 'unclassified': unclassified,
             'backups': scan_backups.available(root, originals)}
 
 
@@ -420,7 +431,7 @@ def infer(root, directory):
 
 
 def public_result(result):
-    return {'backups': [{'name': name, 'time': info['path'].parent.name[:19]}
+    return {'missing': result.get('missing', []), 'backups': [{'name': name, 'time': info['path'].parent.name[:19]}
                         for name, info in result.get('backups', {}).items() if info['digest'] != info['expected']],
             'rows': [{'system': plan['config']['system'], 'name': plan['config']['playlist_name'][:-4],
                       'repaired': len(plan['changed']), 'uncertain': len(plan['uncertain']),
@@ -430,7 +441,7 @@ def public_result(result):
                       'core_changed': plan['core_changed'], 'needs_core': plan['needs_core'],
                       'unverified_core': plan['unverified_core'],
                       'core_path': plan['document']['default_core_path'], 'added': len(plan['added']),
-                      'retained': plan['retained'], 'skipped': plan['skipped'], 'target': target,
+                      'new_paths': [item['path'] for item in plan['added']], 'retained': plan['retained'], 'skipped': plan['skipped'], 'target': target,
                       'format_duplicates': plan.get('format_duplicates', []),
                       'suggested': bool(plan['config'].get('suggested')),
                       'core': scan.CORE_NAMES.get(plan['config']['core_id'], plan['config']['core_id'])}
@@ -447,6 +458,8 @@ def apply(result, targets, progress=lambda *args: None, cancel_check=None, repla
         plan = result['plans'][target]
         replacements = list(replace_duplicates.get(target) or [])
         if plan['can_apply'] or replacements:
+            if scan.playlist_target(plan['config']['root'], plan['config']['playlist_name']) != target:
+                raise RuntimeError('列表目录已变化，请重新扫描预览')
             progress(index, len(targets), '导入：' + plan['config']['playlist_name'])
             if plan['expected'] is not None:
                 before = scan.read(target)

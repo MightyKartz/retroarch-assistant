@@ -3,7 +3,7 @@ from pathlib import Path
 import mtp_runtime as mtp
 from contextlib import ExitStack
 import hashlib
-import json
+import lpl_codec
 import tempfile
 
 import app_paths
@@ -38,8 +38,8 @@ def apply_playlist(path, changes, thumbnails, *, options, progress, cancel_check
             staging = resources.enter_context(tempfile.TemporaryDirectory(prefix='plcn-remote-'))
             local_path = mtp.materialize(path, staging) if mtp.is_mtp(path) else materialize_adb_file(path, cache_dir=staging)
             original_digest = mtp.digest(Path(local_path).read_bytes())
-            with open(local_path, encoding='utf-8-sig') as original:
-                expected_remote = json.load(original)
+            with open(local_path, 'rb') as original:
+                expected_remote = lpl_codec.loads(original.read())
         existing_mtp = set()
         mtp_digests = {}
         if remote_images:
@@ -79,7 +79,7 @@ def apply_playlist(path, changes, thumbnails, *, options, progress, cancel_check
                     entries = mtp.child_listings(mtp.join(thumbnails, system), THUMBNAIL_TYPES)
                     inventories[system] = {kind: {entry['name'] for entry in entries[kind]}
                                            for kind in THUMBNAIL_TYPES}
-                for kind in THUMBNAIL_TYPES:
+                for kind in (['Named_Boxarts'] if options.get('cover_only') else THUMBNAIL_TYPES):
                     checkpoint(cancel_check)
                     relative = Path(system) / kind / (sanitize_filename(label) + '.png')
                     destination = mtp.join(thumbnails, *relative.parts)
@@ -110,6 +110,7 @@ def apply_playlist(path, changes, thumbnails, *, options, progress, cancel_check
             progress_callback=progress, download_thumbnails=download, cancel_check=cancel_check,
             write_names=options.get('write_names', True),
             expected_digest=expected_digest,
+            **({'cover_only': True} if options.get('cover_only') else {}),
         )
         summary, applied = split_plcn_apply_result(result)
         leftover, image_leftovers = None, []

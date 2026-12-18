@@ -24,9 +24,12 @@ function homeRuntime(sources = []) {
 const descendants = node => [node,...node.children.flatMap(descendants)];
 const text = node => descendants(node).map(item=>item.textContent).join(' ');
 
-test('disconnected home shows USB guidance without local or history entry points',()=>{
+test('disconnected home separates library shortcuts from detected devices',()=>{
     const {elements}=homeRuntime([{transport:'local',path:'/local',label:'Local library',status:'ready'}]);
-    assert.equal(elements.get('home-title').textContent,'连接掌机');
+    assert.equal(elements.get('home-title').textContent,'打开游戏库');
+    assert.match(elements.get('home-pc-title').textContent,/PC/);
+    assert.match(elements.get('home-usb-title').textContent,/USB/);
+    assert.match(elements.get('home-sd-title').textContent,/SD/);
     const content=text(elements.get('home-devices'));
     assert.match(content,/等待连接掌机/);assert.match(content,/文件传输/);
     assert.doesNotMatch(content,/打开本地|Local library|Old library|最近使用/);

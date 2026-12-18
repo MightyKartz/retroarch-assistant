@@ -1,18 +1,18 @@
-## 4.1.2 · 修复整合包补全与游戏列表识别
+## 4.2.0 · PC 整合包与批量补封面
 
-- 修复部分自定义列表显示缺封面，一键补全却提示无需处理的问题。支持 `15-FC`、`04-SFC Hack`、`GBAhack` 等命名，保留原有分类。需要确认游戏身份、图库查询失败和已补全会分别提示。
-- 扫描可修复已有条目的启动路径、平台和核心关联，即使没有新增游戏也能预览并确认更新。遇到同名文件或平台冲突时会提示核对。
-- 更新已有列表前会在电脑上保存备份。再次扫描可恢复上一次更新前的列表，恢复不会撤销图片下载。
+- 首页可直接选择 PC 版 RetroArch、USB 掌机或 SD 卡 / 移动硬盘。保留 Windows 文件传输自动检测和备用 USB 调试连接。
+- 识别自定义列表和图片目录、旧版六行列表、RZIP v1 及更多机型别名。扫描游戏库内的多层目录，也可添加独立 ROM 目录。预览会列出未收录游戏、失效路径和跳过原因。
+- 「批量补全封面」只下载缺失盒封，保留原名。可单独补中文名，也可继续使用一键补全。补全记录可查看图片目录、各列表结果和待确认原因。
 
-请先退出 RetroArch，再扫描并确认更新。通过模拟设备和临时目录测试了 Switch、Android 文件传输和读卡器场景，尚未进行真机启动验证。Android 私有目录中的核心安装状态需在设备上确认。
+请先退出 RetroArch 再确认导入。只想补封面时，取消「导入后补全名称与封面」，再到「全部主机」点「批量补全封面」。图库覆盖和游戏身份匹配会影响补全数量。
 
-## 4.1.2 · Custom playlist and artwork fixes
+## 4.2.0 · PC packs and cover downloads
 
-- Artwork completion now recognizes collection names such as `15-FC`, `04-SFC Hack` and `GBAhack` while keeping categories separate. Messages distinguish unconfirmed games, failed gallery lookups and completed collections.
-- Review and repair launch paths, platform links and core associations even when no games were added. Ambiguous matches are flagged for review.
-- Existing playlists are backed up on your computer before scan updates. Scan again to restore the previous list. Downloaded artwork is kept.
+- Open PC, USB handheld and SD card libraries directly from the home screen.
+- Read custom folders, legacy six-line and RZIP v1 playlists. Scan nested or additional ROM folders and review unlisted games, missing paths and skipped items.
+- Fill missing covers without renaming games, update Chinese names separately, or use combined completion. Review destinations and per-playlist results in completion history.
 
-Close RetroArch before applying changes. Tests used simulated devices and temporary directories for Switch, Android MTP and SD cards. Launching games on physical devices remains unverified. Check Android core installation on the device.
+Close RetroArch before applying scan updates. To keep names, disable completion after import and choose Fill missing covers in All systems.
 
 ## 下载与使用
 

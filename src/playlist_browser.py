@@ -76,7 +76,7 @@ def read_playlist(path, system='', thumbnails=''):
         playlist = PlaylistManager(Path(path).expanduser())
     name = str(path).replace('\\', '/').rsplit('/', 1)[-1]
     system = system or name.removesuffix('.lpl')
-    resolver, remote_lookups, image_error = open_artwork_reader(thumbnails, system)
+    readers = {}
 
     from library_model import build_library_model
     model = build_library_model(path, system, playlist.items)
@@ -95,8 +95,13 @@ def read_playlist(path, system='', thumbnails=''):
         rom_path = str(item.get('path') or '')
         rom_name = rom_filename(rom_path)
         label = str(item.get('label') or '')
+        database = (item.get('db_name') or '').replace('\\', '/').rsplit('/', 1)[-1]
+        namespace = Path(database).stem if database and database != 'DETECT' else system
+        if namespace not in readers:
+            readers[namespace] = open_artwork_reader(thumbnails, namespace)
+        resolver, remote_lookups, image_error = readers[namespace]
         statuses = artwork_statuses(label, rom_path, resolver=resolver, remote_lookups=remote_lookups,
-                                    thumbnails=thumbnails, system=system)
+                                    thumbnails=thumbnails, system=namespace)
         image = next((statuses[kind]['path'] for kind in THUMBNAIL_TYPES if statuses[kind]['path']), None)
         if image_error:
             image_status = 'unreadable'

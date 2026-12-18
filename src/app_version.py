@@ -2,5 +2,5 @@
 import os
 import re
 
-VERSION = os.environ.get('RETROARCH_ASSISTANT_VERSION') or '4.1.2'
+VERSION = os.environ.get('RETROARCH_ASSISTANT_VERSION') or '4.2.0'
 MACOS_BUNDLE_VERSION = VERSION if re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', VERSION) else '4.0.0'

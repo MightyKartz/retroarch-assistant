@@ -90,12 +90,26 @@ async function reconnectDevice() {
         await refreshLibrarySources();
     }
 }
+async function detectHomeHandheld() {
+    await refreshLibrarySources();
+    document.getElementById('scan-default-btn').focus();
+    document.getElementById('home-devices').scrollIntoView({block: 'nearest'});
+}
 function renderLibraryHome() {
     const panel = document.getElementById('library-onboarding');
     if (!panel) return;
     const busy = Boolean(workbench.operation);
     const text = (id, zh, en) => { document.getElementById(id).textContent = homeText(zh, en); };
-    text('home-title', '连接掌机', 'Connect handheld');
+    text('home-title', '打开游戏库', 'Open library');
+    text('home-pc-title', 'PC 版 RetroArch', 'RetroArch on PC');
+    text('home-pc-note', '选择整合包或 RetroArch 文件夹', 'Choose your pack or RetroArch folder');
+    text('home-usb-title', 'USB 连接掌机', 'USB handheld');
+    text('home-usb-note', '连接数据线，检测掌机游戏库', 'Connect a data cable and detect devices');
+    text('home-sd-title', 'SD 卡 / 移动硬盘', 'SD card / USB drive');
+    text('home-sd-note', '选择卡内的 RetroArch 文件夹', 'Choose RetroArch on your drive');
+    for (const id of ['home-pc', 'home-usb', 'home-sd']) {
+        document.getElementById(id).disabled = busy || Boolean(libraryHome.opening) || (id === 'home-usb' && libraryHome.loading);
+    }
     text('home-back', '切换设备', 'Switch device');
     text('home-description', '通过 USB 连接掌机，读取并管理掌机上的游戏库。', 'Connect your handheld via USB to read and manage its game library.');
     text('home-devices-title', '掌机连接状态', 'Handheld connection');

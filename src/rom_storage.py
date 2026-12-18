@@ -6,6 +6,7 @@ from collections import Counter
 from datetime import datetime, timezone
 import hashlib
 import json
+import lpl_codec
 from pathlib import Path, PurePosixPath
 import re
 import shutil
@@ -79,7 +80,7 @@ def analyze(payload, cancelled=lambda: None, progress=lambda message: None):
     if state['status']!='present' or state['size']>METADATA_LIMIT:
         raise ValueError('列表不可读或超过元数据大小限制')
     raw = read(playlist)
-    document = json.loads(raw.decode('utf-8-sig'))
+    document = lpl_codec.loads(raw)
     if not isinstance(document,dict) or not isinstance(document.get('items'),list): raise ValueError('列表格式无效')
     cores = {}
     for item in document['items']:

@@ -1,6 +1,7 @@
 """Reconcile playlist entries with file-manager operations recorded in the session."""
 import hashlib
 import json
+import lpl_codec
 from pathlib import PurePosixPath
 
 import content_scan as scan
@@ -48,7 +49,7 @@ def preview(root, changes):
             raw = scan.read(row['path'])
             if raw is None:
                 raise ValueError('播放列表已移除')
-            data = json.loads(raw.decode('utf-8-sig'))
+            data = lpl_codec.loads(raw)
             items_source = data['items']
             if not isinstance(items_source, list):
                 raise ValueError('播放列表条目结构损坏')
@@ -94,8 +95,9 @@ def preview(root, changes):
             else:
                 items.append(item)
         if changed:
+            data["items"] = items
             writes[row['path']] = {'expected': next(entry['digest'] for entry in dependencies if entry['path'] == row['path']),
-                                   'document': {**data, 'items': items}}
+                                   'document': data}
     unmatched = [rule['source'] for rule in rules if id(rule) not in matched]
     public = {'renamed': renamed, 'removed': removed, 'unmatched': unmatched, 'failed': failed,
               'playlists_total': len(library['playlists']), 'playlists_read': len(library['playlists']) - len(failed)}
@@ -103,7 +105,7 @@ def preview(root, changes):
                                           sort_keys=True).encode()).hexdigest()
     return {'public': {**public, 'signature': signature}, 'signature': signature, 'dependencies': dependencies,
             'writes': [{'kind': 'playlist', 'path': path, 'expected': plan['expected'],
-                        'content': (json.dumps(plan['document'], ensure_ascii=False, indent=2) + '\n').encode()}
+                        'content': lpl_codec.dumps(plan['document'])}
                        for path, plan in writes.items()]}
 
 

@@ -32,8 +32,10 @@ def retry(handler, context, payload):
         from thumbnail_downloader import ThumbnailDownloader
         jobs.contexts[jid] = {'thumbnails_dir': target}
         downloader = ThumbnailDownloader(target)
+        if (job.get('result') or {}).get('cover_only'):
+            downloader.THUMBNAIL_TYPES = ['Named_Boxarts']
         downloader.cancel_check = lambda: jobs.cancelled(jid)
-        return {'download_summary': downloader.download_batch(tasks, lambda a, b, text: jobs.update_job(jid, a, b, text))}
+        return {'cover_only': (job.get('result') or {}).get('cover_only', False), 'download_summary': downloader.download_batch(tasks, lambda a, b, text: jobs.update_job(jid, a, b, text))}
     reply(handler, {'job_id': background(jobs, '重试未完成图片，不修改列表', retry)})
 
 

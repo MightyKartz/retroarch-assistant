@@ -1,6 +1,7 @@
 """Declared, reviewable descriptor scope. No filename guessing or global deletion claim."""
 import copy
 import json
+import lpl_codec
 from pathlib import Path, PureWindowsPath
 import posixpath
 import uuid
@@ -36,7 +37,7 @@ def scope(roots,playlist,cancelled=lambda: None,allow_unmapped_cartridges=False)
                 raw=read(path)
                 if raw is None: raise ValueError('描述文件不存在')
                 if kind=='lpl':
-                    document=json.loads(raw.decode('utf-8-sig'))
+                    document=lpl_codec.loads(raw)
                     if not isinstance(document,dict) or not isinstance(document.get('items'),list) or any(not isinstance(item,dict) or not isinstance(item.get('path'),str) for item in document['items']):
                         raise ValueError('游戏列表字段无效')
                     values=[{'value':item['path'],'index':index} for index,item in enumerate(document['items'])]
@@ -95,7 +96,7 @@ def edits(checked,selections):
         refs.append({**ref,'target':selected['target'],'member':selected.get('member',ref.get('member'))})
     writes=[]
     for path,document in changed.items():
-        raw=(json.dumps(document,ensure_ascii=False,indent=2)+'\n').encode('utf-8') if checked['documents'][path]['kind']=='lpl' else ('\n'.join(document)+'\n').encode('utf-8')
+        raw=lpl_codec.dumps(document) if checked['documents'][path]['kind']=='lpl' else ('\n'.join(document)+'\n').encode('utf-8')
         before=checked['documents'][path]['raw']
         if raw!=before: writes.append({'path':path,'content':raw,'expected':mtp.digest(before),'kind':'playlist' if path.lower().endswith('.lpl') else 'descriptor'})
     return writes,refs,cores

@@ -2,6 +2,7 @@
 from contextlib import ExitStack
 import copy
 import json
+import lpl_codec
 from pathlib import Path
 
 import mtp_runtime as mtp
@@ -130,7 +131,7 @@ def apply(plan):
     playlist_change=next((entry for entry in files if entry['kind']=='playlist'),None)
     count=None
     if playlist_change:
-        count=len(json.loads(playlist_change['content'].decode('utf-8-sig'))['items'])
+        count=len(lpl_codec.loads(playlist_change['content'])['items'])
     result={'playlist_count':count,'status':'applied','error':None,'playlist_path':plan['playlist']}
     if leftovers: result['cleanup_warnings']=[('已写入，但旧版本残留未能移除：'+path) for path in leftovers]
     return result

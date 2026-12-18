@@ -1,6 +1,6 @@
 """Command-line single-playlist and directory processing, independent of HTTP."""
 import glob
-import json
+import lpl_codec
 import os
 from playlist_analysis import (
     analyze_playlist,
@@ -13,8 +13,8 @@ from playlist_writeback import (
 def detect_system(playlist_path):
     """Detects system name from playlist file content."""
     try:
-        with open(playlist_path, 'r', encoding='utf-8') as f:
-            data = json.load(f)
+        with open(playlist_path, 'rb') as f:
+            data = lpl_codec.loads(f.read())
             items = data.get('items', [])
             if items:
                 db_name = items[0].get('db_name', '')
