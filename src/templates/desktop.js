@@ -156,7 +156,7 @@ async function refreshDesktop() {
         const expanded = new Set(Array.from(body.querySelectorAll('details[data-task-id][open]'), element => element.dataset.taskId));
         body.replaceChildren();
         if (desktopView === 'completion') {
-            desktopElement('h3', desktopText('本次运行的补全', 'Completions in this session'), body);
+            desktopElement('h3', desktopText('最近的补全任务', 'Recent completions'), body);
             const jobs = state.jobs.filter(job => completionJobIds.has(job.id) || job.result?.download_summary || job.details?.kind === 'completion' || job.interrupted);
             for (const job of jobs) {
                 const entry = desktopElement('div', undefined, body); entry.className = 'desktop-entry';
@@ -167,7 +167,11 @@ async function refreshDesktop() {
                     `Reviewed ${analysis.games}: ${analysis.names} names, ${analysis.artwork} artwork, ${analysis.manual} need review. This analysis wrote nothing.`), entry);
                 desktopElement('strong', (job.status === 'completed' && (job.result?.errors?.length || job.result?.download_summary?.total?.failed)
                     ? desktopText('部分完成', 'Partially completed') : desktopJobStatus(job.interrupted ? 'interrupted' : job.status)) + progress, entry);
-                if (job.result?.applied_count !== undefined) desktopElement('p', desktopText(`已处理 ${job.result.applied_count} 个条目`, `${job.result.applied_count} entries processed`), entry);
+                if (job.result?.cover_only) {
+                    const covers = job.result.download_summary?.types?.Named_Boxarts || {};
+                    desktopElement('p', desktopText(`封面成功 ${covers.success || 0} · 失败 ${covers.failed || 0} · 跳过 ${covers.skipped || 0}`,
+                        `Covers added ${covers.success || 0} · Failed ${covers.failed || 0} · Skipped ${covers.skipped || 0}`), entry);
+                } else if (job.result?.applied_count !== undefined) desktopElement('p', desktopText(`已处理 ${job.result.applied_count} 个条目`, `${job.result.applied_count} entries processed`), entry);
                 desktopElement('p', job.error || job.message, entry);
                 renderTaskDetails(entry, job, expanded.has(job.id));
                 if (['pending', 'running'].includes(job.status)) {
@@ -324,6 +328,16 @@ function renderTaskDetails(parent, job, expanded) {
     if (result.errors?.length) {
         const errors = desktopElement('ul', undefined, details); errors.className = 'task-errors';
         for (const error of result.errors) desktopElement('li', error, errors);
+    }
+    if (result.destination) desktopElement('p', desktopText('图片目录 · ', 'Artwork folder · ') + result.destination, details);
+    for (const row of result.rows || []) {
+        const stats = row.covers;
+        const counts = stats
+            ? desktopText('成功 ' + stats.success + ' · 失败 ' + stats.failed + ' · 跳过 ' + stats.skipped,
+                'Added ' + stats.success + ' · Failed ' + stats.failed + ' · Skipped ' + stats.skipped)
+            : desktopText('分析 ' + row.analyzed + ' · 可补图 ' + row.artwork + ' · 可改名 ' + row.names,
+                'Analyzed ' + row.analyzed + ' · Artwork ' + row.artwork + ' · Names ' + row.names);
+        desktopElement('p', [(row.path || row.system).split(/[\\/]/).pop(), row.error || counts + manualBreakdownText(row.review_reasons || {})].join(' · '), details);
     }
     const summary = result.download_summary;
     if (summary) {

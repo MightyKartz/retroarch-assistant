@@ -39,7 +39,7 @@ def test_primary_labels_are_clear():
     assert 'showActionToast' in html
     assert 'watchCompletionJob' in html
     assert 'cancelCompletion' in html
-    assert '本次运行的补全' in html
+    assert '最近的补全任务' in html
     assert '/api/completion/receipts' not in html
     assert '/api/completion/undo' not in html
     assert "全部游戏列表" not in html
@@ -295,7 +295,7 @@ def test_home_overview_uses_minimal_concept():
     assert 'gm-mapping-config' in html
     assert 'gm-manual-scan' not in html
     assert 'openAutoScan()' in html
-    assert '还没有游戏。打开「游戏文件」开始。' in html
+    assert '还没有收录游戏。点「扫描新增游戏」查找 ROM，也可以通过「游戏文件」导入。' in html
 
 
 def test_add_games_workspace_is_single_column_with_auto_analysis():

@@ -127,7 +127,7 @@ def applied_record_verified(record, items):
     return False
 
 
-def apply_changes(playlist_path, changes, thumbnails_dir, progress_callback=None, download_thumbnails=True, cancel_check=None, write_names=True, expected_digest=None):
+def apply_changes(playlist_path, changes, thumbnails_dir, progress_callback=None, download_thumbnails=True, cancel_check=None, write_names=True, expected_digest=None, cover_only=False):
     from task_control import checkpoint
     checkpoint(cancel_check)
     if not isinstance(changes, list) or any(not isinstance(change, dict) for change in changes):
@@ -135,10 +135,10 @@ def apply_changes(playlist_path, changes, thumbnails_dir, progress_callback=None
     with file_lock(playlist_path):
         if expected_digest is not None and file_digest(playlist_path) != expected_digest:
             raise ValueError('游戏列表在汇总后已改变，请重新生成汇总：' + str(playlist_path))
-        return _apply_changes_locked(playlist_path, changes, thumbnails_dir, progress_callback, download_thumbnails, cancel_check, write_names)
+        return _apply_changes_locked(playlist_path, changes, thumbnails_dir, progress_callback, download_thumbnails, cancel_check, write_names, cover_only)
 
 
-def _apply_changes_locked(playlist_path, changes, thumbnails_dir, progress_callback=None, download_thumbnails=True, cancel_check=None, write_names=True):
+def _apply_changes_locked(playlist_path, changes, thumbnails_dir, progress_callback=None, download_thumbnails=True, cancel_check=None, write_names=True, cover_only=False):
     """
     Applies the changes to the playlist and downloads thumbnails.
     """
@@ -155,6 +155,8 @@ def _apply_changes_locked(playlist_path, changes, thumbnails_dir, progress_callb
 
     downloader = ThumbnailDownloader(thumbnails_dir)
     downloader.cancel_check = cancel_check
+    if cover_only:
+        downloader.THUMBNAIL_TYPES = ['Named_Boxarts']
     candidate_applied = []
 
     for change in changes:
@@ -280,7 +282,7 @@ def _apply_changes_locked(playlist_path, changes, thumbnails_dir, progress_callb
     for record in writeback['applied']:
         change = next(c for c in changes if c.get('proposal_id') == record.get('proposal_id')
                       and c.get('path') == record.get('path'))
-        if change.get('replace_artwork_hashes'):
+        if not cover_only and change.get('replace_artwork_hashes'):
             downloader.replace_hashes[(record['system'], record['thumbnail_source'], record['new_label'])] = change['replace_artwork_hashes']
         if (change.get('artwork_cover_fallback') == 'Named_Snaps' or change.get('artwork_cover_recovery') == 'Named_Snaps') and not change.get('artwork_source_confirmed'):
             downloader.cover_fallbacks[(record['system'], record['thumbnail_source'], record['new_label'])] = 'Named_Snaps'

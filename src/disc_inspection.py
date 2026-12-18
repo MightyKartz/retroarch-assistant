@@ -6,6 +6,7 @@ Only small M3U/CUE metadata is read; images are probed for presence and size.
 from collections import Counter, defaultdict, deque
 import hashlib
 import json
+import lpl_codec
 from pathlib import Path, PurePosixPath, PureWindowsPath
 import posixpath
 import re
@@ -198,7 +199,7 @@ def inspect_discs(playlist, system):
             data = read(path)
             if data is None:
                 raise ValueError('列表不存在')
-            document = json.loads(data.decode('utf-8-sig'))
+            document = lpl_codec.loads(data)
             if not isinstance(document, dict) or not isinstance(document.get('items'), list):
                 raise ValueError('列表不是有效 JSON 游戏列表')
             items = document['items']

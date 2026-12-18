@@ -191,7 +191,8 @@ async function runAllSystemsCompletion(options = {write_names: true, download_th
     try {
         if (!selection && workbenchOverview.data?.playlists) {
             selection = Object.fromEntries(workbenchOverview.data.playlists.map(playlist => [playlist.path,
-                (playlist.pending_entries || []).filter(entry => workbenchOverview.scope === 'all' || entry.kind === workbenchOverview.scope)
+                (playlist.pending_entries || []).filter(entry => (workbenchOverview.scope === 'all' || entry.kind === workbenchOverview.scope)
+                    && ((options.download_thumbnails && entry.needs_cover !== false) || (options.write_names && entry.needs_name !== false)))
                     .map(({index,path})=>({index,path}))]).filter(([,entries])=>entries.length));
         }
         if (selection && !Object.keys(selection).length) {
@@ -291,6 +292,10 @@ function finishBatchRun(outcome, analysis, applyResult, errorMessage = '') {
                 `Finished ${processed}/${total} playlist(s); completed ${completed} ${completed === 1 ? 'game' : 'games'}`)
             : workbenchText(`已补全 ${completed} 个游戏`,
                 `Completed ${completed} ${completed === 1 ? 'game' : 'games'}`);
+        const covers = applyResult.download_summary?.types?.Named_Boxarts;
+        if (covers && (applyResult.cover_only || analysis?.options?.cover_only)) {
+            text = workbenchText(`已补全 ${covers.success} 张封面，跳过 ${covers.skipped} 张`, `${covers.success} covers added, ${covers.skipped} skipped`);
+        }
         const failedPlaylists = applyResult.errors?.length || 0;
         if (failedPlaylists) text += workbenchText(`，${failedPlaylists} 个列表处理失败`, `, ${failedPlaylists} playlists failed`);
         if (failedImages) text += workbenchText(`，${failedImages} 张封面下载失败`, `, ${failedImages} images failed`);
@@ -308,7 +313,7 @@ function finishBatchRun(outcome, analysis, applyResult, errorMessage = '') {
             message += workbenchText(`${failedRows.length} 个列表分析失败：${failures}`,
                 `${failedRows.length} ${failedRows.length === 1 ? 'playlist' : 'playlists'} failed to analyze: ${failures}`);
         }
-        showActionToast({message: message || workbenchText('没有需要自动补全的内容', 'Nothing needed auto-completion')});
+        showActionToast({details:openHistory, message: message || workbenchText('没有需要自动补全的内容', 'Nothing needed auto-completion')});
     }
     if (batchRunCreatedArtworkDir && filledArtwork && currentDeviceScan?.directories) {
         currentDeviceScan.directories.thumbnails_exists = true;

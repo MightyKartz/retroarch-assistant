@@ -39,6 +39,8 @@ def classify_change(change, options, thumbnails_dir='', system='', readers=None)
     label = (change.get('new_label') or '').strip()
     artwork = change.get('artwork') or {}
     missing = any(image['status'] != 'exists' for image in artwork.values()) if artwork else not change.get('cover_exists')
+    if options.get('cover_only'):
+        missing = artwork.get('Named_Boxarts', {}).get('status') != 'exists'
     needs_name = options['write_names'] and not change.get('name_confirmed') and not HAN.search(current)
     needs_artwork = options['download_thumbnails'] and missing
     artwork_reason = 'gallery' if change.get('artwork_gallery_status') == 'unavailable' else 'artwork'
@@ -117,6 +119,7 @@ def apply_review(review, progress, cancel_check, continue_on_error=True):
     if errors and not continue_on_error:
         raise ValueError('汇总包含读取失败的主机，请修正后重新分析')
     plans = [plan for plan in review['plans'] if plan['changes']]
+    report = {row['path']: dict(row) for row in review['rows']}
     stopped_early = False
     for index, plan in enumerate(plans):
         if cancel_check():
@@ -129,14 +132,17 @@ def apply_review(review, progress, cancel_check, continue_on_error=True):
                                     cancel_check=cancel_check, expected_digest=plan['digest'])
             results.append({'system': plan['system'], **result})
             summaries.append(result['download_summary'])
+            report[plan['path']]['covers'] = result['download_summary'].get('types', {}).get('Named_Boxarts', {})
         except TaskCancelled:
             stopped_early = True
             break
         except (OSError, ValueError, RuntimeError) as error:
+            report[plan['path']]['error'] = str(error)
             errors.append(plan['system'] + ': ' + str(error))
             if not continue_on_error:
                 raise
-    return {'processed_count': len(results), 'applied_count': sum(r['applied_count'] for r in results),
+    return {'rows': list(report.values()), 'destination': review['thumbnails_dir'],
+            'cover_only': review['options'].get('cover_only', False), 'processed_count': len(results), 'applied_count': sum(r['applied_count'] for r in results),
             'cancelled': stopped_early, 'total_count': len(plans),
             'cleanup_warnings': [warning for result in results for warning in result.get('cleanup_warnings', [])],
             'errors': errors, 'playlists': results, 'download_summary': ThumbnailDownloader.merge_summaries(summaries)}

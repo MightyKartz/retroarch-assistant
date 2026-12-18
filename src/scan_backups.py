@@ -9,7 +9,9 @@ from safe_io import atomic_write_bytes, file_lock
 
 
 def folder(root):
-    return app_paths.user_data_dir() / 'scan-backups' / mtp.digest(root.encode())
+    directory = scan.library_directories(root)[0]
+    key = root if directory == scan.join(root, 'playlists') else directory
+    return app_paths.user_data_dir() / 'scan-backups' / mtp.digest(key.encode())
 
 
 def snapshot(root, filename, content):
@@ -22,17 +24,19 @@ def snapshot(root, filename, content):
 
 def available(root, originals):
     latest = {}
-    for path in sorted(folder(root).glob('*/*.lpl'), reverse=True):
+    for path in sorted(folder(root).glob('*/*.[lL][pP][lL]'), reverse=True):
         if path.name in originals and path.name not in latest:
             latest[path.name] = path
-    return {name: {'path': path, 'expected': originals[name], 'digest': mtp.digest(path.read_bytes())}
+    return {name: {'path': path, 'target': scan.playlist_target(root, name), 'expected': originals[name], 'digest': mtp.digest(path.read_bytes())}
             for name, path in latest.items()}
 
 
 def restore(result, name):
     root = result['root']
     saved = result['backups'][name]
-    target = scan.join(root, 'playlists', scan.playlist_name('', name))
+    target = scan.playlist_target(root, scan.playlist_name('', name))
+    if target != saved['target']:
+        raise ValueError('游戏列表目录已变化，请重新扫描')
     source = saved['path'].read_bytes()
     if mtp.digest(source) != saved['digest']:
         raise ValueError('备份已变化，请重新扫描')

@@ -99,12 +99,12 @@ def test_connected_mtp_library_appears_once_and_history_survives_disconnect(tmp_
     monkeypatch.setattr(sources.scanner, 'list_adb_devices', lambda **kwargs: [])
     monkeypatch.setattr(sources, 'usb_android_devices', lambda: [])
     monkeypatch.setattr(sources, 'mtp_sources', lambda: ([{'path':path, 'label':'内部共享存储空间', 'transport':'mtp', 'status':'ready'}], None))
-    result = sources.discover()
+    result = sources.discover(local_candidates=[])
     assert [entry['path'] for entry in result['sources']] == [path]
     assert [entry['path'] for entry in result['recent']] == ['adb://old/sdcard/RetroArch']
     assert len(sources.read_history()) == 2, 'Discovery must not delete history'
     monkeypatch.setattr(sources, 'mtp_sources', lambda: ([], None))
-    result = sources.discover()
+    result = sources.discover(local_candidates=[])
     recent = next(entry for entry in result['recent'] if entry['path'] == path)
     assert recent['label'] == '内部共享存储空间'
     assert recent['status'] == 'disconnected'

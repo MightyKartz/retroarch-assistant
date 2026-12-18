@@ -1,8 +1,10 @@
 import json
+import lpl_codec
 from adb_runtime import adb_executable, subprocess_options
 import os
 import hashlib
 import shlex
+import re
 import subprocess
 import sys
 import time
@@ -234,7 +236,37 @@ def _find_config(root):
     return None
 
 
-def _infer_layout(target):
+def configured_directory(root, settings, key):
+    value = settings.get(key, '').strip().replace('\\', '/')
+    if not value or value.casefold() == 'default' or value.startswith(('//', '/storage/', '/sdcard/', 'sdmc:/')):
+        return None
+    if os.name != 'nt' and re.match('^[A-Za-z]:', value):
+        return None
+    if value.startswith(':/'):
+        value = value[2:]
+    path = (root / Path(value).expanduser()).resolve()
+    # Never create a foreign drive or a stale absolute tree from a downloaded pack.
+    if path.is_dir() or (not path.exists() and path.is_relative_to(root.resolve())):
+        return path
+    return None
+
+
+def local_layout(root):
+    config = _find_config(root)
+    settings = {}
+    if config:
+        text = config.read_text(encoding='utf-8-sig', errors='replace')
+        settings = dict(re.findall(r'^\s*(\w+)\s*=\s*"([^"\n]*)"', text, re.M))
+    lists = configured_directory(root, settings, 'playlist_directory')
+    artwork = configured_directory(root, settings, 'thumbnails_directory')
+    if not lists:
+        lists = _find_child_dir(root, PLAYLIST_DIR_NAMES)
+        if not lists and root.is_dir() and any(p.suffix.lower() == '.lpl' and p.is_file() for p in root.iterdir()):
+            lists = root
+    return lists, artwork or _find_child_dir(root, THUMBNAIL_DIR_NAMES) or root / 'thumbnails'
+
+
+def _infer_layout(target, *, wrapper=False):
     if target.is_file() and target.suffix.lower() == ".lpl":
         playlists_dir = target.parent
         root = playlists_dir.parent if playlists_dir.name.lower() in PLAYLIST_DIR_NAMES else playlists_dir
@@ -243,23 +275,22 @@ def _infer_layout(target):
     if target.name.lower() in PLAYLIST_DIR_NAMES:
         return target.parent, target
 
-    playlists_dir = _find_child_dir(target, PLAYLIST_DIR_NAMES)
-    if playlists_dir:
-        return target, playlists_dir
-
-    try:
-        if target.is_dir() and any(child.suffix.lower() == ".lpl" for child in target.iterdir() if child.is_file()):
-            return target, target
-    except OSError:
-        pass
-
-    return target, None
+    lists, _ = local_layout(target)
+    if wrapper and not lists and target.is_dir() and not _find_config(target):
+        candidates = [p for p in target.iterdir() if p.name.casefold() in {'retroarch', 'retroarch-win64', 'retroarch-win32'}
+                      and p.is_dir() and not p.is_symlink()]
+        if len(candidates) == 1:
+            nested = candidates[0]
+            nested_lists, _ = local_layout(nested)
+            if nested_lists or _find_config(nested):
+                return nested, nested_lists
+    return target, lists
 
 
 def _system_from_db_name(db_name):
     if not db_name:
         return ""
-    return os.path.splitext(os.path.basename(db_name))[0]
+    return os.path.splitext(db_name.replace('\\', '/').rsplit('/', 1)[-1])[0]
 
 
 def _read_playlist_summary(path):
@@ -278,14 +309,14 @@ def _read_playlist_summary(path):
     try:
         content = path.read_bytes()
         base["revision"] = hashlib.sha256(content).hexdigest()
-        data = json.loads(content.decode("utf-8"))
+        data = lpl_codec.loads(content)
         items = data.get("items", [])
         if not isinstance(items, list):
             raise ValueError("Playlist items must be a list")
 
         db_name = ""
         for item in items:
-            if isinstance(item, dict) and item.get("db_name"):
+            if isinstance(item, dict) and item.get("db_name") not in (None, "", "DETECT"):
                 db_name = item.get("db_name")
                 break
 
@@ -324,7 +355,7 @@ def _list_playlists(playlists_dir):
         return []
     try:
         paths = sorted(
-            [path for path in playlists_dir.iterdir() if path.is_file() and path.suffix.lower() == ".lpl"],
+            [path for path in playlists_dir.iterdir() if not path.name.startswith(".") and path.is_file() and path.suffix.lower() == ".lpl"],
             key=lambda path: path.name.lower(),
         )
     except OSError:
@@ -440,7 +471,7 @@ def _read_adb_playlist_summary(serial, remote_path, adb_runner=None):
 
         db_name = ""
         for item in items:
-            if isinstance(item, dict) and item.get("db_name"):
+            if isinstance(item, dict) and item.get("db_name") not in (None, "", "DETECT"):
                 db_name = item.get("db_name")
                 break
 
@@ -640,11 +671,9 @@ def scan_retroarch_target(target_path=None, *, local_candidates=None, adb_runner
             "candidates": candidates,
         }
 
-    root, playlists_dir = _infer_layout(target)
-    thumbnails_dir = _find_child_dir(root, THUMBNAIL_DIR_NAMES)
-    thumbnails_exists = thumbnails_dir is not None
-    if thumbnails_dir is None:
-        thumbnails_dir = root / "thumbnails"
+    root, playlists_dir = _infer_layout(target, wrapper=True)
+    _, thumbnails_dir = local_layout(root)
+    thumbnails_exists = thumbnails_dir.is_dir()
     config_file = _find_config(root)
     playlists = _list_playlists(playlists_dir)
     total_items = sum(item["item_count"] for item in playlists if item.get("valid"))

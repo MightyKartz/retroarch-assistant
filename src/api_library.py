@@ -154,7 +154,7 @@ def apply_game_file_sync(handler, context, payload):
 
 def overview(handler, context, query):
     from workbench_library import overview as read_overview
-    reply(handler, read_overview(query.get('root', [''])[0]))
+    reply(handler, read_overview(query.get('root', [''])[0], query.get('thumbnails', [''])[0]))
 
 
 def playlist_summary(handler, context, query):

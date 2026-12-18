@@ -173,6 +173,11 @@ async function loadFileList(path) {
 
 function selectFile(path) {
     document.getElementById(currentTargetInputId).value = path;
+    if (currentTargetInputId === 'auto-scan-folder') {
+        closeModal();
+        addScanRoot(path);
+        return;
+    }
     if (currentTargetInputId === 'thumbnails_override') legacyThumbnailsSetting = false;
     invalidateWorkbenchPreview();
     closeModal();

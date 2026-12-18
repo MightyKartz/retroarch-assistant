@@ -263,6 +263,19 @@ test('all-systems completion applies the analyzed preview job and skips apply wh
     assert.deepEqual(calls.map(call=>call.url),['/api/batch/preview','/api/batch/discard']);
     assert.equal(calls[1].body.preview_job_id,'preview-1');
     assert.equal(finished[0],'completed');
+    context.workbenchOverview={scope:'local',data:{playlists:[{path:'a.lpl',pending_entries:[
+        {kind:'local',index:0,path:'cover.gba',needs_name:false,needs_cover:true},
+        {kind:'local',index:1,path:'name.gba',needs_name:true,needs_cover:false},
+        {kind:'card',index:2,path:'other.gba',needs_name:true,needs_cover:true}
+    ]}]}};
+    for (const names of [false,true]) {
+        calls.length=0;
+        const options={write_names:names,download_thumbnails:!names,cover_only:!names};
+        await context.runAllSystemsCompletion(options);
+        assert.deepEqual(calls[0].body.options,options);
+        assert.equal(calls[0].body.selection['a.lpl'].length,1);
+        assert.equal(calls[0].body.selection['a.lpl'][0].path,names?'name.gba':'cover.gba');
+    }
 });
 
 test('task transport keeps writes locked on disconnect and distinguishes cancellation from failure', () => {

@@ -2,6 +2,7 @@
 import copy
 import hashlib
 import json
+import lpl_codec
 import posixpath
 from pathlib import Path, PurePosixPath
 import re
@@ -88,6 +89,18 @@ def join(root, *parts):
     return mtp.join(root, *parts) if mtp.is_mtp(root) else str(Path(root).joinpath(*parts))
 
 
+def library_directories(root):
+    if mtp.is_mtp(root):
+        return join(root, 'playlists'), join(root, 'thumbnails')
+    from retroarch_scanner import local_layout
+    lists, images = local_layout(Path(root))
+    return str(lists or Path(root) / 'playlists'), str(images)
+
+
+def playlist_target(root, filename):
+    return join(library_directories(root)[0], filename)
+
+
 def read(path):
     if mtp.is_mtp(path):
         return mtp.read(path)
@@ -100,7 +113,7 @@ def folders(path):
         return mtp.directory_listing(path)
     entries = []
     for p in Path(path).iterdir():
-        if p.is_symlink():
+        if p.is_symlink() or (hasattr(p, 'is_junction') and p.is_junction()):
             continue
         try:
             is_dir = p.is_dir()
@@ -156,7 +169,7 @@ def setup(root):
 
 def playlist_name(system, value=None):
     filename = value or system + '.lpl'
-    if not isinstance(filename, str) or not filename.endswith('.lpl') or any(char in filename for char in '/\\\x00\n\r') or filename.startswith('.'):
+    if not isinstance(filename, str) or not filename.lower().endswith('.lpl') or any(char in filename for char in '/\\\x00\n\r') or filename.startswith('.'):
         raise ValueError('目标列表必须是当前 playlists 目录中的 .lpl 文件名')
     return filename
 
@@ -262,9 +275,9 @@ def _format_identity(path, is_remote=False):
 
 def preview(config, progress=lambda *args: None, cancel_check=None, *, repair=None):
     system = config['system']
-    target = join(config['root'], 'playlists', config['playlist_name'])
+    target = playlist_target(config['root'], config['playlist_name'])
     original = read(target)
-    document = json.loads(original.decode('utf-8-sig')) if original else {'version': '1.5', 'items': []}
+    document = lpl_codec.loads(original) if original else {'version': '1.5', 'items': []}
     if not isinstance(document, dict) or not isinstance(document.get('items'), list):
         raise ValueError('现有列表不是有效的 JSON 游戏列表，原文件保持不变')
     items = document['items']
@@ -419,7 +432,7 @@ def apply(plan, replace_paths=None):
             dup = replacements[path]
             doc['items'][dup['existing_index']]['path'] = dup['path']
             applied_replacements.append(dup)
-    content = (json.dumps(doc, ensure_ascii=False, indent=2) + '\n').encode('utf-8')
+    content = lpl_codec.dumps(doc)
     leftover = None
     if mtp.is_mtp(target):
         leftover = mtp.write(target, content, plan['expected'])
@@ -478,8 +491,8 @@ def hints(root, system, directory, filename=None):
             raise ValueError('目录不属于当前掌机')
     else:
         root = str(Path(root).expanduser().resolve())
-    content = read(join(root, 'playlists', playlist_name(system, filename)))
-    document = json.loads(content.decode('utf-8-sig')) if content else {}
+    content = read(playlist_target(root, playlist_name(system, filename)))
+    document = lpl_codec.loads(content) if content else {}
     result = {'core_path': document.get('default_core_path', ''), 'android_directory': ''}
     if result['core_path'] in ('', 'DETECT'):
         result['core_path'] = next((item.get('core_path') for item in document.get('items', [])

@@ -40,8 +40,11 @@ class JobManager:
             row = {key: value for key, value in job.items() if key not in ('messages', 'result')}
             result = job.get('result')
             if isinstance(result, dict):
-                row['result'] = {key: result[key] for key in ('analysis_summary', 'rows', 'applied_count', 'processed_count', 'total_count',
+                row['result'] = {key: result[key] for key in ('analysis_summary', 'rows', 'cover_only', 'applied_count', 'processed_count', 'total_count',
                     'copied', 'replaced', 'skipped', 'failed', 'remaining', 'leftovers', 'destination', 'cancelled', 'errors', 'items') if key in result}
+                if result.get('download_summary'):
+                    row['result']['download_summary'] = {k: v for k, v in result['download_summary'].items()
+                                                         if k in ('total', 'types')}
             else: row['result'] = None
             rows.append(dict(row, id=ident))
         atomic_write_json(self.journal, rows)

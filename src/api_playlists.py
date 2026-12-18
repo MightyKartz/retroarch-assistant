@@ -1,6 +1,7 @@
 """Playlists HTTP handlers; request transport is owned by server.py."""
 import mtp_runtime as mtp
 import json
+import lpl_codec
 import os
 import sys
 import app_paths
@@ -17,8 +18,8 @@ def detect_system(handler, context, payload):
 
     try:
         system_name = ""
-        with open(path, 'r', encoding='utf-8') as f:
-            data = json.load(f)
+        with open(path, 'rb') as f:
+            data = lpl_codec.loads(f.read())
             items = data.get('items', [])
             if items:
                 # Try to get db_name from the first item
@@ -133,6 +134,10 @@ def batch_preview(handler, context, payload):
     options = {key: supplied.get(key, True) for key in ('write_names', 'download_thumbnails')}
     if any(not isinstance(value, bool) for value in options.values()) or not any(options.values()):
         raise ValueError('至少选择修改名称或补全图片')
+    if supplied.get('cover_only') is True:
+        if options['write_names'] or not options['download_thumbnails']:
+            raise ValueError('仅补封面时不能同时改名')
+        options['cover_only'] = True
     thumbnails = payload.get('thumbnails_dir') or ''
     config = context.load_server_config()
     source = payload.get('rom_name_cn_path') or config.get('rom_name_cn_path') or str(app_paths.default_source())
@@ -146,7 +151,7 @@ def batch_preview(handler, context, payload):
                                 lambda a, b, text: context.job_manager.update_job(jid, a, b, text),
                                 lambda: context.job_manager.cancelled(jid), **arguments)
         context.job_manager.contexts[jid] = {'batch_review': review}
-        return {'rows': review['rows'], 'options': options, 'analysis_summary': {
+        return {'rows': review['rows'], 'options': options, 'destination': thumbnails, 'analysis_summary': {
                     'games':sum(row['analyzed'] for row in review['rows']),
                     'names':sum(row['names'] for row in review['rows']), 'artwork':sum(row['artwork'] for row in review['rows']),
                     'manual':sum(row['review'] for row in review['rows'])},
@@ -171,7 +176,7 @@ def batch_apply(handler, context, payload):
         result = apply_review(review, lambda a, b, text: context.job_manager.update_job(jid, a, b, text),
                               lambda: context.job_manager.cancelled(jid), payload.get('continue_on_error', True))
         return result
-    reply(handler, {'job_id': background(context.job_manager, '应用已确认的全部主机变更', work)})
+    reply(handler, {'job_id': background(context.job_manager, '应用已确认的全部主机变更', work, details={'kind': 'completion'})})
 
 
 def batch_discard(handler, context, payload):

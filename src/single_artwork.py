@@ -7,6 +7,7 @@ import hashlib
 from html.parser import HTMLParser
 import io
 import json
+import lpl_codec
 import os
 from pathlib import Path
 import re
@@ -560,7 +561,7 @@ def preview(payload):
             raise RuntimeError('游戏列表已改变，请重新预览')
         playlist.items[payload['index']]['label'] = new_label
         playlist.data['items'], _ = remove_disc_companions(playlist.items, [payload['rom_path']])
-        updated = (json.dumps(playlist.data, ensure_ascii=False, indent=2) + '\n').encode('utf-8')
+        updated = lpl_codec.dumps(playlist.data)
         if len(updated) > LIMIT:
             raise ValueError('此游戏列表过大，请先通过批量整理区分名称')
         atomic_write_bytes(directory / (token + '.lpl'), updated)

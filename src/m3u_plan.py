@@ -1,6 +1,7 @@
 """M3U review plans: explicit disc selection/order, guarded playlist and save linkage."""
 import copy
 import json
+import lpl_codec
 from pathlib import Path, PurePosixPath, PureWindowsPath
 import posixpath
 import re
@@ -195,7 +196,7 @@ def prepare(payload):
     for entry in folders(reader.locate(parent)):
         if entry['name'].casefold()==filename.casefold() and entry['name']!=filename:
             issues.append('目标已有大小写不同的同名文件，请更换文件名')
-    playlist_raw=read(playlist);document=json.loads(playlist_raw.decode('utf-8-sig'))
+    playlist_raw=read(playlist);document=lpl_codec.loads(playlist_raw)
     records=[entry for entry in graph['entries'] if entry['node_id'] in set(selected)|({first['id']} if group['kind']=='m3u' else set())]
     if not records: raise ValueError('当前列表没有可关联的原入口')
     for record in records:
@@ -250,7 +251,7 @@ def prepare(payload):
             if index not in indices: output.append(item)
         changed=copy.deepcopy(document);changed['items']=output
         writes.extend(saves['writes'])
-        after=(json.dumps(changed,ensure_ascii=False,indent=2)+'\n').encode('utf-8')
+        after=lpl_codec.dumps(changed)
         if after!=playlist_raw: writes.append({'path':playlist,'content':after,'expected':mtp.digest(playlist_raw),'kind':'playlist'})
         bindings=library_model.build_library_model(playlist,system,[{'path':path,'label':rom_title(path)} for path in paths])['entries']
         artwork_copies=[]

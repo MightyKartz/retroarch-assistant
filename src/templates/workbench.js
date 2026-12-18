@@ -173,7 +173,7 @@ function buildPlaylistOverviewFromItems(playlistPath, system, items) {
         const missing = item.artwork_status ? item.artwork_status.Named_Boxarts !== 'exists' : !item.image_url;
         if (missing) location.missing++;
         if (item.index != null && (missing || (!item.name_confirmed && !hasChinese)))
-            pending.push({index:item.index, path:item.rom_path, kind, label:item.label});
+            pending.push({index:item.index, path:item.rom_path, kind, label:item.label, needs_cover:missing, needs_name:!item.name_confirmed && !hasChinese});
     }
     return {system, path:playlistPath, locations, pending_entries:pending};
 }
@@ -214,7 +214,7 @@ function libraryOverviewKey(scan) {
     return JSON.stringify([scan.root_path || scan.target_path,
         scan.playlists.filter(playlist => playlist.valid).map(playlist => [playlist.path,
             playlist.revision || [playlist.item_count, playlist.modified_at], playlist.system]),
-        scan.directories?.thumbnails || '']);
+        typeof getThumbnailsDirectory === 'function' ? getThumbnailsDirectory() : scan.directories?.thumbnails || '']);
 }
 
 async function loadWorkbenchOverview(key, root) {
@@ -236,7 +236,9 @@ async function loadWorkbenchOverview(key, root) {
             }));
             data = {playlists};
         } else {
-            data = await desktopRequest('/api/library/overview?root=' + encodeURIComponent(root));
+            const override = document.getElementById('thumbnails_override').value.trim();
+            data = await desktopRequest('/api/library/overview?root=' + encodeURIComponent(root)
+                + (override ? '&thumbnails=' + encodeURIComponent(override) : ''));
         }
         if (workbenchOverview.key !== key) return;
         workbenchOverview.data = data; workbenchOverview.loadedKey = key; workbenchOverview.error = '';
@@ -448,13 +450,31 @@ function renderWorkbenchOverview(visible) {
     for (const config of [
             ['overview-scan-entry', 'scan',
                 localLibrary ? '扫描新增游戏' : '扫描掌机游戏', localLibrary ? 'Scan for new games' : 'Scan handheld games',
-                localLibrary ? '自动识别新增游戏' : '自动识别新增游戏', localLibrary ? 'Detect new games' : 'Detect new games',
+                '查找未收录游戏和失效路径', 'Find unlisted games and broken paths',
                 openAutoScan],
             ['overview-files-entry', 'folder', '游戏文件', 'Game files', '浏览与管理游戏文件', 'Browse & manage files', openGameFiles],
             ['overview-rom-entry', 'archive', '目录整理与 ROM 压缩', 'Organise & compress ROMs', '归类目录与压缩文件', 'Organise & compress', openRomStorage],
             ['overview-chd-entry', 'disc', '光盘 CHD 转换', 'Convert discs to CHD', '光盘镜像转 CHD', 'Convert discs to CHD', openStorageOptimization]])
         actions.append(buildToolRow(config));
-    panel.append(telemetry, actions);
+    const tools = wbElement('div', 'overview-actions');
+    for (const config of [
+        ['overview-cover-entry', 'photo', '批量补全封面', 'Fill missing covers', '只补缺失盒封，保留名称', 'Keep existing names', () => runAllSystemsCompletion({write_names:false, download_thumbnails:true, cover_only:true})],
+        ['overview-name-entry', 'world', '中文名称补全', 'Chinese names', '仅改名称，不下载图片', 'No image downloads', () => runAllSystemsCompletion({write_names:true, download_thumbnails:false})],
+        ['overview-report-entry', 'history', '补全记录', 'Completion history', '查看结果和未完成原因', 'Results and skipped items', () => openOperationHistory('completion')]
+    ]) {
+        const button = buildToolRow(config);
+        if (config[0] !== 'overview-report-entry') button.disabled ||= !actual || !total;
+        tools.append(button);
+    }
+    tools.prepend(actions.firstElementChild);
+    const invalid = (currentDeviceScan?.playlists || []).filter(row => row.valid === false);
+    if (invalid.length) {
+        const details = wbElement('details','auto-scan-more');
+        details.append(wbElement('summary','',workbenchText('未读取的列表','Unreadable playlists') + ' · ' + invalid.length));
+        for (const row of invalid) details.append(wbElement('p','',row.name + ' · ' + row.error));
+        telemetry.append(details);
+    }
+    panel.append(telemetry, tools, actions);
 
     const grid = wbElement('div','overview-system-grid workbench-cards');
     const showLocations=workbenchOverview.scope==='all'&&new Set(groups.flatMap(group=>[...group.locations])).size>1;
@@ -501,7 +521,7 @@ function renderWorkbenchOverview(visible) {
     if (groups.length) panel.append(grid);
     if (workbenchOverview.error || !groups.length) {
         const note=wbElement('p','overview-note');note.id='overview-note';
-        note.textContent=workbenchOverview.error ? workbenchText('资料读取失败：','Could not read artwork: ')+workbenchOverview.error : workbenchText('还没有游戏。打开「游戏文件」开始。','No games yet. Open Game files to start.');
+        note.textContent=workbenchOverview.error ? workbenchText('资料读取失败：','Could not read artwork: ')+workbenchOverview.error : workbenchText('还没有收录游戏。点「扫描新增游戏」查找 ROM，也可以通过「游戏文件」导入。','No games listed. Scan for ROMs or import them in Game files.');
         panel.append(note);
     }
     if (workbenchOverview.error) {const retry=wbElement('button','btn btn-muted',workbenchText('重新读取','Retry'));retry.onclick=refreshWorkbenchOverview;panel.append(retry);}
@@ -512,9 +532,9 @@ function renderWorkbenchChrome(state) {
         const button=document.querySelector(selector);
         if(button?.lastChild?.nodeType===3)button.lastChild.textContent=workbenchText(zh,en);
     }
-    document.getElementById('workbench-device').setAttribute('aria-label',currentDeviceScan?.connected ? workbenchText('设备详情','Device details') : workbenchText('连接掌机','Connect handheld'));
-    document.getElementById('workbench-device').title=currentDeviceScan?.connected ? workbenchText('查看设备详情与切换游戏库','Device details and switch library') : workbenchText('检测与连接掌机','Detect and connect handheld');
-    const deviceName=!currentDeviceScan?.connected ? workbenchText('连接掌机','Connect handheld') : currentDeviceScan.transport==='local' ? workbenchText('本地游戏库','Local library') : currentDeviceScan.device?.model?.replaceAll('_',' ') || workbenchText('当前掌机','Handheld');
+    document.getElementById('workbench-device').setAttribute('aria-label',currentDeviceScan?.connected ? workbenchText('设备详情','Device details') : workbenchText('打开游戏库','Open a library'));
+    document.getElementById('workbench-device').title=currentDeviceScan?.connected ? workbenchText('查看设备详情与切换游戏库','Device details and switch library') : workbenchText('选择游戏库','Choose library');
+    const deviceName=!currentDeviceScan?.connected ? workbenchText('打开游戏库','Open a library') : currentDeviceScan.transport==='local' ? workbenchText('本地游戏库','Local library') : currentDeviceScan.device?.model?.replaceAll('_',' ') || workbenchText('当前掌机','Handheld');
     document.getElementById('topbar-device-name').textContent=deviceName;
     const connection=document.getElementById('workbench-connection');connection.textContent=currentDeviceScan?.connected ? workbenchText('已连接','Connected') : workbenchText('未连接','Disconnected');connection.classList.toggle('connected',Boolean(currentDeviceScan?.connected));
     const hasDevicePaths=workbenchOverview.data?.playlists.some(p=>p.locations.internal||p.locations.card);
@@ -728,6 +748,25 @@ document.addEventListener('DOMContentLoaded',()=>{
 });
 
 const autoScanState={busy:false,job:null,previewId:null,plan:null,root:'',generation:0};
+function addScanRoot(path, label=path) {
+    const roots=document.getElementById('auto-scan-roots');
+    const existing=[...roots.querySelectorAll('input')].find(input=>input.value===path);
+    if(existing){existing.checked=true;existing.onchange();return;}
+    const row=wbElement('label','auto-scan-root');
+    const input=document.createElement('input');
+    input.type='checkbox';input.value=path;input.checked=true;row.title=path;
+    input.onchange=()=>{
+        autoScanState.previewId=null;
+        document.getElementById('auto-scan-apply').hidden=true;
+        document.getElementById('auto-scan-start').hidden=false;
+        document.getElementById('auto-scan-start').disabled=!roots.querySelector('input:checked');
+        document.getElementById('auto-scan-manual').hidden=false;
+        document.getElementById('auto-scan-results').replaceChildren();
+        document.getElementById('auto-scan-status').textContent=uiText('选择扫描范围后开始分析。');
+    };
+    row.append(input,wbElement('span','',label));roots.append(row);
+    input.onchange();
+}
 async function openAutoScan(){
     if(workbench.operation)return;
     const root=document.getElementById('retroarch_root').value;
@@ -738,13 +777,26 @@ async function openAutoScan(){
     const roots=document.getElementById('auto-scan-roots');roots.replaceChildren();document.getElementById('auto-scan-start').disabled=true;
     showModal(document.getElementById('auto-scan-dialog'));
     try{
-        const data=await desktopRequest('/api/library/sources');if(generation!==autoScanState.generation)return;
         const serial=root.startsWith('mtp://')?root.split('/')[2]:null;
-        const sources=serial?data.sources.filter(s=>s.transport==='mtp'&&s.path.split('/')[2]===serial):[{path:root.replace(/[\\/][^\\/]+[\\/]?$/,''),label:uiText('本地游戏目录（游戏库同级）')}];
-        const unique=new Set();
-        for(const source of sources){const path=serial?source.path.split('/').slice(0,4).join('/')+'/':source.path;if(unique.has(path))continue;unique.add(path);
-            const label=wbElement('label','auto-scan-root');const input=document.createElement('input');input.type='checkbox';input.value=path;input.checked=true;input.onchange=()=>{autoScanState.previewId=null;document.getElementById('auto-scan-apply').hidden=true;document.getElementById('auto-scan-start').hidden=false;document.getElementById('auto-scan-manual').hidden=false;document.getElementById('auto-scan-results').replaceChildren();};label.append(input,wbElement('span','',source.label||uiText('设备存储')));roots.append(label);
+        const sources = [];
+        if (serial) {
+            const data=await desktopRequest('/api/library/sources');
+            if(generation!==autoScanState.generation)return;
+            for(const item of data.sources.filter(s=>s.transport==='mtp'&&s.path.split('/')[2]===serial)){
+                sources.push({path:item.path.split('/').slice(0,4).join('/')+'/',label:item.label||uiText('设备存储')});
+            }
+        } else {
+            sources.push({path:root,label:workbenchText('游戏库内（含子目录）','Inside library, including subfolders')});
+            const parent=root.replace(/[\\/][^\\/]+[\\/]?$/,'');
+            if(parent && !/^[a-z]:$/i.test(parent) && parent!==root)
+                sources.push({path:parent,label:workbenchText('同级的 ROM 和主机目录','Sibling ROM and console folders')});
+            const picker=wbElement('button','btn btn-small btn-muted',workbenchText('添加游戏目录','Add ROM folder'));
+            picker.type='button';
+            picker.onclick=()=>openFilePicker('auto-scan-folder',true,{localOnly:true});
+            roots.append(picker);
+            document.getElementById('auto-scan-folder').value=root;
         }
+        for(const source of sources) addScanRoot(source.path,source.label);
         if(!sources.length)throw new Error(uiText('没有可扫描的存储，请确认掌机已选择文件传输。'));
         document.getElementById('auto-scan-start').disabled=false;
     }catch(error){document.getElementById('auto-scan-status').textContent=error.message;}
@@ -793,6 +845,15 @@ async function previewAutoScan(){
             return article;
         };
         for(const row of fresh)rows.append(resultRow(row));
+        const paths = result.rows.flatMap(row=>row.new_paths||[]);
+        const missing = (result.missing||[]).map(item=>item.playlist+' · '+item.path);
+        for(const [label,items] of [[workbenchText('未收录的游戏','Unlisted games'),paths],
+                [workbenchText('原列表中找不到文件的路径（保留条目）','Missing original files (entries kept)'),missing]]) {
+            if (!items.length) continue;
+            const section=wbElement('details','auto-scan-more');
+            section.append(wbElement('summary','',label + ' · ' + items.length),wbElement('pre','scan-paths',items.join('\n')));
+            rows.append(section);
+        }
         const duplicates=result.rows.flatMap(row=>(row.format_duplicates||[]).map(dup=>({target:row.target,system:row.system,dup})));
         if(duplicates.length){
             const section=wbElement('details','auto-scan-more auto-scan-duplicates');section.open=true;
@@ -836,18 +897,19 @@ async function previewAutoScan(){
         }
         if(result.unclassified.length){
             const more=wbElement('details','auto-scan-more');
-            more.append(wbElement('summary','',workbenchText(`${result.unclassified.length} 个目录无法识别主机`,`${result.unclassified.length} folders could not be identified`)));
+            more.append(wbElement('summary','',workbenchText(`${result.unclassified.length} 项未扫描`,`${result.unclassified.length} items skipped`)));
             for(const row of result.unclassified){
                 const article=wbElement('div','auto-scan-result');const details=wbElement('div','');
                 const leaf=row.directory.split(/[\\/]/).filter(Boolean).pop()||row.directory;
-                const reason=row.kind==='conflict'
+                const reason=row.kind==='invalid' ? workbenchText('列表读取失败，保留原文件','Unreadable playlist, original kept')+' · '+row.reason
+                    :row.kind==='conflict'
                     ?workbenchText('列表归属有冲突，已跳过。请手动指定主机和目标列表。','Conflicting playlists. Choose the system and playlist manually.')
                     :row.kind==='unsupported'
                     ?workbenchText(`${row.label||leaf} 没有可用的 Android RetroArch 核心，建议使用专用模拟器`,`${row.label||leaf} has no Android RetroArch core — a dedicated emulator app is needed`)
                     :row.kind==='android_path'
                     ?workbenchText('系统已识别，但无法确定掌机中的实际路径；可关闭对话框后用「手动指定目录」添加一次','System recognized, but the on-device path could not be resolved — add it once via “Choose folder manually”')
                     :workbenchText('目录名称未识别，可关闭对话框后用「手动指定目录」添加','Folder name not recognized — add it via “Choose folder manually”');
-                details.append(wbElement('strong','',leaf),wbElement('small','',reason));
+                details.append(wbElement('strong','',row.directory),wbElement('small','',reason));
                 article.append(details);more.append(article);
             }
             rows.append(more);
@@ -855,9 +917,10 @@ async function previewAutoScan(){
         const count = fresh.reduce((n,r)=>n+r.added,0);
         const repairs = fresh.filter(row=>row.repaired || row.core_changed).length;
         const notes = [workbenchText(`扫描完成：新增 ${count} 个游戏`, `Scan complete: ${count} new games`)];
+        if (missing.length) notes.push(workbenchText('原列表失效路径 ' + missing.length, 'Missing original files ' + missing.length));
         if (repairs) notes.push(workbenchText(`${repairs} 个列表可修复`, `${repairs} playlists can be repaired`));
         if (duplicates.length) notes.push(workbenchText(`${duplicates.length} 个已有其他格式（默认跳过）`, `${duplicates.length} duplicates skipped by default`));
-        if (result.unclassified.length) notes.push(workbenchText(`${result.unclassified.length} 个目录待确认`, `${result.unclassified.length} folders need review`));
+        if (result.unclassified.length) notes.push(workbenchText(`${result.unclassified.length} 项待确认`, `${result.unclassified.length} items need review`));
         if (fresh.length || duplicates.length) notes.push(workbenchText('请先退出 RetroArch。更新前会在本机备份原列表。', 'Close RetroArch first. Existing playlists will be backed up locally.'));
         document.getElementById('auto-scan-status').textContent = notes.join(' · ');
         document.getElementById('auto-scan-apply').textContent = workbenchText('确认更新','Apply changes');

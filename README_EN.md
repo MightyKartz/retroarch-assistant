@@ -6,6 +6,12 @@ A RetroArch game library and handheld management assistant. Scan games, organize
 
 The game library now includes a cover grid, a detailed list and a docked game inspector. Select multiple games to complete only their metadata or remove their playlist entries while keeping ROMs, artwork and saves. **Add games** opens an inline source/preview/destination workspace for verified file copies. Display-name edits preserve ROM filenames, core settings and existing artwork. Playlist writes are verified before and after replacement; completed changes are permanent and are not silently rolled back.
 
+## Open a PC pack
+
+Choose **RetroArch on PC** and open the folder containing `retroarch.cfg`. Use **Scan for new games** to compare ROMs with existing playlists. Add a ROM folder if your games are elsewhere. Review new games, missing files and skipped folders. Close RetroArch before applying updates.
+
+To keep your game names, uncheck automatic completion after import and choose **Fill missing covers** in All systems. **Completion history** shows the destination, results by playlist and reasons for incomplete work.
+
 ## Features
 
 - System-based game library with real artwork, search and storage filters.
