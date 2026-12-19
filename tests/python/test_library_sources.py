@@ -196,3 +196,24 @@ def test_usb_only_deduplicates_adb_serial_case_insensitively(tmp_path, monkeypat
     result = sources.discover(local_candidates=[], use_adb=True)
     assert len(result['sources']) == 1
     assert result['sources'][0]['status'] == 'unauthorized'
+
+
+def test_default_scan_candidates_include_steam_flatpak_and_windows_appdata(tmp_path, monkeypatch):
+    monkeypatch.setattr(sources.scanner.Path, 'home', lambda: tmp_path)
+    monkeypatch.setenv('APPDATA', str(tmp_path / 'AppData' / 'Roaming'))
+    monkeypatch.setenv('ProgramFiles(x86)', str(tmp_path / 'Program Files (x86)'))
+    monkeypatch.setenv('ProgramFiles', str(tmp_path / 'Program Files'))
+    monkeypatch.setattr(sources.scanner, '_windows_drive_roots', lambda: [tmp_path / 'D'])
+    paths = {entry['path'] for entry in sources.scanner.default_scan_candidates()}
+    expected = {
+        str(tmp_path / 'Library' / 'Application Support' / 'RetroArch'),
+        str(tmp_path / 'Library' / 'Application Support' / 'Steam' / 'steamapps' / 'common' / 'RetroArch'),
+        str(tmp_path / '.config' / 'retroarch'),
+        str(tmp_path / '.var' / 'app' / 'org.libretro.RetroArch' / 'config' / 'retroarch'),
+        str(tmp_path / '.local' / 'share' / 'Steam' / 'steamapps' / 'common' / 'RetroArch'),
+        str(tmp_path / '.steam' / 'steam' / 'steamapps' / 'common' / 'RetroArch'),
+        str(tmp_path / 'AppData' / 'Roaming' / 'RetroArch'),
+        str(tmp_path / 'Program Files (x86)' / 'Steam' / 'steamapps' / 'common' / 'RetroArch'),
+        str(tmp_path / 'D' / 'SteamLibrary' / 'steamapps' / 'common' / 'RetroArch'),
+    }
+    assert expected <= paths

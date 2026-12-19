@@ -1,18 +1,24 @@
-## 4.3.0 · Linux / Steam Deck 桌面版（AppImage）
+## 4.3.1 · 自动检测三端默认 RetroArch 目录
 
-- 新增 Linux x64 独立桌面窗口安装包（`RetroArchAssistant-Linux-x64.AppImage`），内置 Qt6 WebEngine 与 ADB，Steam Deck 桌面模式及主流 Linux 发行版勾选可执行权限后即可双击启动，无需手动敲命令行或添加到 Steam 库。
-- Linux 桌面版支持无图形环境或缺少 WebView 运行时自动回退至默认浏览器启动，保留 `--browser` / `--no-browser` / `--window` 启动参数，并继续提供轻量命令行包（`RetroArchAssistant-Linux-x64.tar.gz`）。
-- 延续 4.2.0 的 PC 整合包识别、多层目录扫描、批量补全封面及补全记录等全部能力。
+- 补齐 Windows、macOS 和 Linux / Steam Deck 常见默认安装路径的自动检测，打开应用即可直接识别，无需手动翻找目录：
+  - Windows：新增 `%APPDATA%\RetroArch`、`%ProgramFiles(x86)%\Steam\steamapps\common\RetroArch`、`%ProgramFiles%\Steam\steamapps\common\RetroArch` 及各盘符 `SteamLibrary\steamapps\common\RetroArch`。
+  - macOS：新增 `~/Library/Application Support/Steam/steamapps/common/RetroArch`。
+  - Linux / Steam Deck：新增 Flatpak / EmuDeck（`~/.var/app/org.libretro.RetroArch/config/retroarch`）、Steam（`~/.local/share/Steam/steamapps/common/RetroArch`、`~/.steam/steam/steamapps/common/RetroArch`）及挂载盘 `steamapps/common/RetroArch`。
+- 补充对应跨平台默认路径的单元测试。
+- 延续 4.3.0 的 Linux / Steam Deck 桌面版（`RetroArchAssistant-Linux-x64.AppImage`）及 4.2.0 全部功能。
 
-请先退出 RetroArch 再确认写入修改。Steam Deck 用户请在桌面模式打开「本地目录」，定位至 Steam 版或 Flatpak / EmuDeck 的 RetroArch 目录。
+请先退出 RetroArch 再确认写入修改。Steam Deck 用户切到桌面模式并勾选可执行权限后即可双击启动。
 
-## 4.3.0 · Linux / Steam Deck Desktop AppImage
+## 4.3.1 · Improved RetroArch Auto-Detection
 
-- Added a standalone Linux x64 desktop package (`RetroArchAssistant-Linux-x64.AppImage`) bundling Qt6 WebEngine and ADB. Mark it executable and double-click to launch in Steam Deck Desktop Mode or standard Linux desktops without running terminal commands.
-- Automatically falls back to the default browser when a display server or WebView runtime is unavailable (`--browser`, `--no-browser`, and `--window` flags remain supported), alongside the lightweight Linux CLI archive (`RetroArchAssistant-Linux-x64.tar.gz`).
-- Includes all 4.2.0 PC library discovery, nested ROM scanning, cover-only completion, and completion history features.
+- Added automatic discovery for common default RetroArch install locations across Windows, macOS, and Linux / Steam Deck:
+  - Windows: `%APPDATA%\RetroArch`, `%ProgramFiles(x86)%\Steam\steamapps\common\RetroArch`, `%ProgramFiles%\Steam\steamapps\common\RetroArch`, and `SteamLibrary\steamapps\common\RetroArch` on detected drives.
+  - macOS: `~/Library/Application Support/Steam/steamapps/common/RetroArch`.
+  - Linux / Steam Deck: Flatpak / EmuDeck (`~/.var/app/org.libretro.RetroArch/config/retroarch`), Steam (`~/.local/share/Steam/steamapps/common/RetroArch`, `~/.steam/steam/steamapps/common/RetroArch`), and mounted `steamapps/common/RetroArch` libraries.
+- Added unit tests covering all newly added cross-platform candidate paths.
+- Includes the 4.3.0 Linux / Steam Deck desktop AppImage (`RetroArchAssistant-Linux-x64.AppImage`) and all 4.2.0 features.
 
-Close RetroArch before applying changes. On Steam Deck, launch in Desktop Mode and open your local RetroArch directory.
+Close RetroArch before applying changes. On Steam Deck, mark the AppImage executable in Desktop Mode and double-click to launch.
 
 ## 下载与使用
 
