@@ -1,8 +1,10 @@
 # RetroArch 助手
 
-[English](README_EN.md) · [下载安装包](https://github.com/MightyKartz/retroarch-assistant/releases/latest)
+[English](README_EN.md) · **[下载最新版：Windows / macOS / Linux](https://github.com/MightyKartz/retroarch-assistant/releases/latest)**
 
 RetroArch 游戏库与掌机管理工具。扫描游戏、整理列表、补全资料，管理你的掌机游戏库。双击启动，在独立应用窗口中管理本地、SD 卡或 USB Android 掌机上的游戏库，无需安装 Python、Node.js 或 Xcode。
+
+**[v4.3.1 新增](https://github.com/MightyKartz/retroarch-assistant/releases/tag/v4.3.1)：** 自动检测 Windows、macOS 和 Linux 上常见的 RetroArch 安装目录，包括 Steam 和 Flatpak。游戏库放在其他位置时，仍可手动选择。
 
 ## 打开 PC 整合包
 
@@ -32,8 +34,10 @@ RetroArch 游戏库与掌机管理工具。扫描游戏、整理列表、补全�
 | Windows 便携版 | `RetroArchAssistant-Windows-x64-Portable.zip` | 完整解压，双击 `RetroArchAssistant.exe` |
 | Mac M 系列 | `RetroArchAssistant-macOS-arm64.dmg` | 打开，拖入“应用程序”，启动 RetroArch 助手 |
 | Mac Intel | `RetroArchAssistant-macOS-x64.dmg` | 同上 |
-| Linux / Steam Deck x64（桌面版） | `RetroArchAssistant-Linux-x64.AppImage` | 右键勾选“允许作为程序执行”（或 `chmod +x`），双击启动 |
+| Linux x64（桌面版） | `RetroArchAssistant-Linux-x64.AppImage` | 右键勾选“允许作为程序执行”（或 `chmod +x`），双击启动 |
 | Linux x64（命令行） | `RetroArchAssistant-Linux-x64.tar.gz` | 解压，运行 `./retroarch-assistant --help` |
+
+Linux 桌面版已通过自动构建与启动检查；Steam Deck 尚未做实机验证。
 
 **当前 GitHub 自动构建的 macOS / Windows 包未做发行证书签名，macOS 未公证。** 首次打开可能被系统拦截；请先核对下载来源，再按 [Apple 官方说明](https://support.apple.com/102445) 或 [Windows 安全说明](https://support.microsoft.com/en-us/windows/security/threat-malware-protection/smart-app-control-frequently-asked-questions)处理。企业策略或 Smart App Control 可能阻止运行，不建议关闭系统防护。
 

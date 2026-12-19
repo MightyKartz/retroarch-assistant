@@ -1,8 +1,10 @@
 # RetroArch Assistant
 
-[中文](README.md) · [Download](https://github.com/MightyKartz/retroarch-assistant/releases/latest)
+[中文](README.md) · **[Download for Windows, macOS, or Linux](https://github.com/MightyKartz/retroarch-assistant/releases/latest)**
 
 A RetroArch game library and handheld management assistant. Scan games, organize playlists, and complete names and artwork in a standalone desktop window. Launch the desktop package with a double click; Python, Node.js and Xcode are not required.
+
+**[New in v4.3.1](https://github.com/MightyKartz/retroarch-assistant/releases/tag/v4.3.1):** The app detects common RetroArch install locations on Windows, macOS, and Linux, including Steam and Flatpak. You can still select a custom library folder.
 
 The game library now includes a cover grid, a detailed list and a docked game inspector. Select multiple games to complete only their metadata or remove their playlist entries while keeping ROMs, artwork and saves. **Add games** opens an inline source/preview/destination workspace for verified file copies. Display-name edits preserve ROM filenames, core settings and existing artwork. Playlist writes are verified before and after replacement; completed changes are permanent and are not silently rolled back.
 
@@ -33,8 +35,10 @@ Download a **Release asset**, not the Source code archive. Public downloads do n
 | Windows portable | `RetroArchAssistant-Windows-x64-Portable.zip` | Extract everything, open `RetroArchAssistant.exe` |
 | Apple Silicon Mac | `RetroArchAssistant-macOS-arm64.dmg` | Drag RetroArch Assistant to Applications, then open |
 | Intel Mac | `RetroArchAssistant-macOS-x64.dmg` | Same as above |
-| Linux / Steam Deck x64 Desktop | `RetroArchAssistant-Linux-x64.AppImage` | Mark executable (or `chmod +x`), then double-click to launch |
+| Linux x64 desktop | `RetroArchAssistant-Linux-x64.AppImage` | Mark executable (or `chmod +x`), then double-click to launch |
 | Linux x64 CLI | `RetroArchAssistant-Linux-x64.tar.gz` | Extract, run `./retroarch-assistant --help` |
+
+The Linux desktop package passed CI build and smoke tests. It has not been tested on Steam Deck hardware.
 
 GitHub-built Windows/macOS packages currently have no distribution certificate signature; macOS builds are not notarized. System security may block first launch. Consult [Apple](https://support.apple.com/102445) or [Microsoft](https://support.microsoft.com/en-us/windows/security/threat-malware-protection/smart-app-control-frequently-asked-questions). Corporate policies and Smart App Control can prevent execution; disabling protection is not recommended.
 
