@@ -9,6 +9,7 @@ import zipfile
 ARCHIVES = {
     'darwin': ('darwin', 'df21339b9371fef9b19264404338dc686f59a88a1dce634b963da344909001d6'),
     'win32': ('windows', '89d108360a3bf2924d3bea837239edaccc22fd6ff5befd3787c4348a9fe4f09d'),
+    'linux': ('linux', '214548146cadb2ca3508143d8a1d4be4c59de5bb837253e3ede89ed74cf450d1'),
 }
 
 

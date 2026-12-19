@@ -97,9 +97,19 @@ def _install_webcontent_recovery(delegate_cls=None, max_reloads=3, window_second
     return True
 
 
+def _linux_gui_backend():
+    for module in ('PyQt6.QtWebEngineWidgets', 'PySide6.QtWebEngineWidgets'):
+        try:
+            __import__(module)
+            return 'qt'
+        except Exception:
+            continue
+    return None
+
+
 def run_window():
-    if sys.platform not in ('darwin', 'win32'):
-        raise RuntimeError('独立窗口预览仅支持 macOS 和 Windows。')
+    if sys.platform not in ('darwin', 'win32', 'linux'):
+        raise RuntimeError('独立窗口预览仅支持 macOS、Windows 和 Linux。')
 
     import webview
 
@@ -242,8 +252,9 @@ def run_window():
                 print('网页内容恢复绑定失败：' + str(error), flush=True)
         service.start()
         try:
+            gui = 'edgechromium' if sys.platform == 'win32' else (_linux_gui_backend() if sys.platform == 'linux' else None)
             webview.start(
-                started, gui='edgechromium' if sys.platform == 'win32' else None,
+                started, gui=gui,
                 private_mode=False, storage_path=str(app_paths.cache_dir() / 'webview'),
                 # Opt-in only: the Web Inspector is a local debugging surface.
                 debug=bool(os.environ.get('RETROARCH_ASSISTANT_DEBUG')),

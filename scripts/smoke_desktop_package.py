@@ -236,16 +236,26 @@ def check_dmg(package, workspace, window_preview=False):
     check_binary(bundle / 'Contents/MacOS' / BINARY_NAME, workspace, window_preview)
 
 
+def check_appimage(package, workspace, window_preview=False):
+    extract_dir = workspace / 'extracted appimage'
+    extract_dir.mkdir()
+    run([str(package), '--appimage-extract'], cwd=extract_dir)
+    check_binary(extract_dir / 'squashfs-root' / 'AppRun', workspace, window_preview)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument('--installer', type=Path)
     group.add_argument('--dmg', type=Path)
+    group.add_argument('--appimage', type=Path)
     group.add_argument('--binary', type=Path)
     parser.add_argument('--window-preview', action='store_true', help='Also launch and verify the embedded WebView')
     args = parser.parse_args()
-    package = (args.installer or args.dmg or args.binary).resolve(strict=True)
-    if args.installer and sys.platform != 'win32' or args.dmg and sys.platform != 'darwin':
+    package = (args.installer or args.dmg or args.appimage or args.binary).resolve(strict=True)
+    if (args.installer and sys.platform != 'win32'
+            or args.dmg and sys.platform != 'darwin'
+            or args.appimage and sys.platform != 'linux'):
         parser.error('Run the package check on its target operating system')
     # Retain failure logs for local/CI diagnosis; remove successful temporary data.
     workspace = Path(tempfile.mkdtemp(prefix='plcn-package-smoke-')).resolve()
@@ -255,6 +265,8 @@ def main():
             check_installer(package, workspace, args.window_preview)
     elif args.dmg:
         check_dmg(package, workspace, args.window_preview)
+    elif args.appimage:
+        check_appimage(package, workspace, args.window_preview)
     else:
         check_binary(package, workspace, args.window_preview)
     if args.window_preview:

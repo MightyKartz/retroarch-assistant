@@ -211,6 +211,9 @@ def test_desktop_launcher_restores_streams_after_service_exit(desktop_home, monk
     ('darwin', [], True, 'window'),
     ('win32', [], True, 'window'),
     ('win32', [], False, 'browser'),
+    ('linux', [], True, 'window'),
+    ('linux', [], False, 'browser'),
+    ('linux', ['--browser'], True, 'browser'),
     ('darwin', ['--browser'], True, 'browser'),
     ('darwin', ['--no-browser'], True, 'headless'),
 ])
@@ -225,6 +228,7 @@ def test_desktop_entry_uses_platform_window_unless_overridden(desktop_home, monk
     monkeypatch.setattr(desktop.app_paths, 'user_data_dir', lambda: desktop_home)
     monkeypatch.setattr(sys, 'platform', platform)
     monkeypatch.setattr(desktop, 'webview2_available', lambda: runtime)
+    monkeypatch.setattr(desktop, 'linux_window_available', lambda: runtime)
     monkeypatch.setattr(desktop_window, 'run_window', lambda: launches.append('window'))
     monkeypatch.setattr(server, 'run_server',
                         lambda open_browser: launches.append('browser' if open_browser else 'headless'))

@@ -61,6 +61,46 @@ def main():
         if args.installer:
             compiler = shutil.which('ISCC') or r'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
             run([compiler, '/DAppVersion=' + APP_VERSION, 'packaging/windows.iss'])
+    elif sys.platform == 'linux':
+        appimagetool = os.environ.get('APPIMAGETOOL') or shutil.which('appimagetool') or shutil.which('appimagetool-x86_64.AppImage')
+        if not appimagetool:
+            raise RuntimeError('appimagetool is required to build the Linux AppImage; set APPIMAGETOOL or add it to PATH')
+        with tempfile.TemporaryDirectory(prefix='plcn-appimage-') as temporary:
+            appdir = Path(temporary) / f'{BINARY_NAME}.AppDir'
+            usr_bin = appdir / 'usr' / 'bin'
+            shutil.copytree(Path('dist') / BINARY_NAME, usr_bin, symlinks=True)
+            icon_source = Path('packaging/icons/app-icon.png')
+            shutil.copy2(icon_source, appdir / 'retroarch-assistant.png')
+            shutil.copy2(icon_source, appdir / '.DirIcon')
+            desktop_entry = '\n'.join([
+                '[Desktop Entry]',
+                'Type=Application',
+                f'Name={ENGLISH_NAME}',
+                'Name[zh_CN]=RetroArch 助手',
+                'Comment=RetroArch game library and handheld manager',
+                'Comment[zh_CN]=RetroArch 游戏库与掌机管理工具',
+                f'Exec={BINARY_NAME}',
+                'Icon=retroarch-assistant',
+                'Categories=Game;Utility;',
+                'Terminal=false',
+                'StartupWMClass=RetroArchAssistant',
+                '',
+            ])
+            (appdir / 'retroarch-assistant.desktop').write_text(desktop_entry, encoding='utf-8')
+            apprun = appdir / 'AppRun'
+            apprun.write_text(
+                '#!/bin/sh\n'
+                'set -e\n'
+                'HERE="$(dirname "$(readlink -f "$0")")"\n'
+                'export QTWEBENGINE_DISABLE_SANDBOX="${QTWEBENGINE_DISABLE_SANDBOX:-1}"\n'
+                f'exec "$HERE/usr/bin/{BINARY_NAME}" "$@"\n',
+                encoding='utf-8',
+            )
+            apprun.chmod(0o755)
+            output = Path(f'dist/{BINARY_NAME}-Linux-{args.arch}.AppImage').resolve()
+            env = dict(os.environ, ARCH='aarch64' if args.arch == 'arm64' else 'x86_64', APPIMAGE_EXTRACT_AND_RUN='1')
+            run([appimagetool, '--no-appstream', str(appdir), str(output)], env=env)
+            output.chmod(0o755)
 
 
 if __name__ == '__main__':

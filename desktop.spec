@@ -32,11 +32,16 @@ if sys.platform == 'darwin':
                 mtp_notices.append((str(license_file), 'licenses/' + dependency))
                 break
 
+linux_hiddenimports = (
+    ['webview.platforms.qt', 'qtpy', 'PyQt6.QtWebEngineWidgets', 'PyQt6.QtWebChannel']
+    if sys.platform == 'linux' else []
+)
+
 a = Analysis(
     ['src/desktop.py'], pathex=['src'], binaries=adb_binaries + mtp_binaries,
     # Bundle the complete UI directory, including the split CSS and domain scripts.
     datas=[('src/templates', 'src/templates'), ('data/rom-name-cn', 'data/rom-name-cn'), ('data/libretro-db', 'data/libretro-db')] + adb_notices + mtp_notices,
-    hiddenimports=['tkinter', 'tkinter.filedialog', 'tkinter.messagebox'],
+    hiddenimports=['tkinter', 'tkinter.filedialog', 'tkinter.messagebox'] + linux_hiddenimports,
     hookspath=[], hooksconfig={}, runtime_hooks=[], excludes=[], noarchive=False,
 )
 # Source-control and AppleDouble metadata are not runtime resources. In
