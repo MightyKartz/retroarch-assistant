@@ -1,6 +1,7 @@
 """No-console desktop entry; CLI remains available through retroarch_assistant.py."""
 import argparse
 import json
+import os
 from pathlib import Path
 import sys
 import traceback
@@ -23,6 +24,22 @@ def webview2_available():
             continue
         if version and version != '0.0.0.0':
             return True
+    return False
+
+
+def linux_window_available():
+    if not (os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY')):
+        return False
+    try:
+        import webview  # noqa: F401
+    except Exception:
+        return False
+    for module in ('PyQt6.QtWebEngineWidgets', 'PySide6.QtWebEngineWidgets', 'gi'):
+        try:
+            __import__(module)
+            return True
+        except Exception:
+            continue
     return False
 
 
@@ -55,7 +72,7 @@ def main():
         import tkinter
         import server
         import data_pack
-        if sys.platform in ('darwin', 'win32') and getattr(sys, 'frozen', False):
+        if sys.platform in ('darwin', 'win32', 'linux') and getattr(sys, 'frozen', False):
             import webview
         assert (app_paths.resource_root() / 'src/templates/plcn.html').is_file()
         assert all((app_paths.resource_root() / 'src/templates' / name).is_file()
@@ -92,11 +109,16 @@ def main():
     with log_path.open('a', encoding='utf-8', buffering=1) as log:
         sys.stdout = sys.stderr = log
         try:
-            use_window = args.window or (not (args.browser or args.no_browser) and sys.platform in ('darwin', 'win32'))
+            use_window = args.window or (not (args.browser or args.no_browser) and sys.platform in ('darwin', 'win32', 'linux'))
             if use_window and sys.platform == 'win32' and not webview2_available():
                 if args.window:
                     raise RuntimeError('请安装 Microsoft Edge WebView2 Runtime，或使用 --browser 启动。')
                 print('WebView2 Runtime unavailable; opening the default browser')
+                use_window = False
+            if use_window and sys.platform == 'linux' and not linux_window_available():
+                if args.window:
+                    raise RuntimeError('当前 Linux 环境缺少图形显示或 WebView 运行时，请使用 --browser 启动。')
+                print('Linux desktop WebView unavailable; opening the default browser')
                 use_window = False
             if use_window:
                 from desktop_window import run_window

@@ -100,12 +100,28 @@ def default_scan_candidates():
     """Return shallow RetroArch root candidates without recursively walking drives."""
     home = Path.home()
     candidates = [
+        # macOS official & Steam
         home / "Library" / "Application Support" / "RetroArch",
+        home / "Library" / "Application Support" / "Steam" / "steamapps" / "common" / "RetroArch",
+        # Linux / Steam Deck native, Flatpak / EmuDeck, and Steam
         home / ".config" / "retroarch",
+        home / ".var" / "app" / "org.libretro.RetroArch" / "config" / "retroarch",
+        home / ".local" / "share" / "Steam" / "steamapps" / "common" / "RetroArch",
+        home / ".steam" / "steam" / "steamapps" / "common" / "RetroArch",
+        # Generic home / working directory
         home / "RetroArch",
         Path.cwd() / "RetroArch",
         Path.cwd() / "retroarch",
     ]
+
+    appdata = os.environ.get("APPDATA")
+    if appdata:
+        candidates.append(Path(appdata) / "RetroArch")
+
+    for program_files_key in ("ProgramFiles(x86)", "ProgramFiles"):
+        program_files = os.environ.get(program_files_key)
+        if program_files:
+            candidates.append(Path(program_files) / "Steam" / "steamapps" / "common" / "RetroArch")
 
     for drive in _windows_drive_roots():
         candidates.extend([
@@ -113,6 +129,7 @@ def default_scan_candidates():
             drive / "retroarch",
             drive / "retroarch" / "playlists",
             drive / "RetroArch" / "playlists",
+            drive / "SteamLibrary" / "steamapps" / "common" / "RetroArch",
         ])
 
     mount_roots = [Path("/Volumes"), Path("/run/media") / os.environ.get("USER", ""), Path("/media") / os.environ.get("USER", ""), Path("/mnt")]
@@ -128,6 +145,7 @@ def default_scan_candidates():
                     child / "retroarch",
                     child / "retroarch" / "playlists",
                     child / "RetroArch" / "playlists",
+                    child / "steamapps" / "common" / "RetroArch",
                 ])
         except OSError:
             continue

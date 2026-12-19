@@ -33,6 +33,7 @@ Download a **Release asset**, not the Source code archive. Public downloads do n
 | Windows portable | `RetroArchAssistant-Windows-x64-Portable.zip` | Extract everything, open `RetroArchAssistant.exe` |
 | Apple Silicon Mac | `RetroArchAssistant-macOS-arm64.dmg` | Drag RetroArch Assistant to Applications, then open |
 | Intel Mac | `RetroArchAssistant-macOS-x64.dmg` | Same as above |
+| Linux / Steam Deck x64 Desktop | `RetroArchAssistant-Linux-x64.AppImage` | Mark executable (or `chmod +x`), then double-click to launch |
 | Linux x64 CLI | `RetroArchAssistant-Linux-x64.tar.gz` | Extract, run `./retroarch-assistant --help` |
 
 GitHub-built Windows/macOS packages currently have no distribution certificate signature; macOS builds are not notarized. System security may block first launch. Consult [Apple](https://support.apple.com/102445) or [Microsoft](https://support.microsoft.com/en-us/windows/security/threat-malware-protection/smart-app-control-frequently-asked-questions). Corporate policies and Smart App Control can prevent execution; disabling protection is not recommended.

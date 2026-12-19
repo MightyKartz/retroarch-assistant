@@ -25,6 +25,6 @@ Intel Mac 使用 `--arch x64`。Windows 执行 `python scripts/package_desktop.p
 | --- | --- |
 | Windows x64 | `RetroArchAssistant-Windows-x64-Setup.exe`、`RetroArchAssistant-Windows-x64-Portable.zip` |
 | macOS | `RetroArchAssistant-macOS-arm64.dmg`、`RetroArchAssistant-macOS-x64.dmg` |
-| Linux x64 | `RetroArchAssistant-Linux-x64.tar.gz` |
+| Linux x64 | `RetroArchAssistant-Linux-x64.AppImage`、`RetroArchAssistant-Linux-x64.tar.gz` |
 
 CI 的 Windows / macOS 包没有发行证书签名，macOS 未公证。自动验收使用隔离配置，可验证包资源、启动和实例隔离。系统下载限制、真实 USB 设备、Finder 拖放、CHD 换盘及存档衔接需要另行实测。
