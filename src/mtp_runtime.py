@@ -12,6 +12,7 @@ from pathlib import Path
 import tempfile
 import sys
 import threading
+import time
 from urllib.parse import quote, unquote, urlsplit
 import uuid
 
@@ -50,6 +51,11 @@ _sessions = {}
 _lib = None
 _libc = None
 _device_list = []
+_lpl_read_cache = {}
+_LPL_CACHE_TTL = 15.0
+_obj_id_cache = {}
+_OBJ_ID_CACHE_TTL = 60.0
+_FAST_UPLOAD_VERIFY_THRESHOLD = 4 * 1024 * 1024
 
 
 def library():
@@ -159,6 +165,8 @@ def close():
                 library().LIBMTP_Release_Device(handle)
         _sessions.clear()
         _device_list.clear()
+        _lpl_read_cache.clear()
+        _obj_id_cache.clear()
 
 
 atexit.register(close)
@@ -315,29 +323,83 @@ def session(value):
             raise
 
 
+def _cache_dir_entries(serial, storage, parent_parts, entries):
+    now = time.monotonic()
+    prefix = tuple(parent_parts)
+    with _lock:
+        if len(_obj_id_cache) > 8000:
+            _obj_id_cache.clear()
+        for entry in entries:
+            name = entry.get('name')
+            if name and entry.get('id') is not None:
+                _obj_id_cache[(serial, storage, prefix + (name,))] = (now, entry)
+
+
+def _cached_object(serial, storage, parts):
+    key = (serial, storage, tuple(parts))
+    with _lock:
+        hit = _obj_id_cache.get(key)
+        if hit is not None and (time.monotonic() - hit[0]) < _OBJ_ID_CACHE_TTL:
+            return hit[1]
+    return None
+
+
+def _invalidate_obj_cache(value=None):
+    with _lock:
+        if value is None:
+            _obj_id_cache.clear()
+        else:
+            try:
+                serial, storage, parts = parse(value)
+                _obj_id_cache.pop((serial, storage, tuple(parts)), None)
+            except Exception:
+                _obj_id_cache.clear()
+
+
 def listing(value):
+    serial = parse(value)[0]
     with session(value) as (handle, storage, parts):
         parent = resolve(handle, storage, parts)
         if parent is None:
             return []
-        return children(handle, storage, parent['id'])
+        entries = children(handle, storage, parent['id'])
+        _cache_dir_entries(serial, storage, parts, entries)
+        return entries
 
 
 def child_listings(value, names):
     """Read sibling directories without resolving their shared parents again."""
+    serial = parse(value)[0]
     with session(value) as (handle, storage, parts):
-        parent = resolve(handle, storage, parts)
+        cached_parent = _cached_object(serial, storage, parts)
+        parent = cached_parent if cached_parent is not None else resolve(handle, storage, parts)
         if parent is None:
             return {name: [] for name in names}
         if not parent['folder']:
             raise ValueError('图片目录不是目录')
-        folders = {entry['name']: entry for entry in children(handle, storage, parent['id'])}
+        try:
+            parent_entries = children(handle, storage, parent['id'])
+        except Exception:
+            if cached_parent is None:
+                raise
+            _invalidate_obj_cache(value)
+            parent = resolve(handle, storage, parts)
+            if parent is None:
+                return {name: [] for name in names}
+            if not parent['folder']:
+                raise ValueError('图片目录不是目录')
+            parent_entries = children(handle, storage, parent['id'])
+        _cache_dir_entries(serial, storage, parts, parent_entries)
+        folders = {entry['name']: entry for entry in parent_entries}
         result = {}
         for name in names:
             entry = folders.get(name)
             if entry is not None and not entry['folder']:
                 raise ValueError('图片目录不是目录：' + name)
-            result[name] = children(handle, storage, entry['id']) if entry else []
+            sub_entries = children(handle, storage, entry['id']) if entry else []
+            if entry:
+                _cache_dir_entries(serial, storage, list(parts) + [name], sub_entries)
+            result[name] = sub_entries
         return result
 
 
@@ -395,22 +457,55 @@ def resolve(handle, storage, parts, create=False):
     return current
 
 
-def read(value):
+def _invalidate_lpl_cache(value=None):
+    with _lock:
+        if value is None:
+            _lpl_read_cache.clear()
+        else:
+            _lpl_read_cache.pop(value, None)
+
+
+def read(value, *, cached=False):
+    is_lpl = cached and str(value).lower().endswith('.lpl')
+    if is_lpl:
+        with _lock:
+            hit = _lpl_read_cache.get(value)
+            if hit is not None and (time.monotonic() - hit[0]) < _LPL_CACHE_TTL:
+                return hit[1]
+    serial = parse(value)[0]
     with session(value) as (handle, storage, parts):
-        entry = resolve(handle, storage, parts)
+        cached_entry = _cached_object(serial, storage, parts) if not is_lpl else None
+        entry = cached_entry if cached_entry is not None else resolve(handle, storage, parts)
         if entry is None:
             return None
         if entry['folder']:
             raise ValueError('目标是 MTP 目录')
-        with tempfile.TemporaryDirectory(prefix='plcn-mtp-read-') as temporary:
-            file = Path(temporary) / 'content'
-            if isinstance(handle, windows_mtp.Device):
-                handle.download(entry['id'], file, lambda: None, None)
-                if file.stat().st_size != entry['size']:
-                    raise RuntimeError('MTP 文件读取不完整')
-            elif library().LIBMTP_Get_File_To_File(handle, entry['id'], str(file).encode(), None, None):
-                raise RuntimeError('MTP 文件读取失败')
-            return file.read_bytes()
+        def _download_entry(target_entry):
+            with tempfile.TemporaryDirectory(prefix='plcn-mtp-read-') as temporary:
+                file = Path(temporary) / 'content'
+                if isinstance(handle, windows_mtp.Device):
+                    handle.download(target_entry['id'], file, lambda: None, None)
+                    if file.stat().st_size != target_entry['size']:
+                        raise RuntimeError('MTP 文件读取不完整')
+                elif library().LIBMTP_Get_File_To_File(handle, target_entry['id'], str(file).encode(), None, None):
+                    raise RuntimeError('MTP 文件读取失败')
+                return file.read_bytes()
+        try:
+            data = _download_entry(entry)
+        except Exception:
+            if cached_entry is None:
+                raise
+            _invalidate_obj_cache(value)
+            entry = resolve(handle, storage, parts)
+            if entry is None:
+                return None
+            if entry['folder']:
+                raise ValueError('目标是 MTP 目录')
+            data = _download_entry(entry)
+        if is_lpl:
+            with _lock:
+                _lpl_read_cache[value] = (time.monotonic(), data)
+        return data
 
 
 def upload(handle, storage, parent, name, content):
@@ -464,6 +559,8 @@ def write(value, content, expected, suffix=None):
 
     Returns the leftover `.plcn-*.old` URI when cleanup fails after the new
     content was verified, else None."""
+    _invalidate_lpl_cache(value)
+    _invalidate_obj_cache(value)
     with session(value) as (handle, storage, parts):
         before = read(value)
         if digest(before) != expected:
@@ -502,8 +599,8 @@ def write(value, content, expected, suffix=None):
                 return uri(parse(value)[0], storage, '/'.join(parts[:-1] + [old_name]))
 
 
-def materialize(value, cache_dir=None):
-    content = read(value)
+def materialize(value, cache_dir=None, *, cached=True):
+    content = read(value, cached=cached)
     if content is None:
         raise FileNotFoundError(value)
     root = Path(cache_dir) if cache_dir else app_paths.cache_dir() / 'mtp'
@@ -520,7 +617,7 @@ def read_playlist_summary(path):
     base = {'name': name, 'path': path, 'system': name[:-4], 'valid': False,
             'item_count': 0, 'transport': 'mtp'}
     try:
-        content = read(path)
+        content = read(path, cached=True)
         if content is None:
             raise ValueError('设备列表不存在')
         base['revision'] = digest(content)
@@ -644,17 +741,25 @@ def download_file(value,target,cancelled=lambda: None,on_bytes=None):
 
 
 def upload_file(value,source,expected,stage,cancelled=lambda: None,on_bytes=None):
-    """New files only: verified staging -> rename -> full readback. Unknown files stay untouched."""
+    """New files only: verified staging -> rename -> verify. Large files (>4 MiB) verify object id + size to avoid 3x USB transfers."""
     import chd_io
     cancelled()
+    _invalidate_obj_cache(value)
+    source_size = Path(source).stat().st_size
+    fast_verify = source_size > _FAST_UPLOAD_VERIFY_THRESHOLD
+    def need_expected():
+        nonlocal expected
+        if expected is None:
+            expected = chd_io.digest(str(source), cancelled)
+        return expected
     with session(value) as (handle, storage, parts):
-        current=chd_io.digest(value,cancelled,on_bytes)
-        if current is not None:
-            if current!=expected: raise ValueError('MTP 目标已有不同内容：'+value)
+        existing_target = resolve(handle, storage, parts)
+        if existing_target is not None:
+            if chd_io.digest(value,cancelled,on_bytes)!=need_expected(): raise ValueError('MTP 目标已有不同内容：'+value)
             return
         old_stage=resolve(handle,storage,parse(stage)[2])
         if old_stage:
-            if chd_io.digest(stage,cancelled,on_bytes)!=expected: raise ValueError('MTP 暂存文件需要人工核对：'+stage)
+            if chd_io.digest(stage,cancelled,on_bytes)!=need_expected(): raise ValueError('MTP 暂存文件需要人工核对：'+stage)
             ident=old_stage['id']
         else:
             parent=resolve(handle,storage,parts[:-1])
@@ -673,18 +778,26 @@ def upload_file(value,source,expected,stage,cancelled=lambda: None,on_bytes=None
                 metadata=library().LIBMTP_new_file_t()
                 metadata.contents.name=C.cast(_libc.strdup(parse(stage)[2][-1].encode()),C.c_char_p)
                 metadata.contents.parent,metadata.contents.storage=parent['id'],storage
-                metadata.contents.size,metadata.contents.type=Path(source).stat().st_size,44
+                metadata.contents.size,metadata.contents.type=source_size,44
                 try:
                     result=library().LIBMTP_Send_File_From_File(handle,str(source).encode(),metadata,C.cast(progress,C.c_void_p),None)
                     if errors: raise errors[0]
                     if result: raise RuntimeError('MTP 上传失败；暂存保留：'+stage)
                     ident=metadata.contents.id
                 finally: library().LIBMTP_destroy_file_t(metadata)
-            if chd_io.digest(stage,cancelled,on_bytes)!=expected: raise ValueError('MTP 暂存回读不一致')
+            if fast_verify:
+                staged_entry = resolve(handle, storage, parse(stage)[2])
+                if not staged_entry or staged_entry['id'] != ident or staged_entry.get('size') != source_size:
+                    raise ValueError('MTP 暂存大小校验不一致')
+            elif chd_io.digest(stage,cancelled,on_bytes)!=need_expected(): raise ValueError('MTP 暂存回读不一致')
         cancelled()
         if resolve(handle,storage,parts) is not None: raise ValueError('MTP 目标在上传期间出现')
         _rename(handle, ident, parts[-1])
-        if chd_io.digest(value,cancelled,on_bytes)!=expected: raise ValueError('MTP 目标回读校验失败')
+        if fast_verify:
+            final_entry = resolve(handle, storage, parts)
+            if not final_entry or final_entry['id'] != ident or final_entry.get('size') != source_size:
+                raise ValueError('MTP 目标重命名校验失败')
+        elif chd_io.digest(value,cancelled,on_bytes)!=need_expected(): raise ValueError('MTP 目标回读校验失败')
 
 
 def remove_file(value,expected,cancelled=lambda: None,expected_id=None):
@@ -734,10 +847,14 @@ def remove_file(value,expected,cancelled=lambda: None,expected_id=None):
         if still is not None:
             if still['id']!=entry['id']: raise chd_io.RemoveUnverified('路径已出现同名新对象：'+value)
             raise RuntimeError('MTP 移除失败' if failed else 'MTP 移除核对失败')
+        _invalidate_lpl_cache(value)
+        _invalidate_obj_cache(value)
 
 
 def rename_object(value, name):
     """Rename any MTP object (file or folder); returns the new URI."""
+    _invalidate_lpl_cache()
+    _invalidate_obj_cache()
     with session(value) as (handle, storage, parts):
         entry = resolve(handle, storage, parts)
         if entry is None:
@@ -756,6 +873,8 @@ def rename_object(value, name):
 
 def delete_object(value):
     """Delete one empty MTP folder object."""
+    _invalidate_lpl_cache()
+    _invalidate_obj_cache()
     with session(value) as (handle, storage, parts):
         entry = resolve(handle, storage, parts)
         if entry is None:

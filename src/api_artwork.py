@@ -1,7 +1,9 @@
 """Artwork HTTP handlers; request transport is owned by server.py."""
 from collections import OrderedDict
+import hashlib
 import mimetypes
 import os
+from pathlib import Path
 import shlex
 import subprocess
 import threading
@@ -13,8 +15,106 @@ from api_common import reply, background
 _PREVIEW_CACHE_LOCK = threading.Lock()
 _PREVIEW_CACHE = OrderedDict()
 _PREVIEW_CACHE_BYTES = 0
-_PREVIEW_CACHE_MAX_ITEMS = 256
-_PREVIEW_CACHE_MAX_BYTES = 32 * 1024 * 1024
+_PREVIEW_CACHE_MAX_ITEMS = 512
+_PREVIEW_CACHE_MAX_BYTES = 64 * 1024 * 1024
+_DISK_CACHE_MAX_BYTES = 256 * 1024 * 1024
+_ARTWORK_GENERATION = 1
+
+
+def preview_version(digest=''):
+    """Stable preview cache key; changes only when playlist or artwork changes."""
+    with _PREVIEW_CACHE_LOCK:
+        generation = _ARTWORK_GENERATION
+    token = str(digest or '0')[:12]
+    return f'read-{token}-{generation}'
+
+
+def _thumb_cache_dir():
+    import app_paths
+    directory = app_paths.cache_dir() / 'thumb_cache'
+    directory.mkdir(parents=True, exist_ok=True)
+    return directory
+
+
+def _disk_cache_path(target_path):
+    key = hashlib.sha256(str(target_path).encode('utf-8')).hexdigest()
+    return _thumb_cache_dir() / (key + '.bin')
+
+
+def _disk_cache_get(target_path):
+    try:
+        path = _disk_cache_path(target_path)
+        if not path.is_file():
+            return None
+        data = path.read_bytes()
+        if data:
+            os.utime(path, None)
+            return data
+    except OSError:
+        return None
+    return None
+
+
+def _disk_cache_put(target_path, content):
+    if not content or len(content) > 8 * 1024 * 1024:
+        return
+    try:
+        path = _disk_cache_path(target_path)
+        tmp = path.with_suffix('.tmp-' + str(os.getpid()) + '-' + str(threading.get_ident()))
+        tmp.write_bytes(content)
+        os.replace(tmp, path)
+    except OSError:
+        return
+    try:
+        directory = _thumb_cache_dir()
+        entries = []
+        total = 0
+        for child in directory.iterdir():
+            if child.suffix != '.bin':
+                continue
+            stat = child.stat()
+            total += stat.st_size
+            entries.append((stat.st_mtime, stat.st_size, child))
+        if total > _DISK_CACHE_MAX_BYTES:
+            entries.sort(key=lambda item: item[0])
+            for _, size, child in entries:
+                try:
+                    child.unlink(missing_ok=True)
+                    total -= size
+                except OSError:
+                    pass
+                if total <= int(_DISK_CACHE_MAX_BYTES * 0.8):
+                    break
+    except OSError:
+        pass
+
+
+def invalidate_preview_cache(target_paths=None):
+    """Invalidate RAM + disk thumbnail cache when artwork is modified."""
+    global _PREVIEW_CACHE_BYTES, _ARTWORK_GENERATION
+    if isinstance(target_paths, str):
+        targets = [target_paths]
+    elif target_paths:
+        targets = [str(item) for item in target_paths if item]
+    else:
+        targets = None
+    with _PREVIEW_CACHE_LOCK:
+        _ARTWORK_GENERATION += 1
+        if targets is None:
+            _PREVIEW_CACHE.clear()
+            _PREVIEW_CACHE_BYTES = 0
+        else:
+            target_set = set(targets)
+            for key in [k for k in _PREVIEW_CACHE if k[0] in target_set]:
+                evicted = _PREVIEW_CACHE.pop(key, None)
+                if evicted is not None:
+                    _PREVIEW_CACHE_BYTES -= len(evicted)
+    if targets:
+        for item in targets:
+            try:
+                _disk_cache_path(item).unlink(missing_ok=True)
+            except OSError:
+                pass
 
 
 def _preview_cache_get(key):
@@ -73,7 +173,9 @@ def apply(handler, context, payload):
     token = payload.get('token')
     def write_image(jid):
         checkpoint(lambda: jobs.cancelled(jid))
-        return apply(token)
+        outcome = apply(token)
+        invalidate_preview_cache(outcome.get('path') if isinstance(outcome, dict) else None)
+        return outcome
     reply(handler, {'job_id': background(jobs, '更新单个游戏图片', write_image)})
 
 
@@ -84,7 +186,6 @@ def _allowed_preview_roots(context):
     app's own caches, so any other location is a probe rather than a feature.
     """
     import app_paths
-    from pathlib import Path
     roots = [app_paths.cache_dir(), app_paths.user_data_dir()]
     try:
         config = context.load_server_config()
@@ -105,7 +206,6 @@ def _resolve_local_preview(target_path, context):
     Resolving first means a symlink or `..` segment cannot smuggle the read
     outside the roots the caller is allowed to see.
     """
-    from pathlib import Path
     try:
         resolved = Path(os.path.expanduser(target_path)).resolve(strict=True)
     except (OSError, RuntimeError):
@@ -142,6 +242,10 @@ def serve_thumbnail_preview(handler, context, payload):
         is_remote = str(target_path).startswith('mtp://') or is_adb_uri(target_path)
         cache_key = (target_path, version) if is_remote and version.startswith('read-') else None
         content = _preview_cache_get(cache_key) if cache_key else None
+        from_disk = False
+        if content is None and cache_key:
+            content = _disk_cache_get(target_path)
+            from_disk = content is not None
 
         if content is not None:
             pass
@@ -174,13 +278,15 @@ def serve_thumbnail_preview(handler, context, payload):
 
         if cache_key and content is not None:
             _preview_cache_put(cache_key, content)
+            if not from_disk:
+                _disk_cache_put(target_path, content)
 
         content_type = mimetypes.guess_type(target_path)[0] or "image/png"
         handler.send_response(200)
         handler.send_header("Content-type", content_type)
-        # Each library read owns a new version. Keep that read's images reusable
-        # without caching mutable, unversioned previews or single-image edits.
-        handler.send_header("Cache-Control", "private, max-age=300" if version.startswith('read-') else "no-store")
+        # Stable read versions stay reusable across views and app restarts
+        # until artwork is modified; unversioned previews remain uncached.
+        handler.send_header("Cache-Control", "private, max-age=86400" if version.startswith('read-') else "no-store")
         handler.send_header('Vary', 'Cookie')
         handler.send_header("Content-Length", str(len(content)))
         handler.end_headers()

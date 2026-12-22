@@ -59,7 +59,7 @@ def test_preview_refuses_a_file_outside_every_allowed_root(session, service, tmp
 def test_versioned_library_image_is_private_and_new_read_gets_updated_bytes(session, service):
     inside = write_png(app_paths.cache_dir() / 'versioned.png', 'red')
     first = session.get(service + '/api/thumbnail/preview', params={'path': str(inside), 'v': 'read-first'}, timeout=3)
-    assert first.headers['Cache-Control'] == 'private, max-age=300'
+    assert first.headers['Cache-Control'] == 'private, max-age=86400'
     assert first.headers['Vary'] == 'Cookie'
     write_png(inside, 'blue')
     second = session.get(service + '/api/thumbnail/preview', params={'path': str(inside), 'v': 'read-second'}, timeout=3)
@@ -89,3 +89,40 @@ def test_preview_still_rejects_non_image_extensions(session, service):
     text.parent.mkdir(parents=True, exist_ok=True)
     text.write_text('not an image')
     assert session.get(service + '/api/thumbnail/preview', params={'path': str(text)}, timeout=3).status_code == 415
+
+
+def test_remote_preview_disk_cache_hits_and_invalidates(session, service, monkeypatch):
+    import io
+    import api_artwork
+    import mtp_runtime
+
+    def make_png(color):
+        buf = io.BytesIO()
+        Image.new('RGB', (4, 4), color).save(buf, format='PNG')
+        return buf.getvalue()
+
+    red, blue = make_png('red'), make_png('blue')
+    uri = 'mtp://device/00010001/RetroArch/thumbnails/GBA/Named_Boxarts/Game.png'
+    current = [red]
+    reads = []
+    monkeypatch.setattr(mtp_runtime, 'read', lambda target, **_kw: reads.append(target) or current[0])
+
+    api_artwork.invalidate_preview_cache([uri])
+    v1 = api_artwork.preview_version('abc123')
+    r1 = session.get(service + '/api/thumbnail/preview', params={'path': uri, 'v': v1}, timeout=3)
+    assert r1.status_code == 200 and r1.content == red and len(reads) == 1
+
+    # Clear RAM cache only: disk thumb_cache should serve without touching MTP.
+    with api_artwork._PREVIEW_CACHE_LOCK:
+        api_artwork._PREVIEW_CACHE.clear()
+        api_artwork._PREVIEW_CACHE_BYTES = 0
+    r2 = session.get(service + '/api/thumbnail/preview', params={'path': uri, 'v': v1}, timeout=3)
+    assert r2.status_code == 200 and r2.content == red and len(reads) == 1
+
+    # Invalidating removes both RAM and disk cache and bumps preview_version.
+    current[0] = blue
+    api_artwork.invalidate_preview_cache([uri])
+    v2 = api_artwork.preview_version('abc123')
+    assert v2 != v1
+    r3 = session.get(service + '/api/thumbnail/preview', params={'path': uri, 'v': v2}, timeout=3)
+    assert r3.status_code == 200 and r3.content == blue and len(reads) == 2

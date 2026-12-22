@@ -1,10 +1,17 @@
 /* Browsing is read-only; management actions use server-owned review plans. */
 const gameLibrary = { key: null, controller: null, data: null, error: '', loading: false, limit: 100, filter: 'all', notice: '', selection: new Set(), view: 'grid', activeIndex: null };
 const gameLibraryCache = new Map();
+const gameLibraryCacheAt = new Map();
+const GAME_LIBRARY_CACHE_TTL_MS = 60000;
 
 function invalidateGameLibraryCache(key = null) {
-    if (key) gameLibraryCache.delete(key);
-    else gameLibraryCache.clear();
+    if (key) {
+        gameLibraryCache.delete(key);
+        gameLibraryCacheAt.delete(key);
+    } else {
+        gameLibraryCache.clear();
+        gameLibraryCacheAt.clear();
+    }
     if (typeof gameInspectorDetailsCache !== 'undefined') gameInspectorDetailsCache.clear();
 }
 
@@ -31,7 +38,12 @@ async function loadGameLibrary(input, key, { silent = false } = {}) {
         gameLibrary.data = data;
         if (typeof syncWorkbenchOverviewPlaylist === 'function') syncWorkbenchOverviewPlaylist(data);
         gameLibraryCache.set(key, data);
-        if (gameLibraryCache.size > 30) gameLibraryCache.delete(gameLibraryCache.keys().next().value);
+        gameLibraryCacheAt.set(key, Date.now());
+        if (gameLibraryCache.size > 30) {
+            const oldest = gameLibraryCache.keys().next().value;
+            gameLibraryCache.delete(oldest);
+            gameLibraryCacheAt.delete(oldest);
+        }
         if (silent && previous === JSON.stringify(data)) return;
     } catch (error) {
         if (gameLibrary.controller !== controller || key !== JSON.stringify(gameLibraryInput())) return;
@@ -65,7 +77,9 @@ function syncGameLibrary(state) {
         if (search) search.value = '';
         if (gameLibraryCache.has(key)) {
             gameLibrary.data = gameLibraryCache.get(key);
-            loadGameLibrary(input, key, { silent: true });
+            const isRemote = /^(mtp|adb):\/\//i.test(input[0] || '');
+            const age = Date.now() - (gameLibraryCacheAt.get(key) || 0);
+            if (!isRemote || age > GAME_LIBRARY_CACHE_TTL_MS) loadGameLibrary(input, key, { silent: true });
         } else {
             gameLibrary.loading = true;
             loadGameLibrary(input, key);

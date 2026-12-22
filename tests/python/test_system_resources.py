@@ -51,7 +51,7 @@ def test_mtp_summary_counts_only_games(monkeypatch):
     root = mtp.uri('serial', 65537, 'RetroArch')
     monkeypatch.setattr(mtp, 'listing', lambda path: ([{'name': 'playlists', 'folder': True}]
         if path == root else [{'name': SYSTEM + '.lpl', 'folder': False}]))
-    monkeypatch.setattr(mtp, 'read', lambda path: json.dumps({'items': resource_items() + [
+    monkeypatch.setattr(mtp, 'read', lambda path, **_kw: json.dumps({'items': resource_items() + [
         {'path': '/roms/s1945.zip', 'label': '1945', 'db_name': SYSTEM + '.lpl'}]}).encode())
     result = mtp.scan(root)
     assert result['playlists'][0]['item_count'] == 1

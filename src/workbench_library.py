@@ -14,12 +14,23 @@ def storage_kind(path):
 
 def overview(root, thumbnails=""):
     scan = mtp.scan(root) if mtp.is_mtp(root) else scan_retroarch_target(root)
-    return {'playlists': [playlist_overview(playlist, thumbnails or scan.get('directories', {}).get('thumbnails', ''))
+    thumb_root = thumbnails or scan.get('directories', {}).get('thumbnails', '')
+    existing_thumb_systems = None
+    if thumb_root and mtp.is_mtp(thumb_root):
+        try:
+            existing_thumb_systems = {entry['name'] for entry in mtp.listing(thumb_root) if entry['folder']}
+        except Exception:
+            existing_thumb_systems = None
+    return {'playlists': [playlist_overview(playlist, thumb_root, existing_thumb_systems=existing_thumb_systems)
                           for playlist in scan['playlists'] if playlist.get('valid')]}
 
 
-def playlist_overview(playlist, thumbnails):
-    library = read_playlist(playlist['path'], playlist['system'], thumbnails)
+def playlist_overview(playlist, thumbnails, *, existing_thumb_systems=None):
+    library = (read_playlist(playlist['path'], playlist['system'], thumbnails,
+                             existing_thumb_systems=existing_thumb_systems,
+                             artwork_kinds=('Named_Boxarts',))
+               if existing_thumb_systems is not None
+               else read_playlist(playlist['path'], playlist['system'], thumbnails))
     locations = {}
     pending = []
     for item in library['items']:
@@ -40,4 +51,6 @@ def playlist_overview(playlist, thumbnails):
             pending.append({'index': item['index'], 'path': item['rom_path'], 'kind': kind, 'label': item['label'],
                             'needs_cover': needs_cover, 'needs_name': needs_name})
     return {'system': playlist['system'], 'category': (playlist.get('name') or '').removesuffix('.lpl'),
-            'path': playlist['path'], 'locations': locations, 'pending_entries':pending}
+            'path': playlist['path'], 'locations': locations, 'pending_entries': pending,
+            'search_entries': [{'index': item['index'], 'label': item['label'], 'rom': item.get('rom_name', '')}
+                               for item in library['items'] if item.get('index') is not None]}

@@ -695,17 +695,17 @@ def apply_copy(path, directory, remote, progress=lambda *args: None, cancelled=l
         _ensure_remote_dir(destination)
         for folder in folders[1:]:
             _ensure_remote_dir(destination + folder['path'][len(path):])
-    # Remote members travel download + verified upload: copy_to runs a transfer
-    # and a hash pass, _upload_local adds digest + send + two read-back passes.
-    meter.total += sum((entry.get('size') or 0) * 8 for entry in files)
+    meter.total += sum((entry.get('size') or 0) for entry in files)
     written = []
     try:
         for entry in files:
             cancelled()
-            meter.say('复制：' + entry['path'])
-            meter.allot((entry.get('size') or 0) * 8)
+            size = entry.get('size') or 0
+            label_name = mtp.parse(entry['path'])[2][-1] if mtp.is_mtp(entry['path']) else Path(entry['path']).name
+            meter.say('复制：' + label_name)
+            meter.allot(size)
             target = mtp.join(destination, entry['relative']) if folders else destination
-            _remote_copy_file(entry['path'], target, cancelled, meter.note)
+            _remote_copy_file(entry['path'], target, cancelled, _half_meter(meter.note, size))
             meter.settle()
             written.append(target)
     except Exception as error:
@@ -805,6 +805,22 @@ def _copy_local(source, target, cancelled, note=lambda n: None):
     shutil.copystat(source, target)
 
 
+def _half_meter(note, real_size):
+    """Map a 2-phase (download + upload) remote copy smoothly onto real_size bytes."""
+    if note is None:
+        return None
+    carry = [0.0]
+    def scaled(delta):
+        if delta <= 0:
+            return
+        carry[0] += delta * 0.5
+        whole = int(carry[0])
+        if whole > 0:
+            carry[0] -= whole
+            note(whole)
+    return scaled
+
+
 def _remote_copy_file(source, destination, cancelled, note=None):
     """Download to a temp file, then upload verified; cleans up a stray stage on failure."""
     with tempfile.TemporaryDirectory(prefix='plcn-copy-') as temporary:
@@ -814,7 +830,10 @@ def _remote_copy_file(source, destination, cancelled, note=None):
 
 
 def _upload_local(source, destination, cancelled, note=None):
-    expected = chd_io.digest(str(source), cancelled, note)
+    size = _safe_size(Path(source))
+    # Large new uploads (>4 MiB) use fast object-id + size verification; skip
+    # upfront full-file SHA-256 so transfer starts immediately.
+    expected = None if size > mtp._FAST_UPLOAD_VERIFY_THRESHOLD else chd_io.digest(str(source), cancelled)
     stage = destination + '.plcn-' + uuid.uuid4().hex
     try:
         mtp.upload_file(destination, str(source), expected, stage, cancelled, note)
@@ -858,9 +877,6 @@ def _remove_destination(target, remote):
 def _write_item(item, target, remote, cancelled, meter):
     """Write one source file/folder to an empty destination path."""
     is_dir = item['source'].is_dir()
-    # Remote writes are staged and verified: source digest + upload + stage
-    # read-back + target read-back, so each member file allots 6 byte-passes.
-    factor = 6 if remote else 1
     if remote:
         if is_dir:
             _ensure_remote_dir(target)
@@ -869,7 +885,7 @@ def _write_item(item, target, remote, cancelled, meter):
         for entry in item['files']:
             cancelled()
             relative = entry.relative_to(item['source']).as_posix() if is_dir else item['name']
-            meter.allot(_safe_size(entry) * factor)
+            meter.allot(_safe_size(entry))
             _upload_local(entry, target + '/' + relative if is_dir else target, cancelled, meter.note)
             meter.settle()
     elif is_dir:
@@ -879,12 +895,12 @@ def _write_item(item, target, remote, cancelled, meter):
         for entry in item['files']:
             cancelled()
             (Path(target) / entry.relative_to(item['source'])).parent.mkdir(parents=True, exist_ok=True)
-            meter.allot(_safe_size(entry) * factor)
+            meter.allot(_safe_size(entry))
             _copy_local(entry, Path(target) / entry.relative_to(item['source']), cancelled, meter.note)
             meter.settle()
     else:
         cancelled()
-        meter.allot(_safe_size(item['source']) * factor)
+        meter.allot(_safe_size(item['source']))
         with file_lock(str(item['source'])):
             _copy_local(item['source'], target, cancelled, meter.note)
         meter.settle()
@@ -987,8 +1003,7 @@ def apply_add(sources, directory, remote, overwrite=False, progress=lambda *args
                 raise ValueError('文件夹未经确认或内容体积已变化，请重新预览后确认复制')
         items.append({'source': path, 'name': path.name, 'files': files, 'folders': folders, 'bytes': size})
     meter = _Meter(progress)
-    factor = 6 if remote else 1
-    meter.total = sum(item['bytes'] for item in items) * factor
+    meter.total = sum(item['bytes'] for item in items)
     result = {'copied': [], 'replaced': [], 'skipped': [], 'failed': [], 'remaining': [],
               'leftovers': [], 'kept': [], 'destination': directory}
     for index, item in enumerate(items):
@@ -1002,7 +1017,7 @@ def apply_add(sources, directory, remote, overwrite=False, progress=lambda *args
         stamp = decision.get('stamp')
         if mode == 'skip':
             result['skipped'].append(name)
-            meter.total -= item['bytes'] * factor
+            meter.total -= item['bytes']
             continue
         if exists:
             if mode != 'replace':
@@ -1012,7 +1027,7 @@ def apply_add(sources, directory, remote, overwrite=False, progress=lambda *args
                     result['skipped'].append(name)
                 else:
                     result['kept'].append({'name': name, 'reason': 'appeared'})
-                meter.total -= item['bytes'] * factor
+                meter.total -= item['bytes']
                 continue
         staged = target + '.plcn-' + uuid.uuid4().hex
         meter.say('复制：' + name)

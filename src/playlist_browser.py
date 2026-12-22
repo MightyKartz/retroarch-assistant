@@ -3,8 +3,8 @@ import mtp_runtime as mtp
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import quote
-import uuid
 
+from api_artwork import preview_version
 from artwork_resolver import ArtworkResolver, THUMBNAIL_TYPES, validate_system
 from playlist_manager import PlaylistManager
 from system_resources import is_system_resource
@@ -12,20 +12,25 @@ from rom_paths import disc_group, preferred_disc_entry, rom_filename, rom_title
 from retroarch_scanner import is_adb_uri, materialize_adb_file
 
 
-def open_artwork_reader(thumbnails, system):
+def open_artwork_reader(thumbnails, system, *, existing_systems=None, kinds=None):
     """Prepare a shared reader for one artwork root; never raises for an unreadable device."""
     if not thumbnails:
         return None, {}, ''
     validate_system(system)
+    requested = tuple(kinds) if kinds else THUMBNAIL_TYPES
+    if existing_systems is not None and system not in existing_systems:
+        return None, {kind: {'type': 'mtp', 'uri': mtp.join(thumbnails, system, kind), 'filenames': set()}
+                      for kind in THUMBNAIL_TYPES}, ''
     if is_adb_uri(thumbnails) or mtp.is_mtp(thumbnails):
         from single_artwork import remote_inventory
         try:
             if mtp.is_mtp(thumbnails):
-                inventory = mtp.child_listings(mtp.join(thumbnails, system), THUMBNAIL_TYPES)
+                inventory = mtp.child_listings(mtp.join(thumbnails, system), requested)
                 return None, {kind: {'type': 'mtp', 'uri': mtp.join(thumbnails, system, kind),
-                                     'filenames': {entry['name'] for entry in inventory[kind] if not entry['folder']}}
+                                     'filenames': {entry['name'] for entry in inventory.get(kind, []) if not entry['folder']}}
                               for kind in THUMBNAIL_TYPES}, ''
-            return None, {kind: remote_inventory(thumbnails, system, kind) for kind in THUMBNAIL_TYPES}, ''
+            return None, {kind: (remote_inventory(thumbnails, system, kind) if kind in requested
+                                 else {'type': 'adb', 'filenames': set()}) for kind in THUMBNAIL_TYPES}, ''
         except Exception as error:
             return None, {}, str(error)
     return ArtworkResolver(str(Path(thumbnails).expanduser()), system), {}, ''
@@ -65,7 +70,7 @@ def artwork_statuses(label, rom_path, resolver=None, remote_lookups=None, thumbn
     return statuses
 
 
-def read_playlist(path, system='', thumbnails=''):
+def read_playlist(path, system='', thumbnails='', *, existing_thumb_systems=None, artwork_kinds=None):
     if not path:
         raise ValueError('请选择游戏列表')
     if is_adb_uri(path) or mtp.is_mtp(path):
@@ -84,7 +89,7 @@ def read_playlist(path, system='', thumbnails=''):
     confirmations = confirmed_names()
     preferred = preferred_disc_entry(playlist.items)
     entries = []
-    read_version = uuid.uuid4().hex
+    read_version = preview_version(playlist.loaded_digest)
     for index, item in enumerate(playlist.items):
         if is_system_resource(item, system):
             continue
@@ -98,7 +103,7 @@ def read_playlist(path, system='', thumbnails=''):
         database = (item.get('db_name') or '').replace('\\', '/').rsplit('/', 1)[-1]
         namespace = Path(database).stem if database and database != 'DETECT' else system
         if namespace not in readers:
-            readers[namespace] = open_artwork_reader(thumbnails, namespace)
+            readers[namespace] = open_artwork_reader(thumbnails, namespace, existing_systems=existing_thumb_systems, kinds=artwork_kinds)
         resolver, remote_lookups, image_error = readers[namespace]
         statuses = artwork_statuses(label, rom_path, resolver=resolver, remote_lookups=remote_lookups,
                                     thumbnails=thumbnails, system=namespace)
@@ -118,5 +123,5 @@ def read_playlist(path, system='', thumbnails=''):
                         'name_confirmed': confirmations.get(model['entries'][index]['game_id']) == label,
                         'image_status': image_status, 'image_message': image_error, 'image_path': image,
                         'artwork_status': {kind: statuses[kind]['status'] for kind in THUMBNAIL_TYPES},
-                        'image_url': '/api/thumbnail/preview?path=' + quote(image, safe='') + '&v=read-' + read_version if image else None})
+                        'image_url': '/api/thumbnail/preview?path=' + quote(image, safe='') + '&v=' + read_version if image else None})
     return {'playlist_path': path, 'expected': playlist.loaded_digest, 'name': name, 'system': system, 'items': entries, 'library_model': model}
