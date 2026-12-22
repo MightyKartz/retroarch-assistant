@@ -35,7 +35,7 @@ def test_read_only_scan_and_browser(monkeypatch):
         return [{'name': name, 'folder': not name.endswith(('.lpl', '.png'))} for name in names]
     monkeypatch.setattr(mtp, 'listing', listing)
     monkeypatch.setattr(mtp, 'child_listings', lambda path, names: {name: listing(mtp.join(path, name)) for name in names})
-    monkeypatch.setattr(mtp, 'read', lambda path: content if path == playlist else b'[]')
+    monkeypatch.setattr(mtp, 'read', lambda path, **_kw: content if path == playlist else b'[]')
     monkeypatch.setattr(mtp, 'write', lambda *a, **k: pytest.fail('read-only flow wrote to device'))
     scan = mtp.scan(root)
     assert scan['totals'] == {'playlists':2, 'items':1}
@@ -117,7 +117,7 @@ def device_files(monkeypatch):
     monkeypatch.setattr(mtp, 'session', session)
     monkeypatch.setattr(mtp, 'upload', upload)
     monkeypatch.setattr(mtp, 'resolve', resolve)
-    monkeypatch.setattr(mtp, 'read', lambda path: files.get(path))
+    monkeypatch.setattr(mtp, 'read', lambda path, **_kw: files.get(path))
     monkeypatch.setattr(mtp, 'library', lambda: lib)
     return root, files, upload, lib
 
@@ -180,7 +180,7 @@ def test_reviewed_transport_uses_snapshot_digest_and_remote_results(tmp_path, mo
     target = mtp.join(root, 'playlists', 'NES.lpl')
     images = mtp.join(root, 'thumbnails')
     content = b'{"items": []}'
-    monkeypatch.setattr(mtp, 'read', lambda path: content)
+    monkeypatch.setattr(mtp, 'read', lambda path, **_kw: content)
     writes, pushes = [], []
     monkeypatch.setattr(mtp, 'write', lambda *args: writes.append(args))
     monkeypatch.setattr(mtp, 'push_directory', lambda *args, **kwargs: pushes.append((args, kwargs)) or [])
@@ -225,7 +225,7 @@ def test_single_image_preview_and_confirm_never_write_playlist(tmp_path, monkeyp
     files = {playlist: json.dumps({'items':[{'label':'中文 #', 'path':'/roms/A.nes'}]}).encode()}
     image = io.BytesIO()
     Image.new('RGB', (12, 16), 'red').save(image, format='PNG')
-    monkeypatch.setattr(mtp, 'read', lambda path: files.get(path))
+    monkeypatch.setattr(mtp, 'read', lambda path, **_kw: files.get(path))
     writes = []
     def write(path, content, expected, suffix=None):
         assert path != playlist
@@ -261,7 +261,7 @@ def test_mtp_image_retry_reuses_existing_images_and_does_not_push_playlist(tmp_p
     playlist = json.dumps({'items':[item]}, ensure_ascii=False).encode()
     boxart = mtp.join(images, 'Saturn', 'Named_Boxarts', '游戏.png')
     files = {path:playlist, boxart:png}
-    monkeypatch.setattr(mtp, 'read', lambda value: files.get(value))
+    monkeypatch.setattr(mtp, 'read', lambda value, **_kw: files.get(value))
     writes = []
     def write(value, content, expected):
         assert mtp.digest(files.get(value)) == expected
@@ -292,7 +292,7 @@ def test_stale_playlist_cannot_publish_prefetched_alias_images(tmp_path, monkeyp
     root=mtp.uri('device',65537,'RetroArch'); path=mtp.join(root,'playlists','NES.lpl'); images=mtp.join(root,'thumbnails')
     current={'path':'/Roms/Game.nes','label':'Changed externally','db_name':'NES.lpl'}
     content=json.dumps({'items':[current]}).encode()
-    def read(value):
+    def read(value, **_kw):
         if value==path:return content
         if value.endswith('/Game.png'):return png
         return None
@@ -391,7 +391,7 @@ def test_mtp_replaces_only_reviewed_old_artwork_hashes_and_keeps_playlist(tmp_pa
     item = {'path': '/roms/游戏.zip', 'label': '游戏'}
     playlist = json.dumps({'items': [item]}).encode()
     files = {path: playlist, **{mtp.join(images, 'MAME', kind, '游戏.png'): old for kind in THUMBNAIL_TYPES}}
-    monkeypatch.setattr(mtp, 'read', lambda value: files.get(value))
+    monkeypatch.setattr(mtp, 'read', lambda value, **_kw: files.get(value))
     writes = []
     def write(value, content, expected):
         assert expected == mtp.digest(files.get(value))
@@ -701,7 +701,7 @@ def test_mtp_playlist_summary_collapses_nonpreferred_disc_entries(monkeypatch):
         {'path':'/storage/CARD/Game.bin', 'label':'Game', 'db_name':system + '.lpl'},
         {'path':'/storage/CARD/Other.chd', 'label':'Other', 'db_name':system + '.lpl'},
     ]}).encode()
-    monkeypatch.setattr(mtp, 'read', lambda path: content)
+    monkeypatch.setattr(mtp, 'read', lambda path, **_kw: content)
     assert mtp.read_playlist_summary(playlist)['item_count'] == 2
 
 
@@ -725,7 +725,7 @@ def test_switch_batch_checks_inventory_once_and_keeps_write_preconditions(tmp_pa
         return {kind: [{'name': name, 'folder': False} for name in ['游戏0.png', 'Game1.png']]
                 if kind == 'Named_Boxarts' else [] for kind in kinds}
 
-    def read(path):
+    def read(path, **_kw):
         reads.append(path)
         return files.get(path)
 
@@ -745,3 +745,141 @@ def test_switch_batch_checks_inventory_once_and_keeps_write_preconditions(tmp_pa
     assert inventories == [mtp.join(root, '0SH')]
     assert reads == [*files, new]
     assert writes == [(new, png, None)]
+
+
+def test_lpl_read_cache_hits_and_invalidates_on_write(tmp_path, monkeypatch):
+    playlist = mtp.uri('device', 65537, 'RetroArch/playlists/NES.lpl')
+    downloads = []
+    payload = [b'{"items": [{"path": "/a.nes", "label": "A"}]}']
+
+    @contextmanager
+    def session(value):
+        serial, storage, parts = mtp.parse(value)
+        yield None, storage, parts
+
+    def get_file(handle, ident, target, *_args):
+        downloads.append(ident)
+        Path(target.decode()).write_bytes(payload[0])
+        return 0
+
+    lib = SimpleNamespace(LIBMTP_Get_File_To_File=get_file)
+    monkeypatch.setattr(mtp, 'session', session)
+    monkeypatch.setattr(mtp, 'resolve', lambda handle, storage, parts, create=False: {'id': 7, 'folder': False, 'size': len(payload[0])})
+    monkeypatch.setattr(mtp, 'library', lambda: lib)
+    mtp._invalidate_lpl_cache()
+    try:
+        assert mtp.read(playlist, cached=True) == payload[0]
+        assert mtp.read(playlist, cached=True) == payload[0]
+        assert len(downloads) == 1
+        assert mtp.read(playlist, cached=False) == payload[0]
+        assert len(downloads) == 2
+        payload[0] = b'{"items": [{"path": "/a.nes", "label": "B"}]}'
+        mtp._invalidate_lpl_cache(playlist)
+        assert mtp.read(playlist, cached=True) == payload[0]
+        assert len(downloads) == 3
+    finally:
+        mtp._invalidate_lpl_cache()
+
+
+def test_upload_file_uses_fast_verify_for_large_files(tmp_path, device_files, monkeypatch):
+    import chd_io
+    root, files, _upload, lib = device_files
+    source = tmp_path / 'big.rom'
+    source.write_bytes(b'x' * 32)
+    monkeypatch.setattr(mtp, '_FAST_UPLOAD_VERIFY_THRESHOLD', 16)
+    target = mtp.join(root, 'big.rom')
+    stage = target + '.plcn-stage'
+    digests = []
+    monkeypatch.setattr(chd_io, 'digest', lambda *a, **k: digests.append(a[0]) or mtp.digest(files[a[0]]))
+    next_id = [100]
+    sent_files = {}
+
+    def send_file(handle, local_path, metadata, *_args):
+        next_id[0] += 1
+        ident = next_id[0]
+        metadata.contents.id = ident
+        data = Path(local_path.decode()).read_bytes()
+        name = ctypes.cast(metadata.contents.name, ctypes.c_char_p).value.decode()
+        path = mtp.join(root, name)
+        files[path] = data
+        sent_files[ident] = path
+        return 0
+
+    real_resolve = mtp.resolve
+    def resolve(handle, storage, parts, create=False):
+        if parts == ['RetroArch']:
+            return {'id': 0, 'folder': True}
+        path = mtp.uri('device', storage, '/'.join(parts))
+        if path in files:
+            ident = next((i for i, p in sent_files.items() if p == path), 1)
+            return {'id': ident, 'folder': False, 'size': len(files[path])}
+        return real_resolve(handle, storage, parts, create)
+
+    def rename(handle, metadata, name):
+        ident = metadata.contents.id
+        old = sent_files[ident]
+        new = mtp.join(root, name.decode())
+        files[new] = files.pop(old)
+        sent_files[ident] = new
+        return 0
+
+    lib.LIBMTP_Send_File_From_File = send_file
+    lib.LIBMTP_Set_File_Name = rename
+    monkeypatch.setattr(mtp, 'resolve', resolve)
+    monkeypatch.setattr(mtp, '_libc', SimpleNamespace(strdup=lambda b: ctypes.cast(ctypes.create_string_buffer(b), ctypes.c_void_p).value))
+
+    mtp.upload_file(target, str(source), None, stage)
+    assert files[target] == source.read_bytes()
+    assert digests == []
+
+
+def test_obj_id_cache_avoids_resolve_and_recovers_on_stale_id(monkeypatch):
+    thumb_dir = 'mtp://d/00010001/RetroArch/thumbnails/FBNeo'
+    cover_uri = mtp.join(thumb_dir, 'Named_Boxarts', '1941.png')
+    resolves = []
+    downloads = []
+
+    @contextmanager
+    def session(value):
+        serial, storage, parts = mtp.parse(value)
+        yield None, storage, parts
+
+    def resolve(handle, storage, parts, create=False):
+        resolves.append(tuple(parts))
+        if parts[-1] == 'FBNeo':
+            return {'id': 10, 'folder': True}
+        if parts[-1] == '1941.png':
+            return {'id': 99, 'folder': False, 'size': 3}
+        return None
+
+    def children(handle, storage, parent):
+        if parent == 10:
+            return [{'id': 20, 'name': 'Named_Boxarts', 'folder': True}]
+        if parent == 20:
+            return [{'id': 77, 'name': '1941.png', 'folder': False, 'size': 3}]
+        return []
+
+    def get_file(handle, ident, target, *_args):
+        downloads.append(ident)
+        if ident == 77 and len(downloads) == 2:
+            return 1  # simulate stale cached object id on second read
+        Path(target.decode()).write_bytes(b'png')
+        return 0
+
+    lib = SimpleNamespace(LIBMTP_Get_File_To_File=get_file)
+    monkeypatch.setattr(mtp, 'session', session)
+    monkeypatch.setattr(mtp, 'resolve', resolve)
+    monkeypatch.setattr(mtp, 'children', children)
+    monkeypatch.setattr(mtp, 'library', lambda: lib)
+    mtp._invalidate_obj_cache()
+    try:
+        mtp.child_listings(thumb_dir, ('Named_Boxarts',))
+        assert len(resolves) == 1
+        # First read hits _obj_id_cache with id 77 and performs zero resolve calls.
+        assert mtp.read(cover_uri) == b'png'
+        assert len(resolves) == 1 and downloads == [77]
+        # Second read simulates stale id 77 failing and automatically falls back to resolve -> id 99.
+        assert mtp.read(cover_uri) == b'png'
+        assert len(resolves) == 2 and downloads == [77, 77, 99]
+    finally:
+        mtp._invalidate_obj_cache()

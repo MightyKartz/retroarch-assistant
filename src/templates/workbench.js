@@ -160,6 +160,7 @@ function wbStorageKind(path) {
 function buildPlaylistOverviewFromItems(playlistPath, system, items) {
     const locations = {};
     const pending = [];
+    const searchEntries = [];
     const chinese = /[\u3400-\u4dbf\u4e00-\u9fff\u{20000}-\u{323af}]/u;
     for (const item of items) {
         const kind = wbStorageKind(item.rom_path || '');
@@ -172,10 +173,13 @@ function buildPlaylistOverviewFromItems(playlistPath, system, items) {
             location.covers.push({url:item.image_url, label:item.label});
         const missing = item.artwork_status ? item.artwork_status.Named_Boxarts !== 'exists' : !item.image_url;
         if (missing) location.missing++;
-        if (item.index != null && (missing || (!item.name_confirmed && !hasChinese)))
-            pending.push({index:item.index, path:item.rom_path, kind, label:item.label, needs_cover:missing, needs_name:!item.name_confirmed && !hasChinese});
+        if (item.index != null) {
+            searchEntries.push({index:item.index, label:item.label || item.rom_name || '', rom:item.rom_name || ''});
+            if (missing || (!item.name_confirmed && !hasChinese))
+                pending.push({index:item.index, path:item.rom_path, kind, label:item.label, needs_cover:missing, needs_name:!item.name_confirmed && !hasChinese});
+        }
     }
-    return {system, path:playlistPath, locations, pending_entries:pending};
+    return {system, path:playlistPath, locations, pending_entries:pending, search_entries:searchEntries};
 }
 function syncWorkbenchOverviewPlaylist(data) {
     if (!data?.playlist_path || !Array.isArray(data.items) || !workbenchOverview.data?.playlists) return;
@@ -264,6 +268,42 @@ function refreshWorkbenchOverview() {
 }
 // Reuse decoded images when the surrounding overview is redrawn for the same library read.
 const overviewFans = new WeakMap();
+let platformFanObserver = null;
+let overviewPreloadToken = 0;
+
+function getPlatformFanObserver() {
+    if (platformFanObserver || typeof IntersectionObserver !== 'function') return platformFanObserver;
+    platformFanObserver = new IntersectionObserver(entries => {
+        for (const entry of entries) {
+            if (!entry.isIntersecting) continue;
+            platformFanObserver.unobserve(entry.target);
+            entry.target._loadFan?.();
+        }
+    }, {rootMargin: '320px 0px'});
+    return platformFanObserver;
+}
+
+function schedulePlatformFanPreload(fans) {
+    overviewPreloadToken += 1;
+    const token = overviewPreloadToken;
+    if (typeof IntersectionObserver !== 'function' || typeof setTimeout !== 'function') return;
+    const queue = fans.filter(art => art && typeof art._loadFan === 'function' && !art._fanStarted);
+    if (!queue.length) return;
+    let index = 0;
+    const step = () => {
+        if (token !== overviewPreloadToken) return;
+        const panel = document.getElementById('library-overview');
+        if (!panel || panel.hidden) return;
+        if (workbench.operation) { setTimeout(step, 500); return; }
+        while (index < queue.length && queue[index]._fanStarted) index += 1;
+        if (index >= queue.length) return;
+        const art = queue[index++];
+        platformFanObserver?.unobserve(art);
+        art._loadFan?.();
+        if (index < queue.length) setTimeout(step, 140);
+    };
+    setTimeout(step, 260);
+}
 
 function renderPlatformFan(group, data) {
     const candidates = new Map();
@@ -320,39 +360,150 @@ function renderPlatformFan(group, data) {
 
     showCovers([]);
     if (covers.length) {
-        const loaded = [];
-        let settled = 0;
-        const showLoaded = () => {
-            const distance = cover => Math.abs(Math.log(cover.ratio / preferredRatio));
-            const chosen = loaded.slice()
-                .sort((a, b) => distance(a) - distance(b))
-                .slice(0, 3)
-                .sort((a, b) => a.index - b.index);
-            const slots = settled >= covers.length && loaded.length ? Math.min(3, loaded.length) : initialSlots;
-            showCovers(chosen, slots);
+        let started = false;
+        const startLoad = () => {
+            if (started) return;
+            started = true;
+            art._fanStarted = true;
+            const loaded = [];
+            let settled = 0;
+            const showLoaded = () => {
+                const distance = cover => Math.abs(Math.log(cover.ratio / preferredRatio));
+                const chosen = loaded.slice()
+                    .sort((a, b) => distance(a) - distance(b))
+                    .slice(0, 3)
+                    .sort((a, b) => a.index - b.index);
+                const slots = settled >= covers.length && loaded.length ? Math.min(3, loaded.length) : initialSlots;
+                showCovers(chosen, slots);
+            };
+            covers.forEach((cover, index) => {
+                const image = document.createElement('img');
+                image.alt = '';
+                image.decoding = 'async';
+                image.className = 'platform-cover-probe';
+                image.onload = () => {
+                    image.remove();
+                    image.classList.remove('platform-cover-probe');
+                    settled += 1;
+                    loaded.push({label: cover.label, image, ratio: image.naturalWidth / image.naturalHeight, index});
+                    showLoaded();
+                };
+                image.onerror = () => {
+                    image.remove();
+                    settled += 1;
+                    if (settled >= covers.length && loaded.length && loaded.length < initialSlots) showLoaded();
+                };
+                image.src = cover.url;
+                art.append(image);
+            });
         };
-        covers.forEach((cover, index) => {
-            const image = document.createElement('img');
-            image.alt = '';
-            image.decoding = 'async';
-            image.className = 'platform-cover-probe';
-            image.onload = () => {
-                image.remove();
-                image.classList.remove('platform-cover-probe');
-                settled += 1;
-                loaded.push({label: cover.label, image, ratio: image.naturalWidth / image.naturalHeight, index});
-                showLoaded();
-            };
-            image.onerror = () => {
-                image.remove();
-                settled += 1;
-                if (settled >= covers.length && loaded.length && loaded.length < initialSlots) showLoaded();
-            };
-            image.src = cover.url;
-            art.append(image);
-        });
+        const observer = getPlatformFanObserver();
+        if (observer) {
+            art._loadFan = startLoad;
+            observer.observe(art);
+        } else {
+            startLoad();
+        }
     }
     return art;
+}
+
+function renderTopbarLibraryActions(actual, total, missing, nonChineseNames) {
+    const container = document.getElementById('topbar-library-actions');
+    if (!container) return;
+    const connected = Boolean(currentDeviceScan?.connected);
+    container.hidden = !connected;
+    if (!connected) {
+        container.replaceChildren();
+        return;
+    }
+    const wasToolsOpen = Boolean(document.getElementById('overview-tools-menu')?.open);
+    const localLibrary = currentDeviceScan?.transport === 'local';
+    const buildTopbarAction = (id, iconName, zhLabel, enLabel, zhTitle, enTitle, action) => {
+        const button = wbElement('button', 'topbar-action-btn');
+        button.type = 'button';
+        button.id = id;
+        button.disabled = Boolean(workbench.operation);
+        button.setAttribute('data-input-control', '');
+        const tip = workbenchText(zhTitle, enTitle);
+        button.title = tip;
+        button.setAttribute('aria-label', tip);
+        button.append(wbIcon(iconName), wbElement('span', 'topbar-action-label', workbenchText(zhLabel, enLabel)));
+        button.onclick = () => action(button);
+        return button;
+    };
+    const nodes = [
+        buildTopbarAction('overview-scan-entry', 'scan', '扫描', 'Scan',
+            localLibrary ? '扫描新增游戏' : '扫描掌机游戏',
+            localLibrary ? 'Scan for new games' : 'Scan handheld games', openAutoScan),
+        buildTopbarAction('overview-files-entry', 'folder', '文件', 'Files',
+            '游戏文件', 'Game files', openGameFiles)
+    ];
+    if (missing > 0 || nonChineseNames > 0) {
+        const pending = missing + nonChineseNames;
+        const complete = wbElement('button', 'topbar-complete-pill');
+        complete.type = 'button';
+        complete.id = 'overview-complete-button';
+        complete.disabled = Boolean(workbench.operation) || Boolean(document.getElementById('preview-button')?.disabled);
+        complete.setAttribute('data-input-control', '');
+        const tip = workbenchText(`一键补全 · ${pending} 项`, `Complete all · ${pending}`);
+        complete.title = tip;
+        complete.setAttribute('aria-label', tip);
+        complete.append(wbIcon(missing > 0 ? 'photo' : 'world'), wbElement('span', '', workbenchText(`一键补全 ${pending}`, `Complete ${pending}`)));
+        complete.onclick = () => startCompletion();
+        nodes.push(complete);
+    }
+    const toolsMenu = wbElement('details', 'action-menu overview-tools-menu');
+    toolsMenu.id = 'overview-tools-menu';
+    if (wasToolsOpen) toolsMenu.open = true;
+    const toolsTrigger = wbElement('summary', 'topbar-icon-btn action-menu-trigger');
+    const toolsLabel = workbenchText('更多工具', 'More tools');
+    toolsTrigger.title = toolsLabel;
+    toolsTrigger.setAttribute('aria-label', toolsLabel);
+    toolsTrigger.append(wbIcon('dots'));
+    const toolsList = wbElement('div', 'action-menu-list');
+    const menuItems = [
+        ['overview-cover-entry', 'photo', '批量补全封面', 'Fill missing covers', () => runAllSystemsCompletion({write_names:false, download_thumbnails:true, cover_only:true}), true],
+        ['overview-name-entry', 'world', '中文名称补全', 'Chinese names', () => runAllSystemsCompletion({write_names:true, download_thumbnails:false}), true],
+        null,
+        ['overview-rom-entry', 'archive', '目录整理与 ROM 压缩', 'Organise & compress ROMs', openRomStorage, false],
+        ['overview-chd-entry', 'disc', '光盘 CHD 转换', 'Convert discs to CHD', openStorageOptimization, false],
+        null,
+        ['overview-report-entry', 'history', '补全记录', 'Completion history', () => openOperationHistory('completion'), false]
+    ];
+    for (const entry of menuItems) {
+        if (!entry) {
+            const divider = wbElement('div', 'action-menu-divider');
+            divider.setAttribute('role', 'separator');
+            toolsList.append(divider);
+            continue;
+        }
+        const [rowId, iconName, zhTitle, enTitle, action, requiresLibrary] = entry;
+        const item = wbElement('button', 'action-menu-item');
+        item.type = 'button';
+        item.id = rowId;
+        item.disabled = Boolean(workbench.operation) || (requiresLibrary && (!actual || !total));
+        item.setAttribute('data-input-control', '');
+        item.append(wbIcon(iconName), wbElement('span', '', workbenchText(zhTitle, enTitle)));
+        item.onclick = () => { toolsMenu.open = false; action(item); };
+        toolsList.append(item);
+    }
+    toolsMenu.append(toolsTrigger, toolsList);
+    nodes.push(toolsMenu);
+    container.replaceChildren(...nodes);
+}
+
+function overviewMetricsSnapshot() {
+    if (!currentDeviceScan?.connected) return {actual: null, groups: [], total: 0, missing: 0, nonChineseNames: 0};
+    const actual = workbenchOverview.data;
+    const playlists = currentDeviceScan.playlists || [];
+    const groups = (actual ? workbenchGroups(actual, workbenchOverview.scope) : [...new Set(playlists.map(getPlaylistSystemName))].map(system => ({system,count:playlists.filter(p => getPlaylistSystemName(p) === system).reduce((n,p)=>n+p.item_count,0),covers:[],locations:new Set(),missing:null})))
+        .slice()
+        .sort((a, b) => getSystemAbbreviation(a.system).localeCompare(getSystemAbbreviation(b.system), 'en', {numeric: true, sensitivity: 'base'}));
+    const total = actual ? groups.reduce((n,g)=>n+g.count,0) : currentDeviceScan?.totals?.items || 0;
+    const missing = actual ? groups.reduce((n,g)=>n+g.missing,0) : 0;
+    const nonChineseNames = actual ? groups.reduce((n,g)=>n+g.nonChineseNames,0) : 0;
+    return {actual, groups, total, missing, nonChineseNames};
 }
 
 function renderWorkbenchOverview(visible) {
@@ -371,28 +522,57 @@ function renderWorkbenchOverview(visible) {
         loadWorkbenchOverview(key, root);
     }
     panel.replaceChildren();
-    const actual = workbenchOverview.data;
-    const groups = (actual ? workbenchGroups(actual, workbenchOverview.scope) : [...new Set(currentDeviceScan.playlists.map(getPlaylistSystemName))].map(system => ({system,count:currentDeviceScan.playlists.filter(p => getPlaylistSystemName(p) === system).reduce((n,p)=>n+p.item_count,0),covers:[],locations:new Set(),missing:null})))
-        .slice()
-        .sort((a, b) => getSystemAbbreviation(a.system).localeCompare(getSystemAbbreviation(b.system), 'en', {numeric: true, sensitivity: 'base'}));
-    const total = actual ? groups.reduce((n,g)=>n+g.count,0) : currentDeviceScan.totals?.items || 0;
-    const missing = actual ? groups.reduce((n,g)=>n+g.missing,0) : 0;
-    const nonChineseNames = actual ? groups.reduce((n,g)=>n+g.nonChineseNames,0) : 0;
+    const {actual, groups, total, missing, nonChineseNames} = overviewMetricsSnapshot();
     const completePct = actual && total ? Math.max(0, Math.floor((total - missing) / total * 100)) : null;
+    renderTopbarLibraryActions(actual, total, missing, nonChineseNames);
 
-    const telemetry = wbElement('section', 'overview-telemetry');
+    const telemetry = wbElement('section', 'overview-telemetry overview-gallery-header');
     telemetry.setAttribute('aria-label', workbenchText('收藏库健康度', 'Library health'));
+    const commandBar = wbElement('div', 'overview-command-bar');
     const stats = wbElement('div', 'telemetry-stats');
-    for (const [value, zh, en] of [
-            [total, '收录游戏', 'games'],
-            [groups.length, '主机平台', 'systems'],
-            [completePct == null ? '—' : `${completePct}%`, '盒封完整', 'artwork complete']]) {
-        const stat = wbElement('div', 'telemetry-stat');
-        if (zh === '盒封完整') stat.title = workbenchText('仅统计图片文件是否存在，不代表作品或版本已经核对。', 'Counts image files only; game and edition matching still need verification.');
+    const statItems = [
+        [total, '游戏', 'games', false],
+        [groups.length, '平台', 'systems', false],
+        [completePct == null ? '—' : `${completePct}%`, '盒封', 'artwork', true]
+    ];
+    statItems.forEach(([value, zh, en, accent], idx) => {
+        if (idx > 0) {
+            const sep = wbElement('span', 'telemetry-sep', '·');
+            sep.setAttribute('aria-hidden', 'true');
+            stats.append(sep);
+        }
+        const stat = wbElement('div', 'telemetry-stat' + (accent ? ' is-accent' : ''));
+        if (accent) stat.title = workbenchText('仅统计图片文件是否存在，不代表作品或版本已经核对。', 'Counts image files only; game and edition matching still need verification.');
         stat.append(wbElement('span', 'telemetry-value', String(value)), wbElement('span', 'telemetry-label', workbenchText(zh, en)));
         stats.append(stat);
+    });
+    commandBar.append(stats);
+
+    if (missing > 0 || nonChineseNames > 0) {
+        const bar = wbElement('button', 'overview-status overview-pending-pill');
+        bar.type = 'button';
+        bar.id = 'overview-status';
+        bar.disabled = Boolean(workbench.operation) || Boolean(document.getElementById('preview-button')?.disabled);
+        bar.title = workbenchText('点击查看首个待处理游戏', 'Open the first pending game');
+        const dot = wbElement('span', 'overview-pending-dot');
+        dot.setAttribute('aria-hidden', 'true');
+        const text = wbElement('span', 'overview-status-text', [
+            missing ? workbenchText(`${missing} 个游戏缺少封面`, `${missing} games missing cover`) : '',
+            nonChineseNames ? workbenchText(`${nonChineseNames} 个游戏尚未使用中文名`, `${nonChineseNames} games without Chinese names`) : ''
+        ].filter(Boolean).join(' · '));
+        const chevron = wbElement('span', 'overview-pending-chevron', '›');
+        chevron.setAttribute('aria-hidden', 'true');
+        bar.append(dot, text, chevron);
+        bar.onclick = () => {
+            for (const playlist of workbenchOverview.data?.playlists || []) {
+                const entry = playlist.pending_entries?.find(item => workbenchOverview.scope === 'all' || item.kind === workbenchOverview.scope);
+                if (entry) { openSearchResult({playlist: playlist.path, index: entry.index, label: entry.label, kind: 'game'}); return; }
+            }
+        };
+        commandBar.append(bar);
     }
-    telemetry.append(stats);
+    telemetry.append(commandBar);
+
     if (actual && total > 0) {
         const readyCount = Math.max(0, total - missing - nonChineseNames);
         const readyPct = readyCount / total * 100;
@@ -412,72 +592,18 @@ function renderWorkbenchOverview(visible) {
     if (autoScanState.plan?.unclassified.length) {
         telemetry.append(wbElement('p', 'overview-subtitle', workbenchText(`${autoScanState.plan.unclassified.length} 项待分类`, `${autoScanState.plan.unclassified.length} unclassified`)));
     }
-    if (missing > 0 || nonChineseNames > 0) {
-        const bar = wbElement('div','overview-status'); bar.id = 'overview-status';
-        const pending = missing + nonChineseNames;
-        const complete = wbElement('button','btn btn-muted',workbenchText(`一键补全 · ${pending} 项`,`Complete all · ${pending}`));
-        complete.type='button'; complete.id='overview-complete-button'; complete.onclick=()=>startCompletion();
-        complete.title = workbenchText('自动补全中文名与封面；补全后仍提示的项目需手动处理','Auto-fills Chinese names and boxart; anything still flagged afterwards needs manual attention');
-        complete.disabled=document.getElementById('preview-button').disabled;
-        bar.append(wbIcon(missing > 0 ? 'photo' : 'world'),wbElement('span','overview-status-text',[missing ? workbenchText(`${missing} 个游戏缺少封面`,`${missing} games missing cover`) : '', nonChineseNames ? workbenchText(`${nonChineseNames} 个游戏尚未使用中文名`,`${nonChineseNames} games without Chinese names`) : ''].filter(Boolean).join(' · ')),complete);
-        const review = wbElement('button','btn btn-muted',workbenchText('查看待处理','Review pending'));
-        review.type='button';review.disabled=complete.disabled;
-        review.onclick=()=>{
-            for(const playlist of workbenchOverview.data?.playlists||[]){
-                const entry=playlist.pending_entries?.find(item=>workbenchOverview.scope==='all'||item.kind===workbenchOverview.scope);
-                if(entry){openSearchResult({playlist:playlist.path,index:entry.index,label:entry.label,kind:'game'});return;}
-            }
-        };
-        bar.append(review);
-        telemetry.append(bar);
-    }
-    const localLibrary = currentDeviceScan?.transport === 'local';
-    const buildToolRow = ([rowId, iconName, zhTitle, enTitle, zhDesc, enDesc, action]) => {
-        const row = wbElement('button', 'tool-row');
-        row.type = 'button';
-        row.id = rowId;
-        row.disabled = Boolean(workbench.operation);
-        row.setAttribute('data-input-control', '');
-        row.onclick = () => action(row);
-        row.setAttribute('aria-label', workbenchText(zhTitle, enTitle));
-        const rowBody = wbElement('span', 'tool-row-body');
-        rowBody.append(wbElement('strong', '', workbenchText(zhTitle, enTitle)), wbElement('span', '', workbenchText(zhDesc, enDesc)));
-        row.append(wbIcon(iconName), rowBody, wbElement('span', 'overview-system-arrow', '›'));
-        return row;
-    };
-    const actions = wbElement('div', 'overview-actions');
-    actions.setAttribute('aria-label', workbenchText('游戏库管理', 'Library management'));
-    for (const config of [
-            ['overview-scan-entry', 'scan',
-                localLibrary ? '扫描新增游戏' : '扫描掌机游戏', localLibrary ? 'Scan for new games' : 'Scan handheld games',
-                '查找未收录游戏和失效路径', 'Find unlisted games and broken paths',
-                openAutoScan],
-            ['overview-files-entry', 'folder', '游戏文件', 'Game files', '浏览与管理游戏文件', 'Browse & manage files', openGameFiles],
-            ['overview-rom-entry', 'archive', '目录整理与 ROM 压缩', 'Organise & compress ROMs', '归类目录与压缩文件', 'Organise & compress', openRomStorage],
-            ['overview-chd-entry', 'disc', '光盘 CHD 转换', 'Convert discs to CHD', '光盘镜像转 CHD', 'Convert discs to CHD', openStorageOptimization]])
-        actions.append(buildToolRow(config));
-    const tools = wbElement('div', 'overview-actions');
-    for (const config of [
-        ['overview-cover-entry', 'photo', '批量补全封面', 'Fill missing covers', '只补缺失盒封，保留名称', 'Keep existing names', () => runAllSystemsCompletion({write_names:false, download_thumbnails:true, cover_only:true})],
-        ['overview-name-entry', 'world', '中文名称补全', 'Chinese names', '仅改名称，不下载图片', 'No image downloads', () => runAllSystemsCompletion({write_names:true, download_thumbnails:false})],
-        ['overview-report-entry', 'history', '补全记录', 'Completion history', '查看结果和未完成原因', 'Results and skipped items', () => openOperationHistory('completion')]
-    ]) {
-        const button = buildToolRow(config);
-        if (config[0] !== 'overview-report-entry') button.disabled ||= !actual || !total;
-        tools.append(button);
-    }
-    tools.prepend(actions.firstElementChild);
     const invalid = (currentDeviceScan?.playlists || []).filter(row => row.valid === false);
     if (invalid.length) {
-        const details = wbElement('details','auto-scan-more');
-        details.append(wbElement('summary','',workbenchText('未读取的列表','Unreadable playlists') + ' · ' + invalid.length));
-        for (const row of invalid) details.append(wbElement('p','',row.name + ' · ' + row.error));
+        const details = wbElement('details', 'auto-scan-more');
+        details.append(wbElement('summary', '', workbenchText('未读取的列表', 'Unreadable playlists') + ' · ' + invalid.length));
+        for (const row of invalid) details.append(wbElement('p', '', row.name + ' · ' + row.error));
         telemetry.append(details);
     }
-    panel.append(telemetry, tools, actions);
+    panel.append(telemetry);
 
     const grid = wbElement('div','overview-system-grid workbench-cards');
     const showLocations=workbenchOverview.scope==='all'&&new Set(groups.flatMap(group=>[...group.locations])).size>1;
+    const renderedFans = [];
     for (const group of groups) {
         const displayName = wbSystemName(group.system);
         const abbreviation = getSystemAbbreviation(group.system);
@@ -488,9 +614,6 @@ function renderWorkbenchOverview(visible) {
         card.dataset.system = group.system;
         card.dataset.era = abbreviation.toLowerCase().replace(/[^a-z0-9]+/g, '');
         card.setAttribute('aria-label', `${displayName} · ${count}`);
-        const badge = wbElement('span', 'overview-system-badge');
-        badge.setAttribute('aria-hidden', 'true');
-        badge.append(wbIcon(wbSystemIcon(group.system)));
         const heading = wbElement('div', 'platform-heading');
         const details = wbElement('div', 'overview-system-details');
         details.append(wbElement('strong', '', displayName), wbElement('span', '', count));
@@ -501,30 +624,40 @@ function renderWorkbenchOverview(visible) {
                 ({internal:'Internal',card:'SD card',local:'Local'})[location])));
             details.append(locations);
         }
-        const arrow = wbElement('span', 'overview-system-arrow', '›');
-        arrow.setAttribute('aria-hidden', 'true');
-        heading.append(badge, details, arrow);
-        card.append(heading, renderPlatformFan(group, actual));
+        heading.append(details);
         if (typeof group.missing === 'number') {
-            const foot = wbElement('div', 'platform-foot');
-            const pill = wbElement('span', 'platform-completeness' + (group.missing ? '' : ' is-complete'));
-            pill.append(wbIcon(group.missing ? 'photo' : 'circle-check'),
-                wbElement('span', '', group.missing
-                    ? workbenchText(`${group.missing} 款缺少封面`, `${group.missing} missing covers`)
-                    : workbenchText('盒封完整', 'Artwork complete')));
-            foot.append(pill);
-            card.append(foot);
+            const statusPill = wbElement('span', 'platform-completeness' + (group.missing ? '' : ' is-complete'));
+            const statusTip = group.missing
+                ? workbenchText(`${group.missing} 款缺少封面`, `${group.missing} missing covers`)
+                : workbenchText('盒封完整', 'Artwork complete');
+            statusPill.title = statusTip;
+            statusPill.setAttribute('aria-label', statusTip);
+            statusPill.append(wbIcon(group.missing ? 'photo' : 'check'));
+            if (group.missing) statusPill.append(wbElement('span', '', String(group.missing)));
+            heading.append(statusPill);
         }
+        const fan = renderPlatformFan(group, actual);
+        renderedFans.push(fan);
+        card.append(heading, fan);
         card.onclick = () => browseLibrarySystem(group.system);
         grid.append(card);
     }
-    if (groups.length) panel.append(grid);
+    if (groups.length) {
+        panel.append(grid);
+        if (actual) schedulePlatformFanPreload(renderedFans);
+    }
     if (workbenchOverview.error || !groups.length) {
         const note=wbElement('p','overview-note');note.id='overview-note';
         note.textContent=workbenchOverview.error ? workbenchText('资料读取失败：','Could not read artwork: ')+workbenchOverview.error : workbenchText('还没有收录游戏。点「扫描新增游戏」查找 ROM，也可以通过「游戏文件」导入。','No games listed. Scan for ROMs or import them in Game files.');
         panel.append(note);
     }
-    if (workbenchOverview.error) {const retry=wbElement('button','btn btn-muted',workbenchText('重新读取','Retry'));retry.onclick=refreshWorkbenchOverview;panel.append(retry);}
+    if (workbenchOverview.error) {
+        const retry=wbElement('button','btn btn-muted dialog-icon-button');
+        retry.type='button';
+        wbIconButton(retry, 'refresh', workbenchText('重新读取','Retry'));
+        retry.onclick=refreshWorkbenchOverview;
+        panel.append(retry);
+    }
 }
 function renderWorkbenchChrome(state) {
     for (const [selector,zh,en] of [
@@ -537,8 +670,11 @@ function renderWorkbenchChrome(state) {
     const deviceName=!currentDeviceScan?.connected ? workbenchText('打开游戏库','Open a library') : currentDeviceScan.transport==='local' ? workbenchText('本地游戏库','Local library') : currentDeviceScan.device?.model?.replaceAll('_',' ') || workbenchText('当前掌机','Handheld');
     document.getElementById('topbar-device-name').textContent=deviceName;
     const connection=document.getElementById('workbench-connection');connection.textContent=currentDeviceScan?.connected ? workbenchText('已连接','Connected') : workbenchText('未连接','Disconnected');connection.classList.toggle('connected',Boolean(currentDeviceScan?.connected));
-    const hasDevicePaths=workbenchOverview.data?.playlists.some(p=>p.locations.internal||p.locations.card);
-    document.getElementById('storage-scope').hidden=!currentDeviceScan?.connected || (currentDeviceScan.transport==='local'&&!hasDevicePaths);
+    const storageKinds=new Set();
+    for(const playlist of workbenchOverview.data?.playlists||[])
+        for(const [kind,location] of Object.entries(playlist.locations||{}))
+            if(location?.count>0)storageKinds.add(kind);
+    document.getElementById('storage-scope').hidden=!currentDeviceScan?.connected || (workbenchOverview.data ? storageKinds.size < 2 : currentDeviceScan.transport==='local');
     document.querySelectorAll('[data-scope]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.scope===workbenchOverview.scope)));
     document.getElementById('completion-entry-note').classList.add('sr-only');
     if (!state.previewValid) document.getElementById('preview-button').textContent=workbenchOverview.scope==='all'
@@ -553,6 +689,8 @@ function renderWorkbenchChrome(state) {
             if(count)count.textContent=button.id==='library-all-systems'?groups.length:groups.find(g=>g.system===button.title)?.count||0;
         });
     }
+    const metrics = overviewMetricsSnapshot();
+    renderTopbarLibraryActions(metrics.actual, metrics.total, metrics.missing, metrics.nonChineseNames);
     syncCapacity();
 }
 function syncCapacity() {
@@ -588,6 +726,20 @@ async function ensureSearchIndex() {
     if (searchPalette.indexKey === key) return;
     searchPalette.indexKey = key;
     searchPalette.index = [];
+    const overviewByPath = new Map((workbenchOverview.data?.playlists || []).map(item => [item.path, item]));
+    const allPreindexed = playlists.length > 0 && playlists.every(playlist => Array.isArray(overviewByPath.get(playlist.path)?.search_entries));
+    if (allPreindexed) {
+        const rows = [];
+        for (const playlist of playlists) {
+            const summary = overviewByPath.get(playlist.path);
+            for (const entry of summary.search_entries)
+                rows.push({kind:'game', index:entry.index, label:entry.label || entry.rom || '', rom:entry.rom || '', system:playlist.system || '', playlist:playlist.path});
+        }
+        searchPalette.index = rows;
+        const input = document.getElementById('search-palette-input');
+        if (document.getElementById('search-palette-dialog')?.open) renderSearchPalette(input?.value || '');
+        return;
+    }
     const thumbnails = getThumbnailsDirectory();
     const rows = [];
     await Promise.all(playlists.map(async playlist => {

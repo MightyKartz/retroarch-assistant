@@ -180,7 +180,7 @@ async function main() {
     assert.equal(await evaluate(()=>document.getElementById('scan-default-btn').getAttribute('aria-label')),'重新检测');
     assert.equal(await evaluate(()=>document.getElementById('home-library-folder')),null);
     assert.equal(await evaluate(()=>document.querySelector('#home-recent, #home-recent-title')),null);
-    assert.deepEqual(await evaluate(()=>[...document.querySelectorAll('.home-choices button')].map(b=>b.id)),['home-pc','home-usb','home-sd']);
+    assert.deepEqual(await evaluate(()=>[...document.querySelectorAll('.home-choices button')].map(b=>b.id)),['home-pc','home-sd']);
     assert.equal(await evaluate(()=>document.querySelector('#home-title').textContent),'打开游戏库');
     assert.equal(await evaluate(()=>document.querySelector('#topbar-device-name').textContent),'打开游戏库');
     await screenshot('01-home');
@@ -208,17 +208,14 @@ async function main() {
     assert.equal(await evaluate(()=>localStorage.getItem('plcn-theme')),'light');
     await send('Emulation.setEmulatedMedia', {features:[]});
     await screenshot('01-preferences');
-    await click('#preference-style input[value="pvm"]');
-    assert.equal(await evaluate(() => document.body.dataset.style), 'pvm');
+    await click('#preference-theme input[value="dark"]');
     assert.equal(await evaluate(() => document.body.dataset.theme), 'dark');
-    assert.equal(await evaluate(() => localStorage.getItem('plcn-style')), 'pvm');
-    await click('#preference-style input[value="archive"]');
-    assert.equal(await evaluate(() => document.body.dataset.style), 'archive');
+    assert.equal(await evaluate(() => localStorage.getItem('plcn-theme')), 'dark');
+    assert.equal(await evaluate(() => document.getElementById('preference-style')), null);
+    await click('#preference-theme input[value="light"]');
     assert.equal(await evaluate(() => document.body.dataset.theme), 'light');
-    await click('#preference-style input[value="default"]');
+    assert.equal(await evaluate(() => localStorage.getItem('plcn-theme')), 'light');
     assert.equal(await evaluate(() => document.body.dataset.style), 'default');
-    assert.equal(await evaluate(() => document.body.dataset.theme), 'light');
-    assert.equal(await evaluate(() => localStorage.getItem('plcn-style')), 'default');
     assert.equal(await evaluate(() => [...document.querySelectorAll('#preference-settings .preference-row')].every(row => {
         const label = row.firstElementChild.getBoundingClientRect();
         const control = row.lastElementChild.getBoundingClientRect();
@@ -272,8 +269,9 @@ async function main() {
     await waitFor(()=>document.querySelector('#overview-status'),'artwork status bar after overview load');
     assert.equal(await evaluate(()=>document.querySelectorAll('.telemetry-meter > span').length > 0),true);
     assert.match(await evaluate(()=>document.querySelector('.overview-status-text').textContent),/^\d+ 个游戏缺少封面 · 1 个游戏尚未使用中文名$/);
-    assert.equal(await evaluate(()=>document.querySelector('#overview-complete-button').title),'自动补全中文名与封面；补全后仍提示的项目需手动处理');
-    assert.match(await evaluate(()=>document.querySelector('#overview-complete-button').textContent),/^一键补全 · \d+ 项$/);
+    assert.match(await evaluate(()=>document.querySelector('#overview-complete-button').title),/^一键补全 · \d+ 项$/);
+    assert.match(await evaluate(()=>document.querySelector('#overview-complete-button').getAttribute('aria-label')),/^一键补全 · \d+ 项$/);
+    assert.ok(await evaluate(()=>document.querySelector('#overview-complete-button svg')));
     assert.deepEqual(await evaluate(()=>Array.from(document.querySelectorAll('.platform-heading strong'),el=>el.textContent).sort()),['Game Boy Advance','Super Nintendo Entertainment System']);
     assert.equal(await evaluate(()=>Array.from(document.querySelectorAll('.platform-fan')).every(fan=>fan.children.length===1)),true);
     await click('#library-all-systems');
@@ -426,7 +424,7 @@ async function main() {
         location.covers = covers;
         renderWorkbenchOverview(true);
     }, originalCovers);
-    assert.equal(await evaluate(()=>document.querySelector('#overview-scan-entry .tool-row-body strong').textContent),'扫描新增游戏');
+    assert.equal(await evaluate(()=>document.querySelector('#overview-scan-entry').getAttribute('aria-label')),'扫描新增游戏');
     await screenshot('01-system-covers');
 
     assert.equal(await evaluate(()=>document.querySelector('[aria-label="搜索主机"]')),null);
@@ -506,7 +504,7 @@ async function main() {
     assert.equal(await evaluate(() => document.querySelector('#game-selection-toolbar').hidden), false);
     assert.equal(await evaluate(() => document.querySelector('#game-selection-toolbar').classList.contains('has-status')), true);
     assert.equal(await evaluate(() => document.querySelector('#game-selection-toolbar .overview-status-text').textContent), '1 款游戏缺少封面');
-    assert.equal(await evaluate(() => document.querySelector('#games-complete-button').textContent), '补全当前列表');
+    assert.equal(await evaluate(() => document.querySelector('#games-complete-button').getAttribute('aria-label')), '补全当前列表');
     assert.equal(await evaluate(() => document.querySelector('#games-complete-button').disabled), false);
     assert.equal(await evaluate(() => document.querySelector('#game-library-filter-missing').textContent), '缺封面 1');
     assert.equal(await evaluate(() => document.querySelector('#game-library-search')), null);
@@ -533,7 +531,7 @@ async function main() {
     assert.equal(await evaluate(()=>getComputedStyle(document.getElementById('game-inspector')).animationName),'none');
     assert.equal(await evaluate(()=>document.getElementById('inspector-close').textContent),'');
     assert.equal(await evaluate(()=>document.getElementById('inspector-close').getAttribute('aria-label')),'返回 SNES 游戏列表');
-    assert.equal(await evaluate(()=>document.getElementById('inspector-artwork').textContent),'添加封面');
+    assert.equal(await evaluate(()=>document.getElementById('inspector-artwork').getAttribute('aria-label')),'添加封面');
     await screenshot('02-game-details-narrow');
     await click('#inspector-close');
     assert.equal(await evaluate(()=>document.querySelector('.main-panel').scrollTop),gameScrollTop);
@@ -752,6 +750,11 @@ async function main() {
     await click('.game-files-toolbar button[aria-label="Paste"]');
     await waitFor(()=>document.querySelector('.game-files-status').textContent.includes('已取消'),'cancelled summary shown');
     assert.equal(await evaluate(()=>document.querySelector('.game-files-status').textContent.includes('m2.sfc')),true,'cancelled summary lists confirmed writes');
+    // In select mode, clicking a folder toggles selection instead of navigating; Done exits select mode.
+    await evaluate(()=>{document.querySelector('.game-files-rows .game-files-row[data-folder="true"] .btn')?.click();});
+    assert.equal(await evaluate(()=>gameFilesView.snapshot().selecting),true,'folder click in select mode stays in select mode');
+    await click('#game-files-select');
+    assert.equal(await evaluate(()=>gameFilesView.snapshot().selecting),false,'Done button exits select mode');
     // Closure A: an add failure exposes the written range and the kept member.
     await evaluate(()=>{
         window.runGameJob=()=>Promise.resolve({id:'x',result:{copied:[],replaced:[],skipped:[],kept:[],
@@ -2282,6 +2285,7 @@ async function main() {
     fs.writeFileSync(rawCue,'FILE "Game (Disc 1).bin" BINARY\n TRACK 01 MODE1/2352\n INDEX 01 00:00:00\n');
     const rawBefore=fs.readFileSync(rawTrack),cueBefore=fs.readFileSync(rawCue);
     await evaluate(()=>selectAllLibrarySystems());
+    await click('#overview-tools-menu > summary');
     await click('#overview-chd-entry');
     await evaluate(directory=>{const input=document.querySelector('#storage-workspace');input.value=directory;input.dispatchEvent(new Event('input',{bubbles:true}));},discRoot);
     await click('#storage-analyze');
@@ -2305,6 +2309,7 @@ async function main() {
     assert.deepEqual(fs.readFileSync(discPath),discApplied,'CHD copy conversion does not change playlist');
     assert.deepEqual(fs.readFileSync(rawTrack),rawBefore);assert.deepEqual(fs.readFileSync(rawCue),cueBefore);
     await click('#storage-close');await evaluate(()=>toggleTheme());await evaluate(()=>selectAllLibrarySystems());
+    await click('#overview-tools-menu > summary');
     await click('#overview-chd-entry');await click('#storage-analyze');
     await waitFor(()=>!storageTask.busy&&!document.querySelector('#storage-analysis').hidden,'dark CHD analysis');
     await screenshot('09-chd-analysis-dark');
@@ -2354,6 +2359,7 @@ async function main() {
     await click('.playlist-system-tab[aria-label="Nintendo - Game Boy Advance"]');
     if(await evaluate(()=>document.body.dataset.theme==='dark'))await evaluate(()=>toggleTheme());
     await evaluate(()=>selectAllLibrarySystems());
+    await click('#overview-tools-menu > summary');
     await click('#overview-rom-entry');
     await click('#rom-storage-fields > label:first-of-type button');
     await waitFor(()=>document.querySelector('#rom-storage-source').value.length>0,'native picker returned source');
@@ -2373,6 +2379,7 @@ async function main() {
     assert.equal(romHistory[0].results.every(row=>row.verification==='byte_for_byte'&&fs.existsSync(row.output)),true);
     await screenshot('11-rom-zip-result');await click('#rom-storage-close');
     await evaluate(()=>toggleTheme());await evaluate(()=>selectAllLibrarySystems());
+    await click('#overview-tools-menu > summary');
     await click('#overview-rom-entry');
     await click('#rom-storage-fields > label:first-of-type button');
     await waitFor(()=>document.querySelector('#rom-storage-source').value.length>0,'source reopened');
@@ -2402,6 +2409,7 @@ async function main() {
     await click('.playlist-system-tab[aria-label="Sega - Saturn"]');
     if(Number(width)>1100&&await evaluate(()=>document.body.dataset.theme==='dark'))await evaluate(()=>toggleTheme());
     await evaluate(()=>selectAllLibrarySystems());
+    await click('#overview-tools-menu > summary');
     await click('#overview-rom-entry');await evaluate(root=>document.querySelector('#rom-storage-source').value=root,layoutRoms);
     await click('#rom-storage-fields > label:first-of-type button');
     await waitFor(()=>document.querySelector('#rom-storage-target').value.length>0,'layout picker selected');

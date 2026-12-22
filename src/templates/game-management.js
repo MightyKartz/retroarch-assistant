@@ -413,8 +413,9 @@ function renderGameSelection(visible) {
     if (toolbar.hidden) return;
     if (!hasSelection) {
         toolbar.classList.add('has-status');
-        const complete = gmButton('补全当前列表', 'Complete this list', () => startCompletion());
+        const complete = gmButton('补全当前列表', 'Complete this list', () => startCompletion(), false);
         complete.id = 'games-complete-button'; complete.disabled = document.getElementById('preview-button').disabled;
+        wbIconButton(complete, 'photo', complete.textContent);
         const statusText = missingSummary.bannerText || workbenchText(`${missingCount} 款游戏的图片待补全`, `${missingCount} ${missingCount === 1 ? 'game' : 'games'} missing artwork`);
         toolbar.append(wbIcon('photo'),
             wbElement('span', 'overview-status-text', statusText),
@@ -430,11 +431,13 @@ function renderGameSelection(visible) {
     all.append(checkbox, wbElement('span', '', workbenchText('全选', 'Select all'))); toolbar.append(all);
     const count = gameLibrary.selection.size;
     toolbar.append(wbElement('span', '', workbenchText(`已选 ${count} 项`, `${count} selected`)));
-    const complete = gmButton(`补全所选 ${count} 项`, `Complete ${count} selected`, () => runDirectCompletion({entries:gameLibrary.data.items.filter(item => gameLibrary.selection.has(item.index)).map(item => [item.index, item.rom_path])}), false); complete.id = 'game-selection-complete'; complete.disabled = Boolean(workbench.operation); toolbar.append(complete);
+    const complete = gmButton(`补全所选 ${count} 项`, `Complete ${count} selected`, () => runDirectCompletion({entries:gameLibrary.data.items.filter(item => gameLibrary.selection.has(item.index)).map(item => [item.index, item.rom_path])}), false); complete.id = 'game-selection-complete'; complete.disabled = Boolean(workbench.operation); wbIconButton(complete, 'photo', complete.textContent); toolbar.append(complete);
     toolbar.append(wbElement('span', 'selection-spacer'));
     const menu = wbElement('details', 'action-menu'); menu.id = 'game-selection-actions';
-    const summary = wbElement('summary', 'btn btn-muted action-menu-trigger', workbenchText('更多操作', 'More actions'));
-    summary.append(wbIcon('chevron-down'));
+    const summary = wbElement('summary', 'btn btn-muted dialog-icon-button action-menu-trigger');
+    const moreLabel = workbenchText('更多操作', 'More actions');
+    summary.title = moreLabel; summary.setAttribute('aria-label', moreLabel);
+    summary.append(wbIcon('dots'));
     const drop = wbElement('div', 'action-menu-list');
     const remove = wbElement('button', 'action-menu-item', workbenchText('移出列表…', 'Remove from playlist…'));
     remove.type = 'button'; remove.id = 'game-selection-remove'; remove.disabled = Boolean(workbench.operation);

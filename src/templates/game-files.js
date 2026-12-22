@@ -140,8 +140,9 @@ function openGameFiles(opener, target = null) {
     title.id = 'game-files-title';
     title.tabIndex = -1;
     const back = gmButton('返回游戏库', 'Back to library', closeGameFiles);
+    back.className = 'btn btn-icon-back';
     wbIconButton(back, 'arrow-left', back.textContent);
-    header.append(title, back);
+    header.append(back, title);
 
     const navigation = wbElement('nav', 'game-files-navigation');
     navigation.setAttribute('aria-label', tr('存储位置', 'Storage locations'));
@@ -157,18 +158,37 @@ function openGameFiles(opener, target = null) {
     const pane = wbElement('section', 'game-files-pane');
     const toolbar = wbElement('div', 'game-files-toolbar');
     const up = gmButton('上级目录', 'Parent folder', () => loadDirectory(current.parent));
-    wbIconButton(up, 'arrow-left', up.textContent);
+    wbIconButton(up, 'arrow-up', up.textContent);
     up.disabled = true;
     const location = wbElement('nav', 'game-files-location', tr('选择要浏览的存储或电脑目录', 'Choose a storage or computer folder'));
     location.setAttribute('aria-label', tr('当前路径', 'Current path'));
     const selectionCount = wbElement('span', 'game-files-selection');
+    const setLabeledButton = (button, iconName, label) => {
+        button.title = label;
+        button.setAttribute('aria-label', label);
+        button.replaceChildren(wbIcon(iconName), wbElement('span', 'gf-btn-label', label));
+    };
+    const selectAll = gmButton('全选', 'Select all', () => {
+        const items = displayItems();
+        if (!items.length) return;
+        const allSelected = items.every(item => selection.has(item.path));
+        selection = allSelected ? new Set() : new Set(items.map(item => item.path));
+        anchor = items[0]?.path || null;
+        syncSelectionUI();
+    });
+    selectAll.id = 'game-files-select-all';
+    selectAll.className = 'btn btn-muted gf-toolbar-btn';
+    selectAll.hidden = true;
+    setLabeledButton(selectAll, 'circle-check', tr('全选', 'Select all'));
     const selectToggle = gmButton('选择', 'Select', () => setSelecting(!selecting));
     selectToggle.id = 'game-files-select';
+    selectToggle.className = 'btn btn-muted gf-toolbar-btn';
     selectToggle.setAttribute('aria-pressed', 'false');
-    wbIconButton(selectToggle, 'square', selectToggle.textContent);
+    setLabeledButton(selectToggle, 'square', tr('选择', 'Select'));
     const add = gmButton('添加游戏', 'Add games', addItems, false);
     add.id = 'game-files-add';
-    wbIconButton(add, 'plus', tr('添加游戏', 'Add games'));
+    add.className = 'topbar-complete-pill gf-add-btn';
+    setLabeledButton(add, 'plus', tr('添加游戏', 'Add games'));
     const rename = gmButton('重命名', 'Rename', () => renameFile());
     const remove = gmButton('删除文件', 'Delete file', () => deleteFile());
     const copy = gmButton('复制', 'Copy', () => copyFile());
@@ -179,15 +199,23 @@ function openGameFiles(opener, target = null) {
     wbIconButton(paste, 'clipboard', paste.textContent);
     rename.disabled = remove.disabled = copy.disabled = paste.disabled = add.disabled = true;
     rename.hidden = remove.hidden = copy.hidden = paste.hidden = true;
-    toolbar.append(up, location, selectionCount, selectToggle, rename, remove, copy, paste, add);
+    toolbar.append(up, location, selectionCount, selectAll, selectToggle, rename, remove, copy, paste, add);
     const table = wbElement('div', 'game-files-table');
     const rows = wbElement('ul', 'game-files-rows');
     const empty = wbElement('p', 'game-files-empty', tr('从左侧选择要存放游戏的目录', 'Pick a folder on the left to store games'));
     const column = wbElement('div', 'game-files-column');
     table.append(column, empty, rows);
+    const statusBar = wbElement('div', 'game-files-status-bar');
     const status = wbElement('p', 'game-files-status');
     status.setAttribute('role', 'status');
-    pane.append(toolbar, table, status);
+    const scanShortcut = wbElement('button', 'btn btn-muted dialog-icon-button game-files-scan-shortcut');
+    scanShortcut.type = 'button';
+    scanShortcut.id = 'game-files-scan-shortcut';
+    scanShortcut.hidden = true;
+    wbIconButton(scanShortcut, 'scan', tr('扫描新增游戏入库', 'Scan folder into library'));
+    scanShortcut.onclick = () => { closeGameFiles(); openAutoScan(); };
+    statusBar.append(status, scanShortcut);
+    pane.append(toolbar, table, statusBar);
     rail.append(navigation);
     layout.append(rail, pane);
     workspace.append(header, layout);
@@ -262,6 +290,12 @@ function openGameFiles(opener, target = null) {
         rename.hidden = selection.size !== 1;
         remove.hidden = copy.hidden = !selection.size;
         paste.hidden = !gameFilesClipboard?.items?.length;
+        selectAll.hidden = !selecting || !(current?.items?.length);
+        const allSelected = Boolean(current?.items?.length) && current.items.every(item => selection.has(item.path));
+        const allLabel = tr(allSelected ? '取消全选' : '全选', allSelected ? 'Deselect all' : 'Select all');
+        setLabeledButton(selectAll, 'circle-check', allLabel);
+        selectAll.setAttribute('aria-pressed', allSelected ? 'true' : 'false');
+        selectAll.disabled = changing;
         rename.disabled = selection.size !== 1 || changing;
         remove.disabled = copy.disabled = !selection.size || changing;
         paste.disabled = !gameFilesClipboard?.items?.length || gameFilesClipboard.root !== root || !current?.path || changing;
@@ -277,8 +311,7 @@ function openGameFiles(opener, target = null) {
     function setSelecting(on) {
         selecting = on;
         const label = tr(on ? '完成' : '选择', on ? 'Done' : 'Select');
-        selectToggle.title = label;
-        selectToggle.setAttribute('aria-label', label);
+        setLabeledButton(selectToggle, on ? 'check' : 'square', label);
         selectToggle.setAttribute('aria-pressed', on ? 'true' : 'false');
         table.classList.toggle('selecting', on);
         if (!on) {
@@ -350,7 +383,7 @@ function openGameFiles(opener, target = null) {
 
     function pickItem(item, event) {
         if (event.shiftKey && anchor) { selectRange(item.path); return; }
-        if (event.metaKey || event.ctrlKey) toggleItem(item.path);
+        if (event.metaKey || event.ctrlKey || selecting) toggleItem(item.path);
         else selection = new Set([item.path]);
         anchor = item.path;
         syncSelectionUI();
@@ -396,7 +429,7 @@ function openGameFiles(opener, target = null) {
             box.setAttribute('aria-label', tr('选择 ' + item.name, 'Select ' + item.name));
             box.onchange = () => { toggleItem(item.path, box.checked); anchor = item.path; syncSelectionUI(); };
             const button = gmButton(item.name, item.name, event => {
-                if (item.directory && !event.shiftKey && !event.metaKey && !event.ctrlKey) loadDirectory(item.path);
+                if (item.directory && !selecting && !event.shiftKey && !event.metaKey && !event.ctrlKey) loadDirectory(item.path);
                 else pickItem(item, event);
             });
             if (item.directory) button.prepend(wbIcon('folder'));
@@ -406,6 +439,11 @@ function openGameFiles(opener, target = null) {
                     : (/\.([A-Za-z0-9]{1,5})$/.exec(item.name)?.[1] || '—').toUpperCase());
             const size = wbElement('span', 'game-files-size',
                 !item.directory && item.size != null ? gameSize(item.size) : '—');
+            row.addEventListener('click', event => {
+                if (!selecting) return;
+                if (event.target.closest('input,button,details,summary')) return;
+                pickItem(item, event);
+            });
             const cells = selecting ? [box, button, kind, size] : [button, kind, size];
             if (item.directory) {
                 const menu = wbElement('details', 'action-menu game-files-row-menu');
@@ -688,25 +726,26 @@ function openGameFiles(opener, target = null) {
         const actions = wbElement('div', 'desktop-confirm-actions');
         let jobId;
         const cancelButton = gmButton('取消', 'Cancel', requestCancel);
+        wbIconButton(cancelButton, 'x', cancelButton.textContent);
         actions.append(cancelButton);
         dialog.append(heading, track, detail, actions);
         document.body.append(dialog);
         dialog.addEventListener('cancel', event => { event.preventDefault(); requestCancel(); });
         dialog.addEventListener('close', () => dialog.remove(), {once:true});
         showModal(dialog);
+        const startedAt = Date.now();
         try {
             const bytes = payload.action !== 'delete';
             const {result} = await runGameJob('/api/game-files/file-ops', payload, job => {
                 jobId = job.id || gameManagement.job;
                 const total = job.total || 0, done = job.progress || 0;
                 track.classList.toggle('indeterminate', !total);
-                fill.style.width = total ? Math.round(done / total * 100) + '%' : '';
-                const units = bytes
-                    ? ((payload.directory || payload.paths?.[0] || payload.path)?.startsWith('mtp://')
-                        ? tr(' · 读写及校验 ', ' · I/O and verification ') : ' · ')
-                    : ' · ';
+                const pct = total ? Math.min(100, Math.round(done / total * 100)) : 0;
+                fill.style.width = total ? pct + '%' : '';
+                const elapsed = (Date.now() - startedAt) / 1000;
+                const speed = bytes && done > 0 && elapsed >= 0.4 ? ' · ' + gameSize(Math.round(done / elapsed)) + '/s' : '';
                 detail.textContent = jobDetail(job) + (total
-                    ? units + (bytes ? gameSize(done) + ' / ' + gameSize(total) : done + '/' + total) : '');
+                    ? ' · ' + (bytes ? `${gameSize(done)} / ${gameSize(total)} (${pct}%)${speed}` : `${done}/${total}`) : '');
             });
             return result;
         } finally {
@@ -875,6 +914,7 @@ function openGameFiles(opener, target = null) {
                 const summary = pasteSummary(result, items);
                 const outcome = await refreshAfterWrite(directory, new Set(names), summary);
                 presentWriteResult(outcome, directory, new Set(names), summary);
+                scanShortcut.hidden = !names.length;
             }
         } catch (error) {
             status.textContent = gmError(error);
@@ -928,6 +968,7 @@ function openGameFiles(opener, target = null) {
         directoryLoading = true;
         clearDrop();
         clearResultState();
+        if (isNav) scanShortcut.hidden = true;
         status.textContent = tr('正在读取目录…', 'Reading folder…');
         try {
             const result = await desktopRequest('/api/game-files/directory?path=' + encodeURIComponent(path));
@@ -1215,6 +1256,7 @@ function openGameFiles(opener, target = null) {
                 const names = new Set([...result.copied, ...result.replaced]);
                 const outcome = await refreshAfterWrite(directory, names, summary);
                 presentWriteResult(outcome, directory, names, summary);
+                scanShortcut.hidden = !names.size;
             }
         } catch (error) {
             status.textContent = gmError(error);

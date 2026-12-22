@@ -156,6 +156,7 @@ class ConfigHandler(http.server.SimpleHTTPRequestHandler):
             content = (app_paths.resource_root() / 'src' / 'templates' / filename).read_bytes()
             self.send_response(200)
             self.send_header('Content-Type', 'image/svg+xml' if filename.endswith('.svg') else 'text/javascript; charset=utf-8' if filename.endswith('.js') else 'text/css; charset=utf-8')
+            self.send_header('Cache-Control', 'no-store')
             self.end_headers()
             self.wfile.write(content)
         elif path in GET_ROUTES:

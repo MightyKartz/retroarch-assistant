@@ -21,6 +21,7 @@
             <div class="top-spacer"></div>
 
             <div class="utility-group" aria-label="工具" data-i18n-aria-label="工具">
+                <div id="topbar-library-actions" class="topbar-library-actions" hidden></div>
                 <button class="btn btn-muted top-toggle" id="settings-button" type="button" onclick="openDesktop()" title="设置" aria-label="设置" data-i18n-title="设置" data-i18n-aria-label="设置"><span class="icon" data-ui-icon="settings"></span></button>
             </div>
         </header>
@@ -67,12 +68,12 @@
 
             <section class="main-panel filters-compact">
                 <section class="desktop-welcome" id="library-onboarding">
-                    <header class="home-intro"><h1 id="home-title" data-i18n="打开游戏库">打开游戏库</h1></header>
-                    <div class="home-choices">
-                        <button type="button" id="home-pc" onclick="openLocalLibrary()"><span class="icon" data-ui-icon="monitor"></span><strong id="home-pc-title"></strong><span id="home-pc-note"></span></button>
-                        <button type="button" id="home-usb" onclick="detectHomeHandheld()"><span class="icon" data-ui-icon="device-gamepad"></span><strong id="home-usb-title"></strong><span id="home-usb-note"></span></button>
-                        <button type="button" id="home-sd" onclick="openLocalLibrary()"><span class="icon" data-ui-icon="device-sd-card"></span><strong id="home-sd-title"></strong><span id="home-sd-note"></span></button>
-                    </div>
+                    <header class="home-intro">
+                        <div class="home-brand-badge" aria-hidden="true"><img src="/assets/brand.svg" alt="" width="40" height="40"></div>
+                        <div class="home-intro-copy">
+                            <h1 id="home-title" data-i18n="打开游戏库">打开游戏库</h1>
+                        </div>
+                    </header>
                     <p id="home-message" role="alert" hidden></p>
                     <section class="home-section" aria-labelledby="home-devices-title">
                         <div class="home-section-heading"><h2 id="home-devices-title" data-i18n="掌机连接状态">掌机连接状态</h2><button class="btn btn-muted" id="scan-default-btn" onclick="refreshLibrarySources()" type="button" title="重新检测" aria-label="重新检测" data-i18n-title="重新检测" data-i18n-aria-label="重新检测"><span class="icon" data-ui-icon="refresh"></span></button></div>
@@ -80,6 +81,10 @@
                         <div id="home-devices" aria-live="polite"></div>
                         <button type="button" id="home-connection-mode" class="btn btn-muted" onclick="toggleHomeConnection()" hidden></button>
                     </section>
+                    <div class="home-choices">
+                        <button type="button" id="home-pc" onclick="openLocalLibrary()"><span class="icon" data-ui-icon="monitor"></span><strong id="home-pc-title"></strong><span id="home-pc-note"></span></button>
+                        <button type="button" id="home-sd" onclick="openLocalLibrary()"><span class="icon" data-ui-icon="device-sd-card"></span><strong id="home-sd-title"></strong><span id="home-sd-note"></span></button>
+                    </div>
                 </section>
                 <section id="game-files-workspace" aria-labelledby="game-files-title" hidden></section>
                 <div class="workbench-content">
@@ -110,7 +115,7 @@
                             <button id="game-library-filter-missing" type="button" onclick="setGameLibraryFilter('missing')"></button>
                             <button id="game-library-filter-problem" type="button" onclick="setGameLibraryFilter('problem')"></button>
                         </div>
-                        <button id="game-library-discs" class="btn btn-muted" type="button" onclick="openDiscInspection()" hidden data-i18n="多盘与引用检查">多盘与引用检查</button>
+                        <button id="game-library-discs" class="btn btn-muted dialog-icon-button" type="button" onclick="openDiscInspection()" hidden title="多盘与引用检查" aria-label="多盘与引用检查" data-i18n-title="多盘与引用检查" data-i18n-aria-label="多盘与引用检查"><span class="icon" data-ui-icon="disc"></span></button>
                         <div id="game-view-switch" class="game-view-switch" role="group" aria-label="视图切换" data-i18n-aria-label="视图切换"></div>
                         <p id="game-library-status" role="status"></p>
                     </div>
@@ -290,10 +295,6 @@
     </section>
         <section id="preference-settings" aria-labelledby="desktop-title" hidden>
             <div class="preference-row">
-                <span data-i18n="本地游戏库">本地游戏库</span>
-                <button id="settings-local-open" type="button" class="btn btn-muted" onclick="openLocalLibrary()" aria-label="打开本地目录" data-i18n-aria-label="打开本地目录" data-input-control><span class="icon" data-ui-icon="folder"></span><span data-i18n="打开本地目录">打开本地目录</span></button>
-            </div>
-            <div class="preference-row">
                 <span id="preference-language-label" data-i18n="界面语言">界面语言</span>
                 <div id="preference-language" class="preference-options language-options" role="radiogroup" aria-labelledby="preference-language-label">
                     <label><input type="radio" name="app-language" value="zh" aria-label="简体中文" data-i18n-aria-label="简体中文" onchange="applyUILanguage(this.value);localStorage.setItem('plcn-ui-language',currentUILanguage);openDesktop('preferences')"><span lang="zh">简体中文</span></label>
@@ -309,17 +310,12 @@
                 </div>
             </div>
             <div class="preference-row">
-                <span id="preference-style-label" data-i18n="界面风格">界面风格</span>
-                <div id="preference-style" class="preference-options style-options" role="radiogroup" aria-labelledby="preference-style-label">
-                    <label title="默认" data-i18n-title="默认"><input type="radio" name="app-style" value="default" aria-label="默认" data-i18n-aria-label="默认" onchange="saveStylePreference(this.value)"><span data-i18n="默认">默认</span></label>
-                    <label title="Bento 玻璃" data-i18n-title="Bento 玻璃"><input type="radio" name="app-style" value="bento" aria-label="Bento 玻璃" data-i18n-aria-label="Bento 玻璃" onchange="saveStylePreference(this.value)"><span>Bento</span></label>
-                    <label title="PVM 工业" data-i18n-title="PVM 工业"><input type="radio" name="app-style" value="pvm" aria-label="PVM 工业" data-i18n-aria-label="PVM 工业" onchange="saveStylePreference(this.value)"><span>PVM</span></label>
-                    <label title="典藏档案" data-i18n-title="典藏档案"><input type="radio" name="app-style" value="archive" aria-label="典藏档案" data-i18n-aria-label="典藏档案" onchange="saveStylePreference(this.value)"><span data-i18n="典藏">典藏</span></label>
-                </div>
+                <span data-i18n="本地游戏库">本地游戏库</span>
+                <button id="settings-local-open" type="button" class="btn btn-muted" onclick="openLocalLibrary()" aria-label="打开本地目录" data-i18n-aria-label="打开本地目录" data-input-control><span class="icon" data-ui-icon="folder"></span><span data-i18n="打开本地目录">打开本地目录</span></button>
             </div>
         </section>
         <p id="desktop-message" role="status"></p><div id="desktop-content"></div><input type="hidden" id="rom_name_cn_path">
-        <footer class="desktop-footer"><button class="btn btn-muted dialog-icon-button" type="button" onclick="quitDesktop()" title="退出 RetroArch 助手" aria-label="退出 RetroArch 助手" data-i18n-title="退出 RetroArch 助手" data-i18n-aria-label="退出 RetroArch 助手"><span class="icon" data-ui-icon="logout"></span></button></footer>
+        <footer class="desktop-footer"><button class="btn btn-muted" type="button" onclick="quitDesktop()" aria-label="退出本地服务" data-i18n-aria-label="退出本地服务"><span class="icon" data-ui-icon="logout"></span><span data-i18n="退出本地服务">退出本地服务</span></button></footer>
     </dialog>
     <dialog id="artwork-dialog" aria-labelledby="artwork-title" class="app-dialog">
         <header><h2 id="artwork-title" tabindex="-1" autofocus></h2><button id="artwork-close" class="btn btn-muted" type="button" onclick="closeArtworkDialog()"></button></header>

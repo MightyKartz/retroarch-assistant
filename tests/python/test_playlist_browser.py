@@ -41,6 +41,9 @@ def test_browsing_preserves_all_entries_and_only_reads_existing_artwork(tmp_path
     assert len(data['items']) == 5
     assert data['items'][0]['rom_name'] == 'first.gba'
     assert data['items'][0]['image_url'].startswith('/api/thumbnail/preview?path=')
+    assert data['items'][0]['image_url'] == read_playlist(str(path), 'GBA', str(root))['items'][0]['image_url']
+    import api_artwork
+    api_artwork.invalidate_preview_cache()
     assert data['items'][0]['image_url'] != read_playlist(str(path), 'GBA', str(root))['items'][0]['image_url']
     assert data['items'][1]['label'] == '原名'
     assert data['items'][2]['image_url'] is None

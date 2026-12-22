@@ -3,7 +3,7 @@ let currentUILanguage = 'zh';
 let currentTheme = 'light';
 let themePreference = 'system';
 let stylePreference = 'default';
-const STYLE_THEMES = {bento: 'dark', pvm: 'dark', archive: 'light'};
+const STYLE_THEMES = {};
 const systemAppearance = matchMedia('(prefers-color-scheme: dark)');
 
 const UI_EN = {
@@ -95,6 +95,7 @@ const UI_EN = {
     "语言与外观偏好会自动保存。": "Language and appearance preferences are saved automatically.",
     "游戏库": "Library",
     "退出 RetroArch 助手": "Quit RetroArch Assistant",
+    "退出本地服务": "Stop local service",
     "助手": "Assistant",
     "主机分类": "Systems",
     "全部存储": "All storage",
@@ -701,7 +702,6 @@ function toggleTheme() {
 
 function syncDisplayPreferenceInputs() {
     document.querySelectorAll('#preference-theme input').forEach(option => { option.checked = option.value === themePreference; });
-    document.querySelectorAll('#preference-style input').forEach(option => { option.checked = option.value === stylePreference; });
 }
 
 function syncNativeWindowTheme() {
@@ -711,28 +711,28 @@ function syncNativeWindowTheme() {
 
 if (typeof window !== 'undefined') window.addEventListener('pywebviewready', syncNativeWindowTheme);
 
-function applyStyle(style) {
-    stylePreference = Object.prototype.hasOwnProperty.call(STYLE_THEMES, style) ? style : 'default';
-    document.body.dataset.style = stylePreference;
-    currentTheme = STYLE_THEMES[stylePreference] || (themePreference === 'system' ? (systemAppearance.matches ? 'dark' : 'light') : themePreference);
+function applyStyle() {
+    stylePreference = 'default';
+    document.body.dataset.style = 'default';
+    currentTheme = themePreference === 'system' ? (systemAppearance.matches ? 'dark' : 'light') : themePreference;
     document.body.dataset.theme = currentTheme;
     renderThemeButton();
     syncDisplayPreferenceInputs();
     syncNativeWindowTheme();
 }
 
-function saveStylePreference(style) {
-    applyStyle(style);
-    localStorage.setItem('plcn-style', stylePreference);
+function saveStylePreference() {
+    applyStyle();
+    localStorage.setItem('plcn-style', 'default');
 }
 
 function applyTheme(theme) {
     themePreference = theme === 'dark' || theme === 'light' ? theme : 'system';
-    applyStyle(stylePreference);
+    applyStyle();
 }
 
 systemAppearance.addEventListener('change', () => {
-    if (themePreference === 'system' && stylePreference === 'default') applyTheme('system');
+    if (themePreference === 'system') applyTheme('system');
 });
 
 function saveThemePreference(theme) {
@@ -744,8 +744,11 @@ function saveThemePreference(theme) {
 
 function initializeDisplayPreferences() {
     applyUILanguage(localStorage.getItem('plcn-ui-language') || 'zh');
-    applyTheme(localStorage.getItem('plcn-theme'));
-    applyStyle(localStorage.getItem('plcn-style'));
+    const savedTheme = localStorage.getItem('plcn-theme');
+    const legacyStyle = localStorage.getItem('plcn-style');
+    const migrated = savedTheme || (legacyStyle === 'bento' || legacyStyle === 'pvm' ? 'dark' : legacyStyle === 'archive' ? 'light' : 'system');
+    if (legacyStyle && legacyStyle !== 'default') localStorage.setItem('plcn-style', 'default');
+    applyTheme(migrated);
 }
 
 function shortPath(path) {

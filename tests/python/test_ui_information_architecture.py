@@ -245,7 +245,7 @@ def test_dark_theme_active_states_are_restrained():
     assert "--dark-active-border: var(--primary)" in html
     assert "--dark-selected-bg: var(--primary-soft)" in html
     assert "--dark-selected-rail: var(--primary)" in html
-    assert "--dark-focus-ring: rgba(59, 130, 246, .35)" in html
+    assert "--dark-focus-ring: rgba(16, 185, 129, 0.35)" in html
     assert "body[data-theme=\"dark\"] .filter-btn.active" in html
     assert "body[data-theme=\"dark\"] .playlist-system-tab.active" in html
     assert ".preview-table tr.selected" not in html

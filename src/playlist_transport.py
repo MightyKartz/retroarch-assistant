@@ -36,7 +36,7 @@ def apply_playlist(path, changes, thumbnails, *, options, progress, cancel_check
             lock_name = hashlib.sha256(path.encode('utf-8')).hexdigest()
             resources.enter_context(file_lock(app_paths.cache_dir() / 'locks' / lock_name))
             staging = resources.enter_context(tempfile.TemporaryDirectory(prefix='plcn-remote-'))
-            local_path = mtp.materialize(path, staging) if mtp.is_mtp(path) else materialize_adb_file(path, cache_dir=staging)
+            local_path = mtp.materialize(path, staging, cached=False) if mtp.is_mtp(path) else materialize_adb_file(path, cache_dir=staging)
             original_digest = mtp.digest(Path(local_path).read_bytes())
             with open(local_path, 'rb') as original:
                 expected_remote = lpl_codec.loads(original.read())
@@ -152,10 +152,15 @@ def apply_playlist(path, changes, thumbnails, *, options, progress, cancel_check
                                       'automatic': not (change.get('artwork_source_confirmed') or change.get('match_source') == 'manual_override'
                                                         or change.get('artwork_identity_reason') in {'confirmed', 'remembered'})}
         if provenance:
+            from api_artwork import invalidate_preview_cache
+            invalidate_preview_cache(list(provenance.keys()))
             try:
                 save(provenance)
             except (OSError, ValueError) as error:
                 progress(len(changes), len(changes), '图片已完成，但来源记录未保存：' + str(error))
+        elif remote_images and (download or relabel_changes):
+            from api_artwork import invalidate_preview_cache
+            invalidate_preview_cache()
         annotate_download_summary_paths(summary, local_root=local_images, final_root=thumbnails)
         result = build_apply_job_result(summary, apply_summary=applied, changes=changes,
                                         transport='mtp' if mtp.is_mtp(path) else 'adb' if remote else 'local')

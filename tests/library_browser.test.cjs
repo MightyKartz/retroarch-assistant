@@ -202,3 +202,24 @@ test('completion refreshes the Switch playlist once without starting an abandone
     await context.reply(1, {items:[{label:'Fresh'}]});
     assert.equal(context.store.data.items[0].label, 'Fresh');
 });
+
+test('local playlists revalidate in background while remote playlists honor cache TTL', async () => {
+    const {context, pending} = harness();
+    context.select('/local/SNES.lpl', 'SNES');
+    await context.reply(0, {items: [{label: 'SNES Old'}]});
+    context.select('/local/GBA.lpl', 'GBA');
+    await context.reply(1, {items: [{label: 'GBA'}]});
+    context.select('/local/SNES.lpl', 'SNES');
+    assert.equal(context.store.data.items[0].label, 'SNES Old');
+    assert.equal(pending.length, 3, 'local switch revalidates in background');
+    await context.reply(2, {items: [{label: 'SNES Updated'}]});
+    assert.equal(context.store.data.items[0].label, 'SNES Updated');
+
+    context.select('mtp://device/00010001/RetroArch/playlists/SNES.lpl', 'SNES');
+    await context.reply(3, {items: [{label: 'Remote SNES'}]});
+    context.select('mtp://device/00010001/RetroArch/playlists/GBA.lpl', 'GBA');
+    await context.reply(4, {items: [{label: 'Remote GBA'}]});
+    context.select('mtp://device/00010001/RetroArch/playlists/SNES.lpl', 'SNES');
+    assert.equal(context.store.data.items[0].label, 'Remote SNES');
+    assert.equal(pending.length, 5, 'remote switch within TTL avoids redundant MTP read');
+});
