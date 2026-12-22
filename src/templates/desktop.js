@@ -123,7 +123,7 @@ async function openDesktop(view = 'preferences', focusArtworkPath = false) {
     closeButton.title = closeLabel;
     closeButton.setAttribute('aria-label', closeLabel);
     closeButton.replaceChildren(wbIcon(view === 'library' ? 'circle-check' : 'x'));
-    document.querySelector('#desktop-dialog .desktop-footer').hidden = view !== 'preferences';
+    document.querySelector('#desktop-dialog .desktop-footer').hidden = view !== 'preferences' || Boolean(window.pywebview);
     if (!desktopDialog.open) showModal(desktopDialog);
     clearTimeout(desktopPoll);
     await refreshDesktop();
@@ -143,7 +143,6 @@ async function refreshDesktop() {
         if (desktopView === 'preferences') {
             document.querySelectorAll('#preference-language input').forEach(option => { option.checked = option.value === currentUILanguage; });
             document.querySelectorAll('#preference-theme input').forEach(option => { option.checked = option.value === themePreference; });
-            document.querySelectorAll('#preference-style input').forEach(option => { option.checked = option.value === stylePreference; });
             return;
         }
         if (desktopView === 'library') {

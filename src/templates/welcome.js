@@ -99,16 +99,15 @@ function renderLibraryHome() {
     const panel = document.getElementById('library-onboarding');
     if (!panel) return;
     const busy = Boolean(workbench.operation);
-    const text = (id, zh, en) => { document.getElementById(id).textContent = homeText(zh, en); };
+    const text = (id, zh, en) => { const el = document.getElementById(id); if (el) el.textContent = homeText(zh, en); };
     text('home-title', '打开游戏库', 'Open library');
     text('home-pc-title', 'PC 版 RetroArch', 'RetroArch on PC');
     text('home-pc-note', '选择整合包或 RetroArch 文件夹', 'Choose your pack or RetroArch folder');
-    text('home-usb-title', 'USB 连接掌机', 'USB handheld');
-    text('home-usb-note', '连接数据线，检测掌机游戏库', 'Connect a data cable and detect devices');
     text('home-sd-title', 'SD 卡 / 移动硬盘', 'SD card / USB drive');
     text('home-sd-note', '选择卡内的 RetroArch 文件夹', 'Choose RetroArch on your drive');
-    for (const id of ['home-pc', 'home-usb', 'home-sd']) {
-        document.getElementById(id).disabled = busy || Boolean(libraryHome.opening) || (id === 'home-usb' && libraryHome.loading);
+    for (const id of ['home-pc', 'home-sd']) {
+        const el = document.getElementById(id);
+        if (el) el.disabled = busy || Boolean(libraryHome.opening);
     }
     text('home-back', '切换设备', 'Switch device');
     text('home-description', '通过 USB 连接掌机，读取并管理掌机上的游戏库。', 'Connect your handheld via USB to read and manage its game library.');
@@ -205,19 +204,10 @@ function renderLibraryHome() {
                         ? homeText('使用 USB 数据线连接掌机或安卓平板，在「开发者选项」中开启「USB 调试」并授权此电脑，然后点击「重新检测」。若仍未识别，请安装厂商或通用 Android ADB 驱动。', 'Connect your handheld or Android tablet via USB, enable USB debugging in Developer Options and authorize this computer, then refresh. If it is still not detected, install the vendor or generic Android ADB driver.')
                         : homeText('使用 USB 数据线连接掌机或安卓平板，开启「USB 调试」并授权此电脑，然后点击「重新检测」。', 'Connect your handheld or Android tablet via USB, enable USB debugging and authorize this computer, then refresh.');
                 } else {
-                    desc.textContent = homeText('使用 USB 数据线连接掌机，解锁屏幕并选择「文件传输」，然后点击「重新检测」。', 'Connect the handheld with a USB data cable, unlock it and select file transfer, then refresh detection.');
+                    desc.textContent = homeText('使用 USB 数据线连接掌机，解锁屏幕并选择「文件传输」，然后点击右上角刷新。', 'Connect the handheld with a USB data cable, unlock it and select file transfer, then click Refresh above.');
                 }
                 guide.append(desc);
             }
-            const actions = document.createElement('div');
-            actions.className = 'home-empty-actions';
-            const retry = document.createElement('button');
-            retry.type = 'button'; retry.className = 'btn btn-muted'; retry.disabled = busy;
-            if (typeof wbIcon === 'function') retry.append(wbIcon('refresh'));
-            const label = document.createElement('span'); label.textContent = homeText('重新检测', 'Refresh devices');
-            retry.append(label); retry.onclick = () => refreshLibrarySources();
-            actions.append(retry);
-            guide.append(actions);
             devicesEl.append(guide);
         } else {
             const empty = document.createElement('p');
