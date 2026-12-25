@@ -395,14 +395,6 @@ function getCoverPreviewUrl(change) {
     return getRemoteCoverUrl(change);
 }
 
-function getCoverPreviewSourceLabel(change) {
-    if (!change) return '等待封面源';
-    if (change.cover_preview_url || (hasExistingCover(change) && change.cover_path)) {
-        return change.cover_path || uiText('本地');
-    }
-    return getRemoteCoverUrl(change) || '等待封面源';
-}
-
 function getRemoteCoverUrl(change) {
     const source = change?.thumbnail_source;
     if (!source) return '';

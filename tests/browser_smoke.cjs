@@ -736,7 +736,7 @@ async function main() {
     await click('.game-files-toolbar button[aria-label="Paste"]');
     await waitFor(()=>document.querySelector('.game-files-status').textContent.match(/部分完成|Partially/),'partial summary shown');
     assert.equal(await evaluate(()=>document.querySelector('.game-files-status').textContent.includes('m1.sfc')),true,'written paths listed in the summary');
-    assert.equal(await evaluate(()=>document.querySelector('.game-files-status').textContent.includes('等 5 项')),true,'written count shown');
+    assert.equal(await evaluate(()=>/等 5 项|5 total/.test(document.querySelector('.game-files-status').textContent)),true,'written count shown');
     assert.equal(await evaluate(()=>document.querySelector('.game-files-status').textContent.includes('Target/Pack')),true,'summary names the real target');
     assert.equal(await evaluate(()=>document.querySelector('.game-files-status').textContent.includes('传输中断')),true,'summary names the interruption');
     // The cancelled variant keeps the detail and marks the summary cancelled.
@@ -1344,7 +1344,7 @@ async function main() {
         'summary survives the replayed refresh');
     assert.equal(await evaluate(()=>document.querySelector('.game-files-status').textContent.includes('/ret/p1')),true,
         'leftover path named in the summary');
-    assert.equal(await evaluate(()=>document.querySelector('.game-files-status').textContent.includes('等 5 项')),true,
+    assert.equal(await evaluate(()=>/等 5 项|5 total/.test(document.querySelector('.game-files-status').textContent)),true,
         'leftover count shown');
     assert.equal(await evaluate(()=>window.__calls.filter(c=>c.payload.action==='add').length),1,'import wrote exactly once');
     await evaluate(()=>{window.desktopRequest=window.__realDR4; window.runGameJob=window.__origRunGameJob;});

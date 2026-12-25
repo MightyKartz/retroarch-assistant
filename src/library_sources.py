@@ -1,7 +1,6 @@
 """Lightweight home-screen discovery and a small history of opened libraries."""
 import json
 import re
-import shutil
 import sys
 from adb_runtime import adb_available, usb_android_devices
 from pathlib import Path
@@ -58,8 +57,7 @@ def mtp_sources():
     first_error = None
     for device in devices:
         try:
-            scan = (mtp.scan(device['path'], discovery=True) if sys.platform == 'win32'
-                    else mtp.scan(device['path']))
+            scan = mtp.scan(device['path'], discovery=True)
         except (RuntimeError, OSError, ValueError) as error:
             first_error = first_error or str(error)
             continue

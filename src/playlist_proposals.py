@@ -51,8 +51,11 @@ class ChangeProposal:
         return asdict(self)
 
 
+_HAN_RE = re.compile(r'[\u3400-\u4dbf\u4e00-\u9fff\U00020000-\U000323af]')
+
+
 def has_chinese(text):
-    return any('\u4e00' <= char <= '\u9fff' for char in (text or ''))
+    return bool(_HAN_RE.search(text or ''))
 
 
 def normalize_value(value):

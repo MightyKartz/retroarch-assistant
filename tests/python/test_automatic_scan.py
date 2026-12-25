@@ -86,7 +86,7 @@ def test_overview_counts_display_names_without_chinese_per_storage(monkeypatch):
     labels = [('Shadowrun', '/storage/CARD/a.gba'), ('123', '/storage/CARD/b.gba'),
               ('暗影狂奔', '/storage/emulated/0/c.gba'), ('中文 English', '/storage/CARD/d.gba'),
               ('カービィ', '/storage/emulated/0/e.gba'), ('𠀀', '/storage/CARD/f.gba')]
-    monkeypatch.setattr(workbench_library, 'read_playlist', lambda *args: {'items': [
+    monkeypatch.setattr(workbench_library, 'read_playlist', lambda *args, **_kw: {'items': [
         {'label': label, 'rom_path': path, 'image_url': '', 'artwork_status': {'Named_Boxarts': 'exists'}}
         for label, path in labels]})
     locations = workbench_library.overview('root')['playlists'][0]['locations']
@@ -107,7 +107,7 @@ def test_cover_candidates_are_bounded_unique_box_art(monkeypatch):
             *((str(number), f'/cover{number}', 'exists') for number in range(2, 8)),
         ]
     ]
-    monkeypatch.setattr(workbench_library, 'read_playlist', lambda *args: {'items': entries})
+    monkeypatch.setattr(workbench_library, 'read_playlist', lambda *args, **_kw: {'items': entries})
     covers = workbench_library.overview('root')['playlists'][0]['locations']['card']['covers']
     assert [cover['label'] for cover in covers] == ['Original', '2', '3', '4', '5']
 
@@ -233,6 +233,6 @@ def test_overview_pending_names_use_full_chinese_unicode_range(monkeypatch):
         'playlists': [{'path': 'games.lpl', 'system': 'GBA', 'valid': True}], 'directories': {}})
     rows = [{'index':0, 'label':'𠀀', 'rom_path':'/storage/CARD/a.gba', 'image_url':'', 'artwork_status':{'Named_Boxarts':'exists'}},
             {'index':1, 'label':'カービィ', 'rom_path':'/storage/CARD/b.gba', 'image_url':'', 'artwork_status':{'Named_Boxarts':'exists'}}]
-    monkeypatch.setattr(workbench_library, 'read_playlist', lambda *args: {'items': rows})
+    monkeypatch.setattr(workbench_library, 'read_playlist', lambda *args, **_kw: {'items': rows})
     pending = workbench_library.overview('root')['playlists'][0]['pending_entries']
     assert [row['index'] for row in pending] == [1]

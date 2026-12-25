@@ -1,6 +1,5 @@
 import os
 import hashlib
-import app_paths
 import requests
 import urllib.parse
 from pathlib import Path

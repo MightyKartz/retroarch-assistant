@@ -1,9 +1,6 @@
-import json
-import os
 import re
 import app_paths
 from libretro_db import LibretroDB
-from database import DatabaseManager
 
 class Translator:
     def __init__(self, rom_name_cn_path, system_name=None, db_path=None):

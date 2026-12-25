@@ -679,54 +679,21 @@ def analyze_playlist(playlist_path, system_name, rom_name_cn_path, thumbnails_di
 
             filename_no_ext = os.path.splitext(basename)[0]
 
-            if filename_no_ext and any('\u4e00' <= char <= '\u9fff' for char in filename_no_ext):
+            if filename_no_ext and has_chinese(filename_no_ext):
                 # Remove content in brackets [] and parentheses ()
                 clean_name = re.sub(r'\[.*?\]', '', filename_no_ext)
                 clean_name = re.sub(r'\(.*?\)', '', clean_name).strip()
-
-                if clean_name and any('\u4e00' <= char <= '\u9fff' for char in clean_name):
-                    new_label = clean_name
-                    # Use translator.translate to get fuzzy matching
-                    print(f"  [{i}] Translating: '{clean_name}'")
-                    translated_cn, english_name = translator.translate(clean_name)
-                    # Check if we found a match
-                    if translated_cn and translated_cn != clean_name:
-                        # Found Chinese translation
-                        new_label = translated_cn
-                        thumbnail_source = english_name if english_name else clean_name
-                        print(f"  [{i}] Found Chinese translation: '{translated_cn}'")
-                    elif english_name and english_name != clean_name:
-                        # No Chinese, but found standardized English name
-                        new_label = english_name
-                        thumbnail_source = english_name
-                        print(f"  [{i}] Using standardized English name: '{english_name}'")
-                    else:
-                        # No match found
-                        print(f"  [{i}] No match found")
-                        if original_label and not any('\u4e00' <= char <= '\u9fff' for char in original_label):
-                            thumbnail_source = original_label
-                            print(f"  [{i}] Using original label as fallback: '{original_label}'")
-                else:
-                    new_label = filename_no_ext
-                    print(f"  [{i}] Translating: '{filename_no_ext}'")
-                    translated_cn, english_name = translator.translate(filename_no_ext)
-                    # Check if we found a match
-                    if translated_cn and translated_cn != filename_no_ext:
-                        # Found Chinese translation
-                        new_label = translated_cn
-                        thumbnail_source = english_name if english_name else filename_no_ext
-                        print(f"  [{i}] Found Chinese translation: '{translated_cn}'")
-                    elif english_name and english_name != filename_no_ext:
-                        # No Chinese, but found standardized English name
-                        new_label = english_name
-                        thumbnail_source = english_name
-                        print(f"  [{i}] Using standardized English name: '{english_name}'")
-                    else:
-                        # No match found
-                        print(f"  [{i}] No match found")
-                        if original_label and not any('\u4e00' <= char <= '\u9fff' for char in original_label):
-                            thumbnail_source = original_label
-                            print(f"  [{i}] Using original label as fallback: '{original_label}'")
+                lookup_name = clean_name if (clean_name and has_chinese(clean_name)) else filename_no_ext
+                new_label = lookup_name
+                translated_cn, english_name = translator.translate(lookup_name)
+                if translated_cn and translated_cn != lookup_name:
+                    new_label = translated_cn
+                    thumbnail_source = english_name if english_name else lookup_name
+                elif english_name and english_name != lookup_name:
+                    new_label = english_name
+                    thumbnail_source = english_name
+                elif original_label and not has_chinese(original_label):
+                    thumbnail_source = original_label
 
                 filename_diagnostics = {
                     "evidence_chain": [

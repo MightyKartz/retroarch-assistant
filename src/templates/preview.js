@@ -9,14 +9,14 @@ async function previewTask(scope = null) {
     const thumbnailsDir = getThumbnailsDirectory();
 
     if (!playlistPath || !systemName) {
-        showStatus('请先选择游戏列表和系统', 'error');
+        showStatus(workbenchText('请先选择游戏列表和系统', 'Select a playlist and system first'), 'error');
         return;
     }
 
     if (!beginWorkbenchOperation('preview')) return;
     invalidateWorkbenchPreview();
     const previewKey = workbenchInputKey();
-    showStatus('正在分析游戏列表...', 'success');
+    showStatus(workbenchText('正在分析游戏列表...', 'Analyzing playlist...'), 'success');
 
     try {
         if (!await saveConfig('single')) throw new Error(uiText('读取失败'));
@@ -41,7 +41,7 @@ async function previewTask(scope = null) {
         renderPreviewTable(currentChanges);
         showStatus(workbenchText('分析完成，已自动选择明确匹配项；待核对项已跳过', 'Analysis complete. Clear matches selected; uncertain entries skipped'), 'success');
     } catch (error) {
-        showStatus('预览失败: ' + error.message, 'error');
+        showStatus(workbenchText('预览失败: ', 'Preview failed: ') + error.message, 'error');
     } finally {
         endWorkbenchOperation();
     }
@@ -433,7 +433,7 @@ function toggleFilterBar() {
     const compact = panel.classList.toggle('filters-compact');
     button.setAttribute('aria-expanded', String(!compact));
     button.title = compact ? workbenchText('展开筛选项', 'Show more filters') : workbenchText('收起筛选项', 'Show fewer filters');
-    showStatus(compact ? '已收起非当前筛选项' : '已展开全部筛选项', 'info');
+    showStatus(compact ? workbenchText('已收起非当前筛选项', 'Collapsed inactive filters') : workbenchText('已展开全部筛选项', 'Expanded all filters'), 'info');
 }
 
 function canSaveOverride(change) {
@@ -483,7 +483,7 @@ async function saveChangeOverride(index) {
         renderPreviewTable(currentChanges);
         showStatus(uiText('本地修正规则已保存'), 'success');
     } catch (error) {
-        showStatus('保存本地修正规则失败: ' + error.message, 'error');
+        showStatus(workbenchText('保存本地修正规则失败: ', 'Could not save override rule: ') + error.message, 'error');
     } finally {
         const currentButton = document.querySelector(`[data-save-override="${index}"]`);
         if (currentButton) currentButton.disabled = !canSaveOverride(currentChanges[index]);

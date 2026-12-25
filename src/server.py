@@ -15,10 +15,7 @@ from api_common import reply
 from api_routes import GET_ROUTES, POST_ROUTES
 from app_version import VERSION
 from job_manager import JobManager
-from job_results import (
-    thumbnail_preview_url, annotate_download_summary_paths, split_plcn_apply_result,
-    build_apply_job_result,
-)
+from job_results import build_apply_job_result
 from manual_overrides import default_overrides_path
 from safe_io import atomic_write_json
 

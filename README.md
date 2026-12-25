@@ -4,7 +4,7 @@
 
 RetroArch 游戏库与掌机管理工具。扫描游戏、整理列表、补全资料，管理你的掌机游戏库。双击启动，在独立应用窗口中管理本地、SD 卡或 USB Android 掌机上的游戏库，无需安装 Python、Node.js 或 Xcode。
 
-**[v4.4.0 新增](https://github.com/MightyKartz/retroarch-assistant/releases/tag/v4.4.0)：** 全新「翡翠画廊」深色 / 浅色双主题界面（无边框主机画廊、精简顶栏与启动页、左右并排换封面、重构游戏文件多选与传输体验），并大幅优化 MTP 掌机读取、封面缓存与大文件复制速度。
+**[v4.4.1 新增](https://github.com/MightyKartz/retroarch-assistant/releases/tag/v4.4.1)：** 修复 MTP 缩略图磁盘缓存失效与并发竞态、`.lpl` 读取缓存反转与大文件替换校验完整性；打磨「翡翠画廊」浅色模式 WCAG AA 对比度、翡翠绿品牌图标、窄屏顶栏自适应、单条提示协调与弹窗文字按钮；清理前后端冗余代码并加固 ExFAT 打包脚本。
 
 ## 打开 PC 整合包
 

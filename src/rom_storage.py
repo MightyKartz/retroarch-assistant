@@ -18,7 +18,6 @@ import app_paths
 import chd_io as io
 from content_scan import folders, join, read
 from disc_inspection import Reader, METADATA_LIMIT, parse_references, reference_path
-import mtp_runtime as mtp
 from safe_io import atomic_write_json
 from task_control import TaskCancelled
 

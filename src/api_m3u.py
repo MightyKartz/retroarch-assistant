@@ -1,5 +1,4 @@
 """Server-owned M3U previews and guarded application."""
-import json
 from api_common import reply, background
 import m3u_plan
 import m3u_transaction as transaction

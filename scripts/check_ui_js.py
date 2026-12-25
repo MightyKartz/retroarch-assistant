@@ -17,6 +17,8 @@ def main():
     # Checking the combined program also catches duplicate global lexical declarations.
     subprocess.run(['node', '--check'], input='\n'.join(scripts), encoding='utf-8', check=True)
     for script in page.parent.glob('*.js'):
+        if script.name.startswith('._'):
+            continue
         subprocess.run(['node', '--check', str(script)], check=True)
     handlers = re.findall(r'\bon\w+="([^"]*)"', html)
     subprocess.run(['node', '--check'], input='\n'.join(

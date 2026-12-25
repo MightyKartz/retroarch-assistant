@@ -1,8 +1,6 @@
 import sqlite3
 import os
 import csv
-import glob
-import json
 import re
 from contextlib import nullcontext, closing
 from functools import cache
@@ -269,24 +267,15 @@ class DatabaseManager:
         if system:
             systems = self.expand_system_mapping(system)
             if len(systems) > 1:
-                # Multiple systems: use OR condition
                 placeholders = ' OR '.join(['system_base(system) = ?' for _ in systems])
                 query = f'SELECT english_name FROM translations WHERE chinese_name = ? AND ({placeholders})'
-                params = [chinese_name] + [s for s in systems]
-                print(f"      DB Query: chinese_name='{chinese_name}', systems={systems}")
-                cursor.execute(query, params)
+                cursor.execute(query, [chinese_name] + list(systems))
             else:
-                print(f"      DB Query: chinese_name='{chinese_name}', system LIKE '{systems[0]}%'")
                 cursor.execute('SELECT english_name FROM translations WHERE chinese_name = ? AND system_base(system) = ?', (chinese_name, systems[0]))
         else:
             cursor.execute('SELECT english_name FROM translations WHERE chinese_name = ?', (chinese_name,))
         names = {row['english_name'] for row in cursor.fetchall()}
-        result = next(iter(names)) if len(names) == 1 else None
-        if result:
-            print(f"      DB Result: Found '{result}'")
-        else:
-            print(f"      DB Result: No match")
-        return result
+        return next(iter(names)) if len(names) == 1 else None
 
     def search_by_normalized_alias(self, normalized_name, system=None):
         # Join to get chinese name directly

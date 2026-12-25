@@ -111,10 +111,11 @@ def test_arcade_is_excluded(library,system):
 
 
 def test_fake_mtp_two_storages_only_download_to_computer(library,monkeypatch):
+    import mtp_runtime as mtp
     payload,rom,playlist=library
     remote='mtp://synthetic/00010001/RetroArch/playlists/GBA.lpl'
-    root='mtp://synthetic/00020001/Roms/GBA';source=ops.mtp.join(root,rom.name)
-    monkeypatch.setattr(ops.mtp,'devices',lambda:pytest.fail('Synthetic fixture must not enumerate USB'))
+    root='mtp://synthetic/00020001/Roms/GBA';source=mtp.join(root,rom.name)
+    monkeypatch.setattr(mtp,'devices',lambda:pytest.fail('Synthetic fixture must not enumerate USB'))
     raw=json.dumps({'items':[{'path':'/storage/CARD/Roms/GBA/'+rom.name,'core_path':'/cores/mgba_libretro_android.so'}]}).encode()
     monkeypatch.setattr(ops,'read',lambda path:raw)
     monkeypatch.setattr(ops,'folders',lambda path:[{'name':rom.name,'folder':False,'size':rom.stat().st_size}])
@@ -126,8 +127,8 @@ def test_fake_mtp_two_storages_only_download_to_computer(library,monkeypatch):
     def download(path,target,cancelled,on_bytes=None):
         assert path==source
         with rom.open('rb') as source_file,Path(target).open('xb') as dest:dest.write(source_file.read())
-    monkeypatch.setattr(ops.mtp,'download_file',download)
-    monkeypatch.setattr(ops.mtp,'write',lambda *args,**kwargs:pytest.fail('No device writes'))
+    monkeypatch.setattr(mtp,'download_file',download)
+    monkeypatch.setattr(mtp,'write',lambda *args,**kwargs:pytest.fail('No device writes'))
     payload.update(playlist_path=remote,source_directory=root,target_directory=root)
     plan=ops.analyze(payload);assert plan['rows'][0]['zip_eligible'] and plan['rows'][0]['layout']=='already_flat'
     result=ops.convert(plan,[plan['rows'][0]['id']]);assert result['status']=='completed'

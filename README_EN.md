@@ -4,7 +4,7 @@
 
 A RetroArch game library and handheld management assistant. Scan games, organize playlists, and complete names and artwork in a standalone desktop window. Launch the desktop package with a double click; Python, Node.js and Xcode are not required.
 
-**[New in v4.4.0](https://github.com/MightyKartz/retroarch-assistant/releases/tag/v4.4.0):** Unified Emerald Gallery dark & light UI (borderless console gallery, streamlined top bar and welcome screen, side-by-side artwork comparison, and improved game file multi-select & transfer feedback), plus faster MTP reads, artwork caching, and large-file uploads.
+**[New in v4.4.1](https://github.com/MightyKartz/retroarch-assistant/releases/tag/v4.4.1):** Fixed MTP disk thumbnail cache invalidation and concurrency races, inverted `.lpl` read-cache logic, and SHA-256 verification on large replacement uploads; refined Emerald Gallery light-mode WCAG AA contrast, brand icon, narrow topbar layout, toast coordination, and labeled dialog actions; cleaned up redundant code and hardened ExFAT packaging scripts.
 
 The game library now includes a cover grid, a detailed list and a docked game inspector. Select multiple games to complete only their metadata or remove their playlist entries while keeping ROMs, artwork and saves. **Add games** opens an inline source/preview/destination workspace for verified file copies. Display-name edits preserve ROM filenames, core settings and existing artwork. Playlist writes are verified before and after replacement; completed changes are permanent and are not silently rolled back.
 

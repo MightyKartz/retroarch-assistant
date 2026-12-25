@@ -1,6 +1,5 @@
 """Directory-based incremental playlist imports, independent of name/artwork repair."""
 import copy
-import hashlib
 import json
 import lpl_codec
 import posixpath

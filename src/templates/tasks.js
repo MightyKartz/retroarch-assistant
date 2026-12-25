@@ -11,6 +11,12 @@ let batchRunCreatedArtworkDir = false;
 let actionToastTimer = null;
 
 function showActionToast({message, details = null}) {
+    const statusEl = document.getElementById('status');
+    if (statusEl) {
+        if (typeof statusToastTimer !== 'undefined') clearTimeout(statusToastTimer);
+        statusEl.textContent = '';
+        statusEl.className = 'status';
+    }
     const toast = document.getElementById('action-toast');
     document.getElementById('action-toast-text').textContent = message;
     const view = document.getElementById('action-toast-details');
@@ -46,7 +52,7 @@ function refreshAfterCompletion() {
 
 function watchCompletionJob(jobId, prefix = '') {
     return new Promise((resolve, reject) => {
-        const events = new EventSource(`/api/progress?job_id=${jobId}`);
+        const events = typeof openJobEventStream === 'function' ? openJobEventStream(jobId) : new EventSource(`/api/progress?job_id=${encodeURIComponent(jobId)}`);
         events.onmessage = event => {
             const job = JSON.parse(event.data);
             if (job.status === 'completed') { events.close(); resolve(job.result); }
@@ -327,7 +333,7 @@ async function applyChanges() {
     const thumbnailsDir = getThumbnailsDirectory();
 
     if (!currentChanges.length) {
-        showStatus('请先生成预览，再应用更改', 'error');
+        showStatus(workbenchText('请先生成预览，再应用更改', 'Generate a preview before applying changes'), 'error');
         return;
     }
 
@@ -346,7 +352,7 @@ async function applyChanges() {
     if (includedChanges.every(change => currentMatchesWriteName(change))) options.write_names = false;
 
     if (options.download_thumbnails && !thumbnailsDir) {
-        showStatus('请选择缩略图目录', 'error');
+        showStatus(workbenchText('请选择缩略图目录', 'Choose a thumbnails folder'), 'error');
         return;
     }
 
@@ -405,7 +411,7 @@ function trackProgress(jobId, mode = 'single') {
     workbench.jobId = jobId;
     workbench.operation = 'apply';
     renderWorkbench();
-    const events = new EventSource(`/api/progress?job_id=${jobId}`);
+    const events = typeof openJobEventStream === 'function' ? openJobEventStream(jobId) : new EventSource(`/api/progress?job_id=${encodeURIComponent(jobId)}`);
     events.onmessage = event => {
         const job = JSON.parse(event.data);
         const terminal = ['completed', 'cancelled', 'failed'].includes(job.status);

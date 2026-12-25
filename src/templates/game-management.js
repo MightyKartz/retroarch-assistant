@@ -247,7 +247,7 @@ async function gmBrowseRemote(path) {
 async function runGameJob(route, payload, onProgress) {
         const started = await desktopRequest(route, payload); gameManagement.job = started.job_id;
         const result = await new Promise((resolve, reject) => {
-            const events = new EventSource('/api/progress?job_id=' + started.job_id);
+            const events = typeof openJobEventStream === 'function' ? openJobEventStream(started.job_id) : new EventSource('/api/progress?job_id=' + encodeURIComponent(started.job_id));
             events.onmessage = event => {
                 const job = JSON.parse(event.data);
                 onProgress(job);

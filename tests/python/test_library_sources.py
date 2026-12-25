@@ -124,7 +124,7 @@ def test_mtp_without_existing_playlist_offers_creation(tmp_path,monkeypatch):
     import mtp_runtime as mtp
     monkeypatch.setattr(sources.sys, 'platform', 'darwin')
     monkeypatch.setattr(mtp,'devices',lambda:[{'path':'mtp://device/00010001/','label':'Internal','transport':'mtp'}])
-    monkeypatch.setattr(mtp,'scan',lambda path:{'root_path':path,'playlists':[]})
+    monkeypatch.setattr(mtp,'scan',lambda path, **_kw:{'root_path':path,'playlists':[]})
     result,error=sources.mtp_sources()
     assert error is None
     assert result[0]['status']=='no_library'
@@ -151,7 +151,7 @@ def test_mtp_sources_skips_failed_storage_and_returns_readable_sibling(monkeypat
         {'path': 'mtp://device/00010001/', 'label': 'Internal', 'transport': 'mtp'},
         {'path': 'mtp://device/00020001/', 'label': 'SD card', 'transport': 'mtp'},
     ])
-    def scan(path):
+    def scan(path, **_kw):
         if '00010001' in path:
             raise RuntimeError('storage locked')
         return {'root_path': path, 'playlists': [{'name': 'PS1.lpl'}]}

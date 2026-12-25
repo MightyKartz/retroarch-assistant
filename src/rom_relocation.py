@@ -13,7 +13,7 @@ import app_paths
 import chd_deploy as engine
 import chd_io as io
 import chd_references as refs
-from content_scan import folders, join, read
+from content_scan import folders, join
 from disc_inspection import Reader, parse_references
 from m3u_plan import settings, small_file
 import mtp_runtime as mtp

@@ -37,7 +37,3 @@ def reconnect(handler, context, payload):
     # in-process backend (no worker) from leaving the reset flag set.
     mtp_health.record_success()
     reply(handler, {'reconnected': True, 'ok': True, 'devices': devices, 'mtp': mtp_health.report()})
-
-
-def health(handler, context, payload):
-    reply(handler, mtp_health.report())

@@ -53,6 +53,7 @@ _libc = None
 _device_list = []
 _lpl_read_cache = {}
 _LPL_CACHE_TTL = 15.0
+_LPL_CACHE_MAX_ITEMS = 512
 _obj_id_cache = {}
 _OBJ_ID_CACHE_TTL = 60.0
 _FAST_UPLOAD_VERIFY_THRESHOLD = 4 * 1024 * 1024
@@ -62,50 +63,53 @@ def library():
     global _lib, _libc
     if _lib is not None:
         return _lib
-    if sys.platform != 'darwin':
-        raise RuntimeError('当前文件传输连接仅支持 macOS')
-    _libc = C.CDLL(None)
-    _libc.free.argtypes = [C.c_void_p]
-    _libc.strdup.argtypes = [C.c_char_p]
-    _libc.strdup.restype = C.c_void_p
-    path = app_paths.resource_root() / 'libmtp.dylib'
-    if not path.exists():
-        path = app_paths.resource_root() / 'build/libmtp/lib/libmtp.dylib'
-    name = str(path) if path.exists() else ctypes.util.find_library('mtp')
-    if not name:
-        for candidate in ['/opt/homebrew/lib/libmtp.dylib', '/usr/local/lib/libmtp.dylib']:
-            if Path(candidate).exists():
-                name = candidate
-                break
-    if not name:
-        raise RuntimeError('缺少 MTP 运行库 libmtp')
-    lib = C.CDLL(name)
-    signatures = {
-        'Get_Errorstack': (C.c_void_p, [C.POINTER(Device)]),
-        'Clear_Errorstack': (None, [C.POINTER(Device)]),
-        'Init': (None, []), 'Detect_Raw_Devices': (C.c_int, [C.POINTER(C.POINTER(Raw)), C.POINTER(C.c_int)]),
-        'Open_Raw_Device_Uncached': (C.POINTER(Device), [C.POINTER(Raw)]),
-        'Release_Device': (None, [C.POINTER(Device)]), 'Get_Storage': (C.c_int, [C.POINTER(Device), C.c_int]),
-        'Get_Serialnumber': (C.c_void_p, [C.POINTER(Device)]),
-        'Get_Friendlyname': (C.c_void_p, [C.POINTER(Device)]),
-        'Get_Modelname': (C.c_void_p, [C.POINTER(Device)]),
-        'Get_Files_And_Folders': (C.POINTER(File), [C.POINTER(Device), C.c_uint32, C.c_uint32]),
-        'destroy_file_t': (None, [C.POINTER(File)]), 'new_file_t': (C.POINTER(File), []),
-        'Get_File_To_File': (C.c_int, [C.POINTER(Device), C.c_uint32, C.c_char_p, C.c_void_p, C.c_void_p]),
-        'Send_File_From_File': (C.c_int, [C.POINTER(Device), C.c_char_p, C.POINTER(File), C.c_void_p, C.c_void_p]),
-        'Set_File_Name': (C.c_int, [C.POINTER(Device), C.POINTER(File), C.c_char_p]),
-        'Create_Folder': (C.c_uint32, [C.POINTER(Device), C.c_char_p, C.c_uint32, C.c_uint32]),
-        'Delete_Object': (C.c_int, [C.POINTER(Device), C.c_uint32]),
-    }
-    for key, (result, args) in signatures.items():
-        fn = getattr(lib, 'LIBMTP_' + key)
-        fn.restype, fn.argtypes = result, args
-    probe = getattr(lib, 'LIBMTP_Probe_Storage', lib.LIBMTP_Get_Storage)
-    probe.restype, probe.argtypes = C.c_int, [C.POINTER(Device), C.c_int]
-    lib.probe_storage = probe
-    lib.LIBMTP_Init()
-    _lib = lib
-    return lib
+    with _lock:
+        if _lib is not None:
+            return _lib
+        if sys.platform != 'darwin':
+            raise RuntimeError('当前文件传输连接仅支持 macOS')
+        _libc = C.CDLL(None)
+        _libc.free.argtypes = [C.c_void_p]
+        _libc.strdup.argtypes = [C.c_char_p]
+        _libc.strdup.restype = C.c_void_p
+        path = app_paths.resource_root() / 'libmtp.dylib'
+        if not path.exists():
+            path = app_paths.resource_root() / 'build/libmtp/lib/libmtp.dylib'
+        name = str(path) if path.exists() else ctypes.util.find_library('mtp')
+        if not name:
+            for candidate in ['/opt/homebrew/lib/libmtp.dylib', '/usr/local/lib/libmtp.dylib']:
+                if Path(candidate).exists():
+                    name = candidate
+                    break
+        if not name:
+            raise RuntimeError('缺少 MTP 运行库 libmtp')
+        lib = C.CDLL(name)
+        signatures = {
+            'Get_Errorstack': (C.c_void_p, [C.POINTER(Device)]),
+            'Clear_Errorstack': (None, [C.POINTER(Device)]),
+            'Init': (None, []), 'Detect_Raw_Devices': (C.c_int, [C.POINTER(C.POINTER(Raw)), C.POINTER(C.c_int)]),
+            'Open_Raw_Device_Uncached': (C.POINTER(Device), [C.POINTER(Raw)]),
+            'Release_Device': (None, [C.POINTER(Device)]), 'Get_Storage': (C.c_int, [C.POINTER(Device), C.c_int]),
+            'Get_Serialnumber': (C.c_void_p, [C.POINTER(Device)]),
+            'Get_Friendlyname': (C.c_void_p, [C.POINTER(Device)]),
+            'Get_Modelname': (C.c_void_p, [C.POINTER(Device)]),
+            'Get_Files_And_Folders': (C.POINTER(File), [C.POINTER(Device), C.c_uint32, C.c_uint32]),
+            'destroy_file_t': (None, [C.POINTER(File)]), 'new_file_t': (C.POINTER(File), []),
+            'Get_File_To_File': (C.c_int, [C.POINTER(Device), C.c_uint32, C.c_char_p, C.c_void_p, C.c_void_p]),
+            'Send_File_From_File': (C.c_int, [C.POINTER(Device), C.c_char_p, C.POINTER(File), C.c_void_p, C.c_void_p]),
+            'Set_File_Name': (C.c_int, [C.POINTER(Device), C.POINTER(File), C.c_char_p]),
+            'Create_Folder': (C.c_uint32, [C.POINTER(Device), C.c_char_p, C.c_uint32, C.c_uint32]),
+            'Delete_Object': (C.c_int, [C.POINTER(Device), C.c_uint32]),
+        }
+        for key, (result, args) in signatures.items():
+            fn = getattr(lib, 'LIBMTP_' + key)
+            fn.restype, fn.argtypes = result, args
+        probe = getattr(lib, 'LIBMTP_Probe_Storage', lib.LIBMTP_Get_Storage)
+        probe.restype, probe.argtypes = C.c_int, [C.POINTER(Device), C.c_int]
+        lib.probe_storage = probe
+        lib.LIBMTP_Init()
+        _lib = lib
+        return lib
 
 
 
@@ -270,9 +274,11 @@ def _libmtp_devices():
                     # user to unlock the handheld here sends them down a dead end.
                     raise MTPOpenFailed('无法打开 MTP 设备，掌机的 USB 连接可能已卡死')
                 serial_ptr = lib.LIBMTP_Get_Serialnumber(handle)
-                serial = C.string_at(serial_ptr).decode() if serial_ptr else f'{raw[index].bus}-{raw[index].number}'
-                if serial_ptr:
-                    _libc.free(serial_ptr)
+                try:
+                    serial = C.string_at(serial_ptr).decode('utf-8', errors='replace') if serial_ptr else f'{raw[index].bus}-{raw[index].number}'
+                finally:
+                    if serial_ptr:
+                        _libc.free(serial_ptr)
                 if serial in _sessions:
                     lib.LIBMTP_Release_Device(handle)
                     handle = _sessions[serial]
@@ -294,7 +300,8 @@ def _libmtp_devices():
                 storage = handle.contents.storage
                 while storage:
                     info = storage.contents
-                    item = {'serial': serial, 'device_name': device_name, 'storage': info.id, 'label': (info.name or b'Android').decode(),
+                    item = {'serial': serial, 'device_name': device_name, 'storage': info.id,
+                            'label': (info.name or b'Android').decode('utf-8', errors='replace'),
                             'path': uri(serial, info.id), 'transport': 'mtp'}
                     if usb_serial:
                         item['usb_serial'] = usb_serial
@@ -429,13 +436,20 @@ def children(handle, storage, parent):
                                         + (f'（{detail}）' if detail else ''))
         return []
     result = []
-    while node:
-        file = node.contents
-        following = C.cast(file.next, C.c_void_p).value
-        result.append({'id': file.id, 'name': file.name.decode(), 'size': file.size,
-                       'modified': file.modified or None, 'folder': file.type == 0})
-        lib.LIBMTP_destroy_file_t(node)
-        node = C.cast(following, C.POINTER(File))
+    try:
+        while node:
+            file = node.contents
+            following = C.cast(file.next, C.c_void_p).value
+            name = file.name.decode('utf-8', errors='replace') if file.name else ''
+            result.append({'id': file.id, 'name': name, 'size': file.size,
+                           'modified': file.modified or None, 'folder': file.type == 0})
+            lib.LIBMTP_destroy_file_t(node)
+            node = C.cast(following, C.POINTER(File))
+    finally:
+        while node:
+            following = C.cast(node.contents.next, C.c_void_p).value
+            lib.LIBMTP_destroy_file_t(node)
+            node = C.cast(following, C.POINTER(File))
     return result
 
 
@@ -457,24 +471,33 @@ def resolve(handle, storage, parts, create=False):
     return current
 
 
+def _lpl_cache_key(value):
+    serial, storage, parts = parse(value)
+    return (serial, storage, tuple(parts))
+
+
 def _invalidate_lpl_cache(value=None):
     with _lock:
         if value is None:
             _lpl_read_cache.clear()
         else:
-            _lpl_read_cache.pop(value, None)
+            try:
+                _lpl_read_cache.pop(_lpl_cache_key(value), None)
+            except Exception:
+                _lpl_read_cache.clear()
 
 
 def read(value, *, cached=False):
+    serial, storage_id, value_parts = parse(value)
+    lpl_key = (serial, storage_id, tuple(value_parts))
     is_lpl = cached and str(value).lower().endswith('.lpl')
     if is_lpl:
         with _lock:
-            hit = _lpl_read_cache.get(value)
+            hit = _lpl_read_cache.get(lpl_key)
             if hit is not None and (time.monotonic() - hit[0]) < _LPL_CACHE_TTL:
                 return hit[1]
-    serial = parse(value)[0]
     with session(value) as (handle, storage, parts):
-        cached_entry = _cached_object(serial, storage, parts) if not is_lpl else None
+        cached_entry = _cached_object(serial, storage, parts) if cached else None
         entry = cached_entry if cached_entry is not None else resolve(handle, storage, parts)
         if entry is None:
             return None
@@ -504,7 +527,9 @@ def read(value, *, cached=False):
             data = _download_entry(entry)
         if is_lpl:
             with _lock:
-                _lpl_read_cache[value] = (time.monotonic(), data)
+                if len(_lpl_read_cache) >= _LPL_CACHE_MAX_ITEMS:
+                    _lpl_read_cache.pop(next(iter(_lpl_read_cache)), None)
+                _lpl_read_cache[lpl_key] = (time.monotonic(), data)
         return data
 
 
@@ -685,12 +710,17 @@ def push_directory(local, target, expected_hashes=None, include_files=None, on_f
     for index, file in enumerate(files, 1):
         destination = join(target, *file.relative_to(local).parts)
         content = file.read_bytes()
-        old = read(destination)
-        if old != content:
-            expected = expected_hashes[destination] if expected_hashes is not None and destination in expected_hashes else digest(old)
-            leftover = write(destination, content, expected)
+        if expected_hashes is not None and destination in expected_hashes and expected_hashes[destination] is None:
+            leftover = write(destination, content, None)
             if leftover:
                 leftovers.append(leftover)
+        else:
+            old = read(destination)
+            if old != content:
+                expected = expected_hashes[destination] if expected_hashes is not None and destination in expected_hashes else digest(old)
+                leftover = write(destination, content, expected)
+                if leftover:
+                    leftovers.append(leftover)
         if on_file:
             on_file(index, len(files))
     return leftovers
@@ -746,7 +776,7 @@ def upload_file(value,source,expected,stage,cancelled=lambda: None,on_bytes=None
     cancelled()
     _invalidate_obj_cache(value)
     source_size = Path(source).stat().st_size
-    fast_verify = source_size > _FAST_UPLOAD_VERIFY_THRESHOLD
+    fast_verify = expected is None and source_size > _FAST_UPLOAD_VERIFY_THRESHOLD
     def need_expected():
         nonlocal expected
         if expected is None:

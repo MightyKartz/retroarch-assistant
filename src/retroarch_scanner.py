@@ -7,7 +7,6 @@ import shlex
 import re
 import subprocess
 import sys
-import time
 from pathlib import Path
 from system_resources import is_system_resource
 from rom_paths import disc_group, preferred_disc_entry

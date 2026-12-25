@@ -1,7 +1,6 @@
 """Local artwork resolution, shared naming rules, and image validation."""
 import io
 from rom_paths import rom_title
-import os
 from pathlib import Path
 import re
 import zlib
@@ -76,11 +75,15 @@ def valid_image_file(path):
 
 
 class ArtworkResolver:
-    def __init__(self, root, system):
+    def __init__(self, root, system, kinds=None):
         self.root = root
         self.system = validate_system(system)
+        requested = set(kinds) if kinds else set(THUMBNAIL_TYPES)
         self.files = {}
         for kind in THUMBNAIL_TYPES:
+            if kind not in requested:
+                self.files[kind] = {}
+                continue
             directory = Path(root) / system / kind
             self.files[kind] = {p.name: p for p in directory.glob('*.png') if p.is_file()}
         self.validity = {}

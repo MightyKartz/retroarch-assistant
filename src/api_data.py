@@ -124,11 +124,11 @@ def get_stats(handler, context, payload):
         database_error = None
         if database_ready:
             try:
-                conn = sqlite3.connect(db_path)
-                cursor = conn.cursor()
-                cursor.execute("SELECT COUNT(*) FROM translations")
-                database_count = cursor.fetchone()[0]
-                conn.close()
+                from contextlib import closing
+                with closing(sqlite3.connect(db_path)) as conn:
+                    cursor = conn.cursor()
+                    cursor.execute("SELECT COUNT(*) FROM translations")
+                    database_count = cursor.fetchone()[0]
             except Exception as e:
                 database_error = str(e)
 

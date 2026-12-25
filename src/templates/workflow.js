@@ -104,6 +104,10 @@ function deriveWorkbenchState(input) {
 
 const workbench = { operation: null, previewKey: null, previewScope: null, taskMessage: '', jobId: null };
 
+function openJobEventStream(jobId) {
+    return new EventSource('/api/progress?job_id=' + encodeURIComponent(jobId));
+}
+
 function workbenchText(zh, en) { return currentUILanguage === 'en' ? en : zh; }
 function workbenchInputKey() {
     return JSON.stringify(['playlist_path', 'system_name', 'rom_name_cn_path']

@@ -648,9 +648,6 @@ def write_target(target, content, expected, suffix=None):
 
 def written_images(manifest, directory, token, written):
     """Report one URL per written image, in the order they were previewed."""
-    by_kind = {}
-    for entry in written:
-        by_kind.setdefault(entry['kind'], entry)
     return [{'kind': image['kind'], 'target': image['target'],
              'image_url': '/api/thumbnail/preview?path=' + quote(image['target'], safe='') + '&v=after-' + token}
             for image in manifest_images(manifest)]
@@ -680,9 +677,12 @@ def apply(token):
                         raise RuntimeError('候选图片已改变，请重新预览')
                 written_list, leftovers = write_selected_images(manifest, directory, token, path)
                 written = written_images(manifest, directory, token, written_list)
+                invalidated = list(dict.fromkeys(entry['target'] for entry in written_list if entry.get('target')))
                 result = {'images': written, 'target': written[0]['target'],
                           'index': manifest['index'], 'playlist_path': manifest['playlist_path'],
                           'label': manifest['label'], 'kind': written[0]['kind'], 'image_url': written[0]['image_url']}
+                if invalidated and invalidated != [written[0]['target']]:
+                    result['invalidated_paths'] = invalidated
                 if leftovers:
                     result['cleanup_warnings'] = ['图片已写入，但旧版本残留未能移除：' + item for item in leftovers]
             manifest['result'] = result
@@ -757,10 +757,16 @@ def apply_independent(manifest, directory, token, receipt):
             except Exception as error:
                 raise RuntimeError('独立图片已准备，游戏列表写入未确认；可重试查询。') from error
         written = written_images(manifest, directory, token, written_assets)
+        invalidated = list(dict.fromkeys(
+            [entry['target'] for entry in written_assets if entry.get('target')]
+            + [asset['target'] for asset in manifest.get('companions', []) if asset.get('target')]
+        ))
         result = {'images': written, 'target': written[0]['target'],
                   'index': manifest['index'], 'playlist_path': playlist_path, 'label': manifest['label'],
                   'new_label': manifest['new_label'], 'kind': written[0]['kind'], 'companion_warnings': companion_errors,
                   'image_url': written[0]['image_url']}
+        if invalidated:
+            result['invalidated_paths'] = invalidated
         if leftovers:
             result['cleanup_warnings'] = ['已写入，但旧版本残留未能移除：' + item for item in leftovers]
         warning = remember_sources(manifest)

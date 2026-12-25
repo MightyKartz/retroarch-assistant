@@ -37,7 +37,7 @@ async function loadConfig() {
         document.getElementById('system_name').value = '';
         renderWorkbench();
     } catch (error) {
-        showStatus('加载配置失败: ' + error.message, 'error');
+        showStatus(workbenchText('加载配置失败: ', 'Could not load settings: ') + error.message, 'error');
     }
 }
 
@@ -57,7 +57,7 @@ async function saveConfig(mode = 'single') {
         await desktopRequest('/api/config', config);
         return true;
     } catch (error) {
-        showStatus('保存出错: ' + error.message, 'error');
+        showStatus(workbenchText('保存出错: ', 'Save failed: ') + error.message, 'error');
         return false;
     }
 }

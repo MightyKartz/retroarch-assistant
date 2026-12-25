@@ -11,7 +11,8 @@ from app_brand import NAME, BINARY_NAME, BUNDLE_NAME
 adb_root = Path("build/platform-tools")
 if not (adb_root / ("adb.exe" if sys.platform == "win32" else "adb")).is_file():
     raise RuntimeError("Run scripts/prepare_adb.py before packaging")
-adb_binaries = [(str(p), "platform-tools") for p in adb_root.iterdir() if p.name == "adb" or p.suffix.lower() in (".exe", ".dll")]
+adb_binaries = [(str(p), "platform-tools") for p in adb_root.iterdir()
+                if not p.name.startswith("._") and (p.name == "adb" or p.suffix.lower() in (".exe", ".dll"))]
 adb_notices = [(str(adb_root / name), "platform-tools") for name in ("NOTICE.txt", "source.properties")]
 
 mtp_binaries = []

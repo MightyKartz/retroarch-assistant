@@ -10,7 +10,7 @@ async function scanDevice(useDefault = false) {
     const targetPath = useDefault ? '' : rootInput.value.trim();
 
     if (!useDefault && !targetPath) {
-        showStatus('请先选择 RetroArch 目录，或使用自动检测', 'error');
+        showStatus(workbenchText('请先选择 RetroArch 目录，或使用自动检测', 'Choose a RetroArch folder first, or use auto-detect'), 'error');
         return;
     }
 
@@ -401,14 +401,13 @@ async function selectScannedPlaylist(index) {
     const playlist = currentDeviceScan?.playlists?.[index];
     if (!playlist) return;
     if (!playlist.valid) {
-        showStatus('该游戏列表无法读取，请检查 .lpl JSON 内容', 'error');
+        showStatus(workbenchText('该游戏列表无法读取，请检查 .lpl JSON 内容', 'Cannot read this playlist; check the .lpl JSON contents'), 'error');
         return;
     }
 
     invalidateWorkbenchPreview();
     document.getElementById('playlist_path').value = playlist.path;
     document.getElementById('system_name').value = playlist.system || '';
-    renderWorkbench();
     renderDeviceScan(currentDeviceScan);
     renderWorkbench();
 }

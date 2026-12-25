@@ -90,11 +90,6 @@ async function reconnectDevice() {
         await refreshLibrarySources();
     }
 }
-async function detectHomeHandheld() {
-    await refreshLibrarySources();
-    document.getElementById('scan-default-btn').focus();
-    document.getElementById('home-devices').scrollIntoView({block: 'nearest'});
-}
 function renderLibraryHome() {
     const panel = document.getElementById('library-onboarding');
     if (!panel) return;

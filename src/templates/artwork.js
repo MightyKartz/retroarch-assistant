@@ -139,7 +139,7 @@ function openArtworkDialog(item, autoSearch = true) {
     artworkElement('upload').value = '';
     artworkElement('message').textContent = '';
     artworkElement('results').replaceChildren();
-    wbIconButton(artworkElement('confirm'), 'circle-check', text('确认', 'Confirm'));
+    (typeof wbLabeledIconButton === 'function' ? wbLabeledIconButton : wbIconButton)(artworkElement('confirm'), 'circle-check', text('确认', 'Confirm'));
     invalidateArtworkCandidate();
     if (docked) {
         const pane = document.getElementById('game-inspector');
@@ -191,7 +191,7 @@ function artworkBusy(busy) {
     artworkElement('results').inert = busy || Boolean(state.jobId);
     artworkElement('close').disabled = state.applying || Boolean(state.jobId);
     artworkElement('confirm').disabled = busy || !state.candidate;
-    wbIconButton(artworkElement('confirm'), state.applying || state.jobId ? 'refresh' : 'circle-check', state.applying ? workbenchText('更新中…', 'Updating…')
+    (typeof wbLabeledIconButton === 'function' ? wbLabeledIconButton : wbIconButton)(artworkElement('confirm'), state.applying || state.jobId ? 'refresh' : 'circle-check', state.applying ? workbenchText('更新中…', 'Updating…')
         : state.jobId ? workbenchText('查询更新结果', 'Check update result') : workbenchText('确认', 'Confirm'));
 }
 

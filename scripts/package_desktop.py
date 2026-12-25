@@ -38,9 +38,12 @@ def main():
     if sys.platform == 'win32':
         binary = (Path('dist') / BINARY_NAME / (BINARY_NAME + '.exe')).resolve()
     elif sys.platform == 'darwin':
-        binary = (Path('dist') / BUNDLE_NAME / 'Contents/MacOS' / BINARY_NAME).resolve()
-        run(['plutil', '-lint', str(Path('dist') / BUNDLE_NAME / 'Contents/Info.plist')])
-        run(['codesign', '--verify', '--deep', '--strict', str(Path('dist') / BUNDLE_NAME)])
+        bundle_path = Path('dist') / BUNDLE_NAME
+        for meta in bundle_path.rglob('._*'):
+            meta.unlink(missing_ok=True)
+        binary = (bundle_path / 'Contents/MacOS' / BINARY_NAME).resolve()
+        run(['plutil', '-lint', str(bundle_path / 'Contents/Info.plist')])
+        run(['codesign', '--verify', '--deep', '--strict', str(bundle_path)])
     else:
         binary = (Path('dist') / BINARY_NAME / BINARY_NAME).resolve()
     with tempfile.TemporaryDirectory(prefix='plcn-bundle-check-') as temp:
