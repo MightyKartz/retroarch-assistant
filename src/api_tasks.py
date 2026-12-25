@@ -50,7 +50,11 @@ def stream_progress(handler, context, payload):
     while True:
         job = context.job_manager.get_job(job_id)
         if not job:
-            handler.wfile.write(b"data: " + json.dumps({"error": "Job not found"}).encode() + b"\n\n")
+            try:
+                handler.wfile.write(b"data: " + json.dumps({"error": "Job not found"}).encode() + b"\n\n")
+                handler.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+                pass
             break
 
         data = {
@@ -65,7 +69,7 @@ def stream_progress(handler, context, payload):
         try:
             handler.wfile.write(b"data: " + json.dumps(data).encode() + b"\n\n")
             handler.wfile.flush()
-        except BrokenPipeError:
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
             break
 
         if data['status'] in ['completed', 'failed', 'cancelled']:

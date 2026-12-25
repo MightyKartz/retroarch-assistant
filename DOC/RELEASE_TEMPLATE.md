@@ -1,28 +1,40 @@
-## 4.4.0 · 全新「翡翠画廊」界面与 MTP / 文件传输性能优化
+## 4.4.1 · MTP / 封面缓存修复、翡翠画廊细节打磨与代码瘦身
 
-- **全新统一深浅双主题界面（翡翠画廊）**：
-  - 移除旧版多风格冗余样式，统一提供深色、浅色与跟随系统三种高质感外观。
-  - 精简顶栏与无边框概览头：主操作「扫描」「文件」「一键补全」与「更多工具」直达，3 列无边框主机画廊卡片聚焦 3 封面扇形展示。
-  - 启动页将「掌机连接状态」置顶并去重刷新入口，设置弹窗遵循 macOS 规范（原生桌面窗口隐藏本地服务退出按钮），详情页支持桌面端左右并排换封面对比。
-  - 重构游戏文件页：返回按钮移至标题左侧、上级目录改用 `↑` 箭头、工具栏改为清晰短动词按钮（选择 / 全选 / 完成 / 添加游戏），并优化全行多选与文件列表自适应高度。
-- **MTP 掌机读取、封面加载与大文件传输加速**：
-  - 概览阶段仅扫描 `Named_Boxarts` 封面目录并复用 MTP 对象 ID 缓存，大幅减少 USB 枚举往返次数。
-  - 优化封面预加载与本地持久化缓存策略，首次进入与切回主机更流畅；大文件 MTP 上传跳过冗余前置校验并修复进度与体积显示。
-- 延续 4.3.1 的三端默认 RetroArch 目录自动检测与 4.3.0 的 Linux / Steam Deck 桌面版 AppImage。
+- **MTP 与封面缓存可靠性 / 性能修复**：
+  - 修复单图替换及全局失效后 `thumb_cache` 磁盘缓存未清理的问题，补充 `rom_target` 别名与伴生图片路径失效，以及远程图片重命名/删除/复制/添加后的自动失效。
+  - 加固磁盘缓存并发锁、定期淘汰、临时文件失败清理、读前代数快照防旧图回写污染与 ADB 预览 12 MiB 上限，并缓存允许读取的本地根目录列表。
+  - 修复 `mtp_runtime.read()` 写反的 `.lpl` 缓存条件（写前核验恒走 `resolve()`，避免读到过期对象 ID），并将 `upload_file()` 的快速校验限定为仅对未指定期望哈希的新上传生效，保留 CHD / ROM 替换的完整 SHA-256 回读校验。
+  - 修复远程文件复制重复计算哈希与进度条提前到 100% 的问题；macOS 首页设备发现同步启用轻量 `discovery=True`，总览读取统一只扫描 `Named_Boxarts`。
+  - 修复 `mtp_rpc.Client.close()` 与并发 HTTP 读取的同步、`libmtp` C 节点/序列号内存安全释放、任务上下文锁与裁剪、SQLite 连接关闭、非法 JSON 错误响应及 SSE 断连异常捕获。
+- **「翡翠画廊」UI/UX 与无障碍改进**：
+  - 品牌图标更新为翡翠绿渐变并移除覆盖它的旧蓝色内联 favicon；清除残留蓝色样式与未定义变量 `--surface-subtle`。
+  - 优化浅色模式 WCAG AA 对比度（主按钮、琥珀徽章、侧边栏激活项与次要文本），消除输入框双层焦点框并统一键盘焦点环。
+  - 修复窄屏（`<=560px`）顶栏右侧按钮溢出及文件列表嵌套滚动；补齐内置文件选择器缺失的 `#file` 图标。
+  - 高风险弹窗底部主/次操作改为「图标 + 可见文字」并美化本地图片上传控件与 CHD 统计卡片；底部通知互斥显示并修复定时器竞态与语言切换残留；补全弹窗关闭焦点恢复、搜索面板 combobox 无障碍属性与文件重命名/覆盖冲突提示语义。
+  - 消除顶栏与列表多余重绘，收敛全局 `MutationObserver`，补齐操作历史页英文与多处未国际化提示。
+- **冗余清理与打包加固**：
+  - 清理前后端死代码、16 个模块的未使用导入、废弃 CSS 规则与重复变量，去重并裁剪 `UI_EN` 冗余键；抽取公共 `openJobEventStream()` 与残留文件收集辅助函数。
+  - 加固 `check_ui_js.py`、`desktop.spec`、`package_desktop.py` 自动过滤 ExFAT `._*` AppleDouble 文件，并为 `prepare_adb.py` 增加 SHA256 标记避免重复下载。
 
 请先退出 RetroArch 再确认写入修改。Steam Deck 用户切到桌面模式并勾选可执行权限后即可双击启动。
 
-## 4.4.0 · Emerald Gallery Redesign & Faster MTP / File Transfers
+## 4.4.1 · MTP / Artwork Cache Fixes, Emerald Gallery Polish & Code Cleanup
 
-- **Unified Dark & Light UI (Emerald Gallery)**:
-  - Replaced legacy multi-style themes with a single refined dark, light, and system-following theme.
-  - Streamlined the top bar and borderless library header with direct Scan, Files, Complete, and More tools actions, alongside 3-column borderless console showcase cards.
-  - Promoted handheld connection status to the top of the welcome screen with a single refresh control, aligned Settings with macOS conventions (hiding the local-service quit button in native desktop windows), and enabled desktop side-by-side artwork comparison.
-  - Refined the Game Files workspace with left-aligned back navigation, upward parent-directory icon, clear short-verb controls (Select / Select all / Done / Add games), full-row multi-select, and full-height table layout.
-- **Faster MTP Reading, Cover Loading & Transfers**:
-  - Limited MTP overview scans to `Named_Boxarts` and cached object IDs across listings/reads to cut USB round-trips.
-  - Improved cover eager loading and caching, and skipped redundant upfront SHA-256 hashing on large new MTP uploads while fixing transfer size/progress reporting.
-- Includes 4.3.1 cross-platform RetroArch auto-detection and 4.3.0 Linux / Steam Deck desktop AppImage support.
+- **MTP & Artwork Cache Reliability / Performance Fixes**:
+  - Fixed stale disk `thumb_cache` entries after single-artwork edits and full invalidations, covering `rom_target` aliases, companion images, and remote image rename/delete/copy/add operations.
+  - Hardened disk cache locking, periodic eviction, `.tmp-*` failure cleanup, generation snapshots against stale write-back poisoning, `_allowed_preview_roots` caching, and a 12 MiB ADB preview read cap.
+  - Fixed the inverted `.lpl` cache condition in `mtp_runtime.read()` so uncached write-verification reads always call `resolve()`, and restricted fast upload verification in `upload_file()` to `expected=None` so CHD/ROM replacement uploads always verify SHA-256 read-backs.
+  - Fixed remote copy progress jumping to 100% before upload and redundant full-file hashing; enabled `discovery=True` on macOS and restricted overview artwork scans to `Named_Boxarts` across all transports.
+  - Synchronized `mtp_rpc.Client.close()` against concurrent HTTP reads, hardened `libmtp` C-node/serial cleanup on malformed UTF-8, added locked/bounded `JobManager` context helpers, ensured SQLite closing, fixed JSON error encoding in `api_config.py`, and caught socket errors across SSE writes.
+- **Emerald Gallery UI/UX & Accessibility Refinements**:
+  - Updated `brand.svg` to the Emerald Gallery palette and removed the duplicate blue inline favicon; replaced undefined `--surface-subtle` and remaining blue accents.
+  - Improved light-mode WCAG AA contrast (primary buttons, amber pills, active sidebar tab, and quiet labels), eliminated double input focus boxes, and unified keyboard focus rings.
+  - Fixed narrow-viewport (`<=560px`) topbar overflow and nested scrolling in Game Files; added the missing `#file` icon for the built-in file picker.
+  - Added clear text labels to high-stakes dialog footer buttons, styled the local artwork file picker and CHD summary card, prevented overlapping bottom toasts, fixed timer races and stale language toasts, restored focus on dialog close, added combobox ARIA attributes to the search palette, and clarified rename selection and Skip existing conflict copy.
+  - Reduced redundant topbar/list re-renders, scoped the global `MutationObserver`, and completed English translations for operation history and status messages.
+- **Cleanup & ExFAT Packaging Hardening**:
+  - Removed dead Python/JS/CSS code, unused imports across 16 Python modules, unused CSS tokens, and duplicate/unused `UI_EN` keys; added shared `openJobEventStream()` and `_collect_leftovers()` helpers.
+  - Filtered ExFAT `._*` AppleDouble files automatically in `check_ui_js.py`, `desktop.spec`, and `package_desktop.py`, and added a checksum marker in `prepare_adb.py` to skip redundant downloads.
 
 Close RetroArch before applying changes. On Steam Deck, mark the AppImage executable in Desktop Mode and double-click to launch.
 

@@ -23,7 +23,7 @@ function renderLibraryRead() {
     document.getElementById('library-read-actions').hidden = false;
     document.getElementById('library-read-retry').hidden = !failed;
     document.getElementById('library-read-note').textContent = workbenchText(failed ? '检查掌机连接后重试，或选择其他游戏库。' : '首次读取掌机可能需要一些时间，请保持连接。', failed ? 'Check the connection and retry, or choose another library.' : 'The first read may take a moment. Keep your device connected.');
-    for (const [id,zh,en,icon] of [['library-read-retry','重新读取','Retry','refresh'],['library-read-switch','切换设备','Switch device','device-gamepad']]) wbIconButton(document.getElementById(id), icon, workbenchText(zh,en));
+    for (const [id,zh,en,icon] of [['library-read-retry','重新读取','Retry','refresh'],['library-read-switch','切换设备','Switch device','device-gamepad']]) wbLabeledIconButton(document.getElementById(id), icon, workbenchText(zh,en));
     document.getElementById('library-read-banner-retry').textContent = workbenchText('重试','Retry');
     if (active && libraryRead.blocking) {
         if (!dialog.open) {libraryRead.focus = document.activeElement; showModal(dialog);}
@@ -80,6 +80,14 @@ function wbIconButton(button, name, label) {
     button.setAttribute('aria-label', label);
     button.replaceChildren(wbIcon(name));
 }
+function wbLabeledIconButton(button, name, label) {
+    if (!button) return;
+    button.classList?.remove?.('dialog-icon-button');
+    button.title = label;
+    button.setAttribute('aria-label', label);
+    const textNode = typeof document.createElement === 'function' ? wbElement('span', '', label) : label;
+    button.replaceChildren(wbIcon(name), textNode);
+}
 function wbSystemIcon(system) {
     return ({NES:'console-nes',SNES:'console-snes',GB:'console-gameboy',GBC:'console-gameboy',GBA:'console-gba',SS:'console-saturn',MD:'console-megadrive',PS1:'console-playstation',MAME:'console-arcade',FBNeo:'console-arcade'})[getSystemAbbreviation(system)] || 'device-gamepad';
 }
@@ -108,11 +116,20 @@ function enhanceDetailsAccessibility(root = document) {
    tabindex="-1" autofocus on their heading). Callers that want a specific
    control focused do so right after. */
 function showModal(dialog) {
+    const returnFocus = document.activeElement;
+    if (!dialog.onclose && returnFocus && returnFocus !== document.body) dialog._returnFocus = returnFocus;
     dialog.setAttribute('aria-modal', 'true');
     dialog.removeAttribute?.('role');
     if (typeof dialog.addEventListener === 'function' && !dialog._axRoleResetBound) {
         dialog._axRoleResetBound = true;
-        dialog.addEventListener('close', () => dialog.removeAttribute?.('role'));
+        dialog.addEventListener('close', () => {
+            dialog.removeAttribute?.('role');
+            const target = dialog._returnFocus;
+            dialog._returnFocus = null;
+            if (!dialog.onclose && target?.isConnected && typeof target.focus === 'function') {
+                target.focus({preventScroll: true});
+            }
+        });
     }
     dialog.showModal();
     // macOS WKWebView can collapse AXWebArea to 0 children when showModal()
@@ -414,11 +431,17 @@ function renderTopbarLibraryActions(actual, total, missing, nonChineseNames) {
     const connected = Boolean(currentDeviceScan?.connected);
     container.hidden = !connected;
     if (!connected) {
+        container.dataset.signature = '';
         container.replaceChildren();
         return;
     }
-    const wasToolsOpen = Boolean(document.getElementById('overview-tools-menu')?.open);
     const localLibrary = currentDeviceScan?.transport === 'local';
+    const busy = Boolean(workbench.operation);
+    const previewDisabled = Boolean(document.getElementById('preview-button')?.disabled);
+    const signature = JSON.stringify([currentUILanguage, localLibrary, busy, previewDisabled, missing, nonChineseNames]);
+    if (container.dataset.signature === signature && container.childElementCount > 0) return;
+    container.dataset.signature = signature;
+    const wasToolsOpen = Boolean(document.getElementById('overview-tools-menu')?.open);
     const buildTopbarAction = (id, iconName, zhLabel, enLabel, zhTitle, enTitle, action) => {
         const button = wbElement('button', 'topbar-action-btn');
         button.type = 'button';
@@ -524,7 +547,6 @@ function renderWorkbenchOverview(visible) {
     panel.replaceChildren();
     const {actual, groups, total, missing, nonChineseNames} = overviewMetricsSnapshot();
     const completePct = actual && total ? Math.max(0, Math.floor((total - missing) / total * 100)) : null;
-    renderTopbarLibraryActions(actual, total, missing, nonChineseNames);
 
     const telemetry = wbElement('section', 'overview-telemetry overview-gallery-header');
     telemetry.setAttribute('aria-label', workbenchText('收藏库健康度', 'Library health'));
@@ -742,14 +764,16 @@ async function ensureSearchIndex() {
     }
     const thumbnails = getThumbnailsDirectory();
     const rows = [];
+    let failed = false;
     await Promise.all(playlists.map(async playlist => {
         try {
             const data = await desktopRequest('/api/playlist/items?' + new URLSearchParams({path:playlist.path, system:playlist.system || '', thumbnails}));
             for (const item of data.items || [])
                 rows.push({kind:'game', index:item.index, label:item.label || item.rom_name || '', rom:item.rom_name || '', system:playlist.system || '', playlist:playlist.path});
-        } catch (error) {}
+        } catch (error) { failed = true; }
     }));
     if (searchPalette.indexKey !== key) return;
+    if (failed) searchPalette.indexKey = '';
     searchPalette.index = rows;
     const input = document.getElementById('search-palette-input');
     if (document.getElementById('search-palette-dialog')?.open) renderSearchPalette(input?.value || '');
@@ -779,6 +803,7 @@ function renderSearchPalette(query) {
     if (searchPalette.active >= searchPalette.matched.length) searchPalette.active = 0;
     list.replaceChildren(...searchPalette.matched.map((entry, index) => {
         const li = document.createElement('li');
+        li.id = `search-palette-option-${index}`;
         li.className = 'palette-item';
         li.setAttribute('role', 'option');
         li.setAttribute('aria-selected', String(index === searchPalette.active));
@@ -796,10 +821,15 @@ function renderSearchPalette(query) {
             row.append(wbIcon('disc'), label, wbElement('span', 'palette-item-system', getSystemAbbreviation(entry.system)));
         }
         row.onclick = () => runSearchResult(index);
-        li.onmousemove = () => { if (searchPalette.active !== index) { searchPalette.active = index; renderSearchPalette(document.getElementById('search-palette-input').value); } };
+        li.onmousemove = () => {
+            if (searchPalette.active === index) return;
+            searchPalette.active = index;
+            syncSearchPaletteActive(list);
+        };
         li.append(row);
         return li;
     }));
+    syncSearchPaletteActive(list);
     if (!searchPalette.matched.length) {
         const empty = document.createElement('li');
         empty.className = 'palette-empty';
@@ -807,6 +837,22 @@ function renderSearchPalette(query) {
             ? workbenchText('没有匹配的游戏或主机', 'No matching games or systems')
             : workbenchText('打开游戏库后可搜索游戏与主机', 'Open a library to search games and systems');
         list.append(empty);
+    }
+}
+function syncSearchPaletteActive(list) {
+    const items = list?.querySelectorAll?.('li[role="option"]') || [];
+    items.forEach((item, index) => {
+        const active = index === searchPalette.active;
+        item.classList.toggle('active', active);
+        item.setAttribute('aria-selected', String(active));
+    });
+    const input = document.getElementById('search-palette-input');
+    if (input) {
+        if (searchPalette.matched.length && items[searchPalette.active]?.id) {
+            input.setAttribute('aria-activedescendant', items[searchPalette.active].id);
+        } else {
+            input.removeAttribute('aria-activedescendant');
+        }
     }
 }
 function runSearchResult(index) {
@@ -887,8 +933,10 @@ document.addEventListener('DOMContentLoaded',()=>{
                 if (mutation.type === 'attributes') enhanceDetailsAccessibility(mutation.target);
                 if (mutation.type === 'childList') for (const node of mutation.addedNodes || []) {
                     if (node.nodeType !== 1) continue;
-                    enhanceDetailsAccessibility(node);
-                    if (node.parentElement?.tagName?.toLowerCase() === 'details') enhanceDetailsAccessibility(node.parentElement);
+                    const tag = node.tagName;
+                    if (tag === 'ARTICLE' || tag === 'TR' || tag === 'LI' || tag === 'SVG' || tag === 'SPAN' || tag === 'IMG') continue;
+                    if (tag === 'DETAILS' || node.querySelector?.('details')) enhanceDetailsAccessibility(node);
+                    if (node.parentElement?.tagName === 'DETAILS') enhanceDetailsAccessibility(node.parentElement);
                 }
             }
         }).observe(document.body, {childList: true, subtree: true, attributes: true, attributeFilter: ['open']});
@@ -962,7 +1010,7 @@ async function autoScanJob(route,payload){
     document.getElementById('auto-scan-dialog').classList.add('scan-running');
     try{
         const started=await desktopRequest(route,payload);autoScanState.job=started.job_id;
-        const result=await new Promise((resolve,reject)=>{const events=new EventSource('/api/progress?job_id='+started.job_id);events.onmessage=e=>{const job=JSON.parse(e.data);const progressText=document.getElementById('auto-scan-progress-text');progressText.textContent=(job.total?`${job.progress} / ${job.total} · `:'')+(job.message||workbenchText('正在分析…','Analyzing…'));if(job.status==='completed'){events.close();resolve(job.result);}else if(job.error||['failed','cancelled'].includes(job.status)){events.close();reject(new Error(job.error||uiText('任务已取消')));}};events.onerror=()=>{document.getElementById('auto-scan-progress-text').textContent=uiText('进度连接中断，正在重连；任务不会重复提交。');};});
+        const result=await new Promise((resolve,reject)=>{const events=typeof openJobEventStream==='function'?openJobEventStream(started.job_id):new EventSource('/api/progress?job_id='+encodeURIComponent(started.job_id));events.onmessage=e=>{const job=JSON.parse(e.data);const progressText=document.getElementById('auto-scan-progress-text');progressText.textContent=(job.total?`${job.progress} / ${job.total} · `:'')+(job.message||workbenchText('正在分析…','Analyzing…'));if(job.status==='completed'){events.close();resolve(job.result);}else if(job.error||['failed','cancelled'].includes(job.status)){events.close();reject(new Error(job.error||uiText('任务已取消')));}};events.onerror=()=>{document.getElementById('auto-scan-progress-text').textContent=uiText('进度连接中断，正在重连；任务不会重复提交。');};});
         return {id:started.job_id,result};
     }finally{document.getElementById('auto-scan-dialog').classList.remove('scan-running');autoScanState.busy=false;autoScanState.job=null;document.getElementById('auto-scan-start').disabled=false;document.getElementById('auto-scan-apply').disabled=false;document.querySelectorAll('#auto-scan-roots input, #auto-scan-results input').forEach(input=>input.disabled=false);endWorkbenchOperation();}
 }

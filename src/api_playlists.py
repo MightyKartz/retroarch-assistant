@@ -150,7 +150,7 @@ def batch_preview(handler, context, payload):
         review = prepare_review(directory, thumbnails, source, overrides, options,
                                 lambda a, b, text: context.job_manager.update_job(jid, a, b, text),
                                 lambda: context.job_manager.cancelled(jid), **arguments)
-        context.job_manager.contexts[jid] = {'batch_review': review}
+        context.job_manager.set_context(jid, 'batch_review', review)
         return {'rows': review['rows'], 'options': options, 'destination': thumbnails, 'analysis_summary': {
                     'games':sum(row['analyzed'] for row in review['rows']),
                     'names':sum(row['names'] for row in review['rows']), 'artwork':sum(row['artwork'] for row in review['rows']),
@@ -166,13 +166,14 @@ def batch_apply(handler, context, payload):
     from batch_review import apply_review
     preview_id = payload.get('preview_job_id')
     job = context.job_manager.get_job(preview_id)
-    stored = context.job_manager.contexts.get(preview_id, {})
-    review = stored.get('batch_review')
-    if not job or job['status'] != 'completed' or not review or not job['result']['can_apply']:
-        raise ValueError('请先生成有效的全部主机汇总，再确认应用')
-    review = stored.pop('batch_review')
+    with context.job_manager.lock:
+        stored = context.job_manager.contexts.get(preview_id, {})
+        review = stored.get('batch_review')
+        if not job or job['status'] != 'completed' or not review or not job['result']['can_apply']:
+            raise ValueError('请先生成有效的全部主机汇总，再确认应用')
+        review = stored.pop('batch_review')
     def work(jid):
-        context.job_manager.contexts[jid] = {'thumbnails_dir': review['thumbnails_dir']}
+        context.job_manager.set_context(jid, 'thumbnails_dir', review['thumbnails_dir'])
         result = apply_review(review, lambda a, b, text: context.job_manager.update_job(jid, a, b, text),
                               lambda: context.job_manager.cancelled(jid), payload.get('continue_on_error', True))
         return result
@@ -180,8 +181,7 @@ def batch_apply(handler, context, payload):
 
 
 def batch_discard(handler, context, payload):
-    stored = context.job_manager.contexts.get(payload.get('preview_job_id'), {})
-    stored.pop('batch_review', None)
+    context.job_manager.pop_context(payload.get('preview_job_id'), 'batch_review', None)
     reply(handler, {'discarded': True})
 
 

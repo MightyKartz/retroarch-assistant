@@ -26,11 +26,9 @@ def overview(root, thumbnails=""):
 
 
 def playlist_overview(playlist, thumbnails, *, existing_thumb_systems=None):
-    library = (read_playlist(playlist['path'], playlist['system'], thumbnails,
-                             existing_thumb_systems=existing_thumb_systems,
-                             artwork_kinds=('Named_Boxarts',))
-               if existing_thumb_systems is not None
-               else read_playlist(playlist['path'], playlist['system'], thumbnails))
+    library = read_playlist(playlist['path'], playlist['system'], thumbnails,
+                            existing_thumb_systems=existing_thumb_systems,
+                            artwork_kinds=('Named_Boxarts',))
     locations = {}
     pending = []
     for item in library['items']:

@@ -126,3 +126,57 @@ def test_remote_preview_disk_cache_hits_and_invalidates(session, service, monkey
     assert v2 != v1
     r3 = session.get(service + '/api/thumbnail/preview', params={'path': uri, 'v': v2}, timeout=3)
     assert r3.status_code == 200 and r3.content == blue and len(reads) == 2
+
+    # Full invalidation (None) also removes disk cache files.
+    current[0] = red
+    api_artwork.invalidate_preview_cache(None)
+    v3 = api_artwork.preview_version('abc123')
+    assert v3 != v2
+    assert not list((app_paths.cache_dir() / 'thumb_cache').glob('*.bin'))
+    r4 = session.get(service + '/api/thumbnail/preview', params={'path': uri, 'v': v3}, timeout=3)
+    assert r4.status_code == 200 and r4.content == red and len(reads) == 3
+
+
+def test_artwork_apply_invalidates_target_and_images_on_disk(session, service, monkeypatch):
+    import io
+    import time
+    import api_artwork
+    import mtp_runtime
+    import single_artwork
+
+    def make_png(color):
+        buf = io.BytesIO()
+        Image.new('RGB', (4, 4), color).save(buf, format='PNG')
+        return buf.getvalue()
+
+    red, blue = make_png('red'), make_png('blue')
+    primary = 'mtp://device/00010001/RetroArch/thumbnails/GBA/Named_Boxarts/Hero.png'
+    alias = 'mtp://device/00010001/RetroArch/thumbnails/GBA/Named_Boxarts/hero.png'
+    current = {primary: red, alias: red}
+    monkeypatch.setattr(mtp_runtime, 'read', lambda target, **_kw: current.get(target))
+
+    api_artwork.invalidate_preview_cache([primary, alias])
+    v1 = api_artwork.preview_version('hero')
+    assert session.get(service + '/api/thumbnail/preview', params={'path': primary, 'v': v1}, timeout=3).content == red
+    assert session.get(service + '/api/thumbnail/preview', params={'path': alias, 'v': v1}, timeout=3).content == red
+
+    def fake_apply(_token):
+        current[primary] = blue
+        current[alias] = blue
+        return {'target': primary, 'images': [{'kind': 'Named_Boxarts', 'target': primary}], 'invalidated_paths': [primary, alias]}
+
+    monkeypatch.setattr(single_artwork, 'apply', fake_apply)
+    resp = session.post(service + '/api/artwork/apply', json={'token': 'a' * 32}, timeout=3)
+    assert resp.status_code == 200
+    job_id = resp.json()['job_id']
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        job = server.job_manager.get_job(job_id)
+        if job and job['status'] in ('completed', 'failed'):
+            break
+        time.sleep(0.02)
+    assert job['status'] == 'completed'
+    v2 = api_artwork.preview_version('hero')
+    assert v2 != v1
+    assert session.get(service + '/api/thumbnail/preview', params={'path': primary, 'v': v2}, timeout=3).content == blue
+    assert session.get(service + '/api/thumbnail/preview', params={'path': alias, 'v': v2}, timeout=3).content == blue

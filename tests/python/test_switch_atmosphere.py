@@ -334,7 +334,7 @@ def test_mtp_switch_device_kind_propagates_to_library_sources(monkeypatch):
     monkeypatch.setattr(sources.sys, 'platform', 'darwin')
     root = 'mtp://sw/00010001/retroarch'
     monkeypatch.setattr(mtp, 'devices', lambda: [{'path': 'mtp://sw/00010001/', 'label': 'Switch SD', 'transport': 'mtp'}])
-    monkeypatch.setattr(mtp, 'scan', lambda path: {'root_path': root, 'playlists': [{'name': 'GBA.lpl'}], 'device_kind': 'switch'})
+    monkeypatch.setattr(mtp, 'scan', lambda path, **_kw: {'root_path': root, 'playlists': [{'name': 'GBA.lpl'}], 'device_kind': 'switch'})
     result, error = sources.mtp_sources()
     assert error is None
     assert result[0]['device_kind'] == 'switch'

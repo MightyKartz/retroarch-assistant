@@ -518,9 +518,26 @@ def _walk_remote(path):
     return files, folders
 
 
+_IMAGE_EXTS = {'.png', '.jpg', '.jpeg', '.webp', '.bmp'}
+
+
+def _invalidate_if_remote_image(path):
+    if not path or not mtp.is_mtp(path):
+        return
+    if Path(str(path)).suffix.lower() in _IMAGE_EXTS or 'thumbnails' in str(path).lower():
+        try:
+            from api_artwork import invalidate_preview_cache
+            invalidate_preview_cache([path] if Path(str(path)).suffix.lower() in _IMAGE_EXTS else None)
+        except Exception:
+            pass
+
+
 def apply_rename(path, name, remote):
     if remote:
-        return {'new_path': mtp.rename_object(path, name)}
+        new_path = mtp.rename_object(path, name)
+        _invalidate_if_remote_image(path)
+        _invalidate_if_remote_image(new_path)
+        return {'new_path': new_path}
     source = Path(path)
     if not source.exists():
         raise ValueError('文件已移动或不存在')
@@ -574,6 +591,9 @@ def apply_delete(path, remote, progress=lambda *args: None, cancelled=lambda: No
         for folder in sorted(folders, key=lambda f: len(mtp.parse(f['path'])[2]), reverse=True):
             cancelled()
             mtp.delete_object(folder['path'])
+        if deleted:
+            for removed in deleted:
+                _invalidate_if_remote_image(removed)
         return {'path': path, 'deleted': deleted, 'cancelled': False}
     except TaskCancelled:
         return {'path': path, 'deleted': deleted, 'cancelled': True}
@@ -706,6 +726,7 @@ def apply_copy(path, directory, remote, progress=lambda *args: None, cancelled=l
             meter.allot(size)
             target = mtp.join(destination, entry['relative']) if folders else destination
             _remote_copy_file(entry['path'], target, cancelled, _half_meter(meter.note, size))
+            _invalidate_if_remote_image(target)
             meter.settle()
             written.append(target)
     except Exception as error:
@@ -825,7 +846,10 @@ def _remote_copy_file(source, destination, cancelled, note=None):
     """Download to a temp file, then upload verified; cleans up a stray stage on failure."""
     with tempfile.TemporaryDirectory(prefix='plcn-copy-') as temporary:
         local = Path(temporary) / 'payload'
-        chd_io.copy_to(source, local, cancelled, note)
+        if mtp.is_mtp(source):
+            mtp.download_file(source, local, cancelled, note)
+        else:
+            chd_io.copy_to(source, local, cancelled, note)
         _upload_local(local, destination, cancelled, note)
 
 
@@ -938,6 +962,17 @@ def _publish_new(staged, target, remote):
     except FileExistsError:
         return False
     return True
+
+
+def _collect_leftovers(error):
+    merged = []
+    for source in (getattr(getattr(error, '__cause__', None), 'leftover', None),
+                   getattr(error, 'leftover', None)):
+        if isinstance(source, str):
+            merged.append(source)
+        elif source:
+            merged.extend(source)
+    return list(dict.fromkeys(merged))
 
 
 def _publish_replace(target, staged, remote):
@@ -1056,8 +1091,12 @@ def apply_add(sources, directory, remote, overwrite=False, progress=lambda *args
                     result['kept'].append({'name': name, 'reason': verdict})
                     continue
                 _publish_replace(target, staged, remote)
+                if remote:
+                    _invalidate_if_remote_image(target)
                 result['replaced'].append(name)
             elif _publish_new(staged, target, remote):
+                if remote:
+                    _invalidate_if_remote_image(target)
                 result['copied'].append(name)
             else:
                 _remove_destination(staged, remote)
@@ -1073,14 +1112,7 @@ def apply_add(sources, directory, remote, overwrite=False, progress=lambda *args
         except (PublishConflict, PublishAbort) as error:
             # When the staged copy is the survivor being reported (publish
             # failed after the original was deleted), it stays in place.
-            leftovers = []
-            for source in (getattr(error.__cause__, 'leftover', None),
-                           getattr(error, 'leftover', None)):
-                if isinstance(source, str):
-                    leftovers.append(source)
-                elif source:
-                    leftovers.extend(source)
-            leftovers = list(dict.fromkeys(leftovers))
+            leftovers = _collect_leftovers(error)
             if staged not in leftovers:
                 _remove_destination(staged, remote)
             entry = {'name': name, 'target': target,
@@ -1101,14 +1133,7 @@ def apply_add(sources, directory, remote, overwrite=False, progress=lambda *args
         except Exception as error:
             # Same survivor rule: a staged copy reported via `error.leftover`
             # is evidence, not residue to clean up.
-            leftovers = []
-            for source in (getattr(error.__cause__, 'leftover', None),
-                           getattr(error, 'leftover', None)):
-                if isinstance(source, str):
-                    leftovers.append(source)
-                elif source:
-                    leftovers.extend(source)
-            leftovers = list(dict.fromkeys(leftovers))
+            leftovers = _collect_leftovers(error)
             if getattr(error, 'uncertain', False) and staged not in leftovers:
                 leftovers.append(staged)
             if staged not in leftovers:

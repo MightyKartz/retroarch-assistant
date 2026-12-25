@@ -1,6 +1,5 @@
 """Keep original playlist bytes locally, scoped to the selected RetroArch root."""
 from datetime import datetime
-from pathlib import Path
 
 import app_paths
 import content_scan as scan

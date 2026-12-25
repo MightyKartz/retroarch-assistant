@@ -1,8 +1,6 @@
 import os
-import sys
 import urllib.request
 import urllib.parse
-import xml.etree.ElementTree as ET
 import re
 import json
 import hashlib

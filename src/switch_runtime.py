@@ -33,10 +33,6 @@ def playlist_prefix(document, default: str = '/') -> str:
     return default
 
 
-def is_switch_core_filename(name: str) -> bool:
-    return bool(isinstance(name, str) and re.fullmatch(r'[a-z0-9_]+_libretro_libnx\.nro', name))
-
-
 def sd_root(root: str):
     try:
         if mtp.is_mtp(root):

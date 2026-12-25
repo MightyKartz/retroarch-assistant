@@ -33,7 +33,7 @@ def open_artwork_reader(thumbnails, system, *, existing_systems=None, kinds=None
                                  else {'type': 'adb', 'filenames': set()}) for kind in THUMBNAIL_TYPES}, ''
         except Exception as error:
             return None, {}, str(error)
-    return ArtworkResolver(str(Path(thumbnails).expanduser()), system), {}, ''
+    return ArtworkResolver(str(Path(thumbnails).expanduser()), system, kinds=requested), {}, ''
 
 
 def artwork_lookup_names(label, rom_path):

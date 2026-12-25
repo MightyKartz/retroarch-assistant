@@ -1066,7 +1066,7 @@ def _mtp_copy_stubs(tmp_path, monkeypatch, fail_upload):
     monkeypatch.setattr(mtp, 'listing', lambda path: children if path == pack else [])
     monkeypatch.setattr(mtp, 'delete_object', lambda path: None)
     _mtp_session_stub(monkeypatch)
-    monkeypatch.setattr(ops.chd_io, 'copy_to',
+    monkeypatch.setattr(mtp, 'download_file',
                         lambda source, target, cancelled=lambda: None, on_bytes=None: Path(target).write_bytes(b'd'))
     monkeypatch.setattr(ops.chd_io, 'digest', lambda *args: 'digest')
     monkeypatch.setattr(mtp, 'upload_file', fail_upload)
@@ -1317,7 +1317,7 @@ def test_copy_single_unwraps_cancelled_copy_partial(tmp_path, monkeypatch):
             raise TaskCancelled('stop')
 
     monkeypatch.setattr(mtp, 'upload_file', upload)
-    monkeypatch.setattr(ops.chd_io, 'copy_to',
+    monkeypatch.setattr(mtp, 'download_file',
                         lambda source, target, cancelled=lambda: None, on_bytes=None: Path(target).write_bytes(b'd'))
     monkeypatch.setattr(ops.chd_io, 'digest', lambda *args: 'digest')
     with pytest.raises(TaskCancelled):
@@ -1343,13 +1343,37 @@ def test_copy_single_unwraps_failed_copy_partial(tmp_path, monkeypatch):
             raise RuntimeError('传输中断')
 
     monkeypatch.setattr(mtp, 'upload_file', upload)
-    monkeypatch.setattr(ops.chd_io, 'copy_to',
+    monkeypatch.setattr(mtp, 'download_file',
                         lambda source, target, cancelled=lambda: None, on_bytes=None: Path(target).write_bytes(b'd'))
     monkeypatch.setattr(ops.chd_io, 'digest', lambda *args: 'digest')
     with pytest.raises(RuntimeError):
         ops.apply_copy_single(source_uri, dest_uri, True)
     with pytest.raises(ops.CopyPartial):
         ops.apply_copy(source_uri, dest_uri, True)
+
+
+def test_remote_copy_file_uses_direct_download_and_scales_progress(tmp_path, monkeypatch):
+    import mtp_runtime as mtp
+    source_uri = mtp.uri('dev', 0x10001, 'Roms/game.bin')
+    dest_uri = mtp.uri('dev', 0x10001, 'Target/game.bin')
+    reported = []
+    digests = []
+    monkeypatch.setattr(ops.chd_io, 'copy_to', lambda *a, **k: pytest.fail('should use mtp.download_file directly'))
+    monkeypatch.setattr(ops.chd_io, 'digest', lambda *a, **k: digests.append(a[0]) or 'sha')
+    def fake_download(source, target, cancelled=lambda: None, on_bytes=None):
+        Path(target).write_bytes(b'x' * 100)
+        if on_bytes:
+            on_bytes(100)
+    def fake_upload(target, source, expected, stage, cancelled=lambda: None, on_bytes=None):
+        if on_bytes:
+            on_bytes(100)
+    monkeypatch.setattr(mtp, 'download_file', fake_download)
+    monkeypatch.setattr(mtp, 'upload_file', fake_upload)
+    meter = ops._half_meter(lambda delta: reported.append(delta), 100)
+    ops._remote_copy_file(source_uri, dest_uri, lambda: None, meter)
+    assert reported == [50, 50]
+    assert sum(reported) == 100
+    assert len(digests) == 1
 
 
 def _no_renamex(monkeypatch):

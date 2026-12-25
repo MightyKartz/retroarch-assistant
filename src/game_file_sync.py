@@ -2,7 +2,6 @@
 import hashlib
 import json
 import lpl_codec
-from pathlib import PurePosixPath
 
 import content_scan as scan
 import m3u_transaction as tx

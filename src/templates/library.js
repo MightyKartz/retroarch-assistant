@@ -20,6 +20,7 @@ function gameLibraryInput() {
 }
 
 function resetGameLibrary() {
+    if (typeof gameCoverObserver !== 'undefined' && gameCoverObserver) { gameCoverObserver.disconnect(); gameCoverObserver = null; }
     gameLibrary.controller?.abort();
     gameLibrary.selection.clear();
     gameLibrary.activeIndex = null;
@@ -96,11 +97,6 @@ function syncGameLibrary(state) {
         title.append(' ', wbElement('span', 'workspace-count', formatGameCount(data.items.length)));
     }
     title.title = '';
-    renderGameLibrary();
-}
-
-function filterGameLibrary() {
-    gameLibrary.limit = 100;
     renderGameLibrary();
 }
 

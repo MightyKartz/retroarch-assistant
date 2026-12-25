@@ -15,14 +15,18 @@ ARCHIVES = {
 
 def main():
     host, expected = ARCHIVES[sys.platform]
+    files = ['NOTICE.txt', 'source.properties']
+    files += ['adb.exe', 'AdbWinApi.dll', 'AdbWinUsbApi.dll'] if sys.platform == 'win32' else ['adb']
+    root = Path(__file__).resolve().parents[1] / 'build' / 'platform-tools'
+    marker = root / '.prepared-sha256'
+    if marker.is_file() and marker.read_text(encoding='utf-8').strip() == expected and all((root / name).is_file() for name in files):
+        print('ADB 37.0.3 already prepared:', root)
+        return
     url = f'https://dl.google.com/android/repository/platform-tools-latest-{host}.zip'
     with urllib.request.urlopen(url, timeout=90) as response:
         data = response.read()
     if hashlib.sha256(data).hexdigest() != expected:
         raise RuntimeError('Google archive changed: review the new release and update the pinned SHA256 before building')
-    files = ['NOTICE.txt', 'source.properties']
-    files += ['adb.exe', 'AdbWinApi.dll', 'AdbWinUsbApi.dll'] if sys.platform == 'win32' else ['adb']
-    root = Path(__file__).resolve().parents[1] / 'build' / 'platform-tools'
     root.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         for name in files:
@@ -30,6 +34,7 @@ def main():
             target.write_bytes(archive.read('platform-tools/' + name))
             if name == 'adb':
                 target.chmod(0o755)
+    marker.write_text(expected + '\n', encoding='utf-8')
     print('Prepared ADB 37.0.3:', root)
 
 

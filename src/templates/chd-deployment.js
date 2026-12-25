@@ -90,7 +90,7 @@ function offerCleanup(result){
 }
 function setCleanupButton(check){
     // Keep the icon container: checking must not look like a delete action.
-    wbIconButton(deployField('cleanup'),check?'search':'trash',
+    (typeof wbLabeledIconButton === 'function' ? wbLabeledIconButton : wbIconButton)(deployField('cleanup'),check?'search':'trash',
         workbenchText(check?'核对清理结果':'继续清理原镜像',check?'Check cleanup result':'Continue removing originals'));
 }
 function clearCleanupOffer(){

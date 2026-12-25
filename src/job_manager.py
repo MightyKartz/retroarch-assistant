@@ -85,6 +85,28 @@ class JobManager:
                 self.jobs[job_id]['status'] = 'running'
                 self._save()
 
+    def set_context(self, job_id, key, value):
+        with self.lock:
+            self.contexts.setdefault(job_id, {})[key] = value
+
+    def get_context(self, job_id, key, default=None):
+        with self.lock:
+            return self.contexts.get(job_id, {}).get(key, default)
+
+    def pop_context(self, job_id, key, default=None):
+        with self.lock:
+            return self.contexts.get(job_id, {}).pop(key, default)
+
+    def _prune_locked(self, max_completed=60):
+        terminal = ('completed', 'failed', 'cancelled')
+        completed_ids = [jid for jid, job in self.jobs.items() if job.get('status') in terminal]
+        overflow = len(completed_ids) - max_completed
+        if overflow > 0:
+            for jid in completed_ids[:overflow]:
+                self.jobs.pop(jid, None)
+                self.cancel_events.pop(jid, None)
+                self.contexts.pop(jid, None)
+
     def complete_job(self, job_id, result=None):
         with self.lock:
             if job_id in self.jobs:
@@ -97,6 +119,7 @@ class JobManager:
                     self.jobs[job_id]['progress'] = result['processed_count']
                 else:
                     self.jobs[job_id]['progress'] = self.jobs[job_id]['total']
+                self._prune_locked()
                 self._save(True)
 
     def fail_job(self, job_id, error):

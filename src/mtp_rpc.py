@@ -69,8 +69,9 @@ class Client:
         self.condition = threading.Condition()
         self.queue = []
         self.process = None
+        self._owner = None
 
-    def close(self):
+    def _close_process(self):
         if self.process is not None:
             process, self.process = self.process, None
             if process.poll() is None:
@@ -80,8 +81,18 @@ class Client:
                     process.kill(); process.wait(timeout=2)
             process.stdin.close(); process.stdout.close()
 
+    def close(self):
+        with self.condition:
+            if self._owner == threading.get_ident():
+                self._close_process()
+                return
+            deadline = time.monotonic() + self.queue_timeout
+            while self.queue and time.monotonic() < deadline:
+                self.condition.wait(.1)
+            self._close_process()
+
     def start(self):
-        if self.process is not None and self.process.poll() is not None: self.close()
+        if self.process is not None and self.process.poll() is not None: self._close_process()
         if self.process is None:
             command = self.command or ([sys.executable, '--mtp-worker', str(os.getpid())]
                 if getattr(sys, 'frozen', False) else [sys.executable, str(Path(__file__)), str(os.getpid())])
@@ -117,9 +128,11 @@ class Client:
                     elif time.monotonic() >= deadline:
                         raise RuntimeError('设备正忙，请等待当前传输结束后重试')
                     self.condition.wait(.1)
+            self._owner = threading.get_ident()
             yield
         finally:
             with self.condition:
+                self._owner = None
                 self.queue.remove(ticket)
                 self.condition.notify_all()
 
@@ -172,7 +185,7 @@ class Client:
                     else: raise ValueError('MTP 传输协议无效')
         except (TaskCancelled, TimeoutError, OSError, ValueError, RuntimeError) as error:
             if sent:
-                self.close()
+                self._close_process()
                 if method in MUTATIONS:
                     failure_type = MTPInterrupted
                     if method == 'remove_file':

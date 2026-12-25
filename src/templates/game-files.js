@@ -692,7 +692,9 @@ function openGameFiles(opener, target = null) {
         dialog.addEventListener('cancel', event => { if (changing) event.preventDefault(); });
         showModal(dialog);
         input.focus();
-        input.setSelectionRange(0, Math.max(0, item.name.lastIndexOf('.')));
+        const dot = item.name.lastIndexOf('.');
+        if (item.directory || dot <= 0) input.select();
+        else input.setSelectionRange(0, dot);
         input.onkeydown = event => { if (event.key === 'Enter' && !event.isComposing) submit(); };
 
         async function submit() {
@@ -821,13 +823,17 @@ function openGameFiles(opener, target = null) {
         }
     }
 
+    function formatNameList(names) {
+        const sep = tr('、', ', ');
+        return names.length > 4
+            ? names.slice(0, 4).join(sep) + tr(` 等 ${names.length} 项`, ` and ${names.length} total`)
+            : names.join(sep);
+    }
+
     function deleteSummary(result, items) {
         const states = {deleted: [], partial: [], failed: [], pending: []};
         for (const entry of result?.items || []) (states[entry.status] || states.failed).push(entry);
-        const list = entries => {
-            const names = entries.map(entry => entry.name);
-            return names.length > 4 ? names.slice(0, 4).join('、') + ' 等 ' + names.length + ' 项' : names.join('、');
-        };
+        const list = entries => formatNameList(entries.map(entry => entry.name));
         if (items.length === 1 && states.deleted.length === 1)
             return tr('已删除「' + items[0].name + '」。', 'Deleted "' + items[0].name + '".');
         const parts = [];
@@ -930,11 +936,11 @@ function openGameFiles(opener, target = null) {
         const partial = (result?.items || []).filter(entry => entry.status === 'partial');
         const failed = (result?.items || []).filter(entry => entry.status === 'failed');
         const pending = (result?.items || []).filter(entry => entry.status === 'pending');
-        const list = names => names.length > 4 ? names.slice(0, 4).join('、') + ' 等 ' + names.length + ' 项' : names.join('、');
+        const list = formatNameList;
         if (items.length === 1 && copied.length === 1)
             return tr('已粘贴「' + copied[0].name + '」。', 'Pasted "' + copied[0].name + '".');
         const parts = [];
-        if (copied.length) parts.push(tr(`已粘贴 ${copied.length} 项`, `Pasted ${copied.length} item(s)`) + '：' + list(copied.map(entry => entry.name)));
+        if (copied.length) parts.push(tr(`已粘贴 ${copied.length} 项：`, `Pasted ${copied.length} item(s): `) + list(copied.map(entry => entry.name)));
         for (const entry of partial) parts.push(
             tr(`部分完成：${entry.name} → ${entry.target}；已写入：${list(entry.written)}（${entry.error || '中断'}）`,
                `Partially copied: ${entry.name} → ${entry.target}; written: ${list(entry.written)} (${entry.error || 'interrupted'})`));
@@ -1216,7 +1222,7 @@ function openGameFiles(opener, target = null) {
             finish(submitAdd(sources, directory, result === 'replace', batch, reviewedFolders));
             dialog.close();
         };
-        const cancel = gmButton('取消', 'Cancel', decide('skip'));
+        const cancel = gmButton('跳过同名项', 'Skip existing', decide('skip'));
         cancel.classList.add('game-file-skip');
         actions.append(cancel, wbElement('button', 'btn game-file-replace', tr('替换', 'Replace')));
         const replace = actions.lastElementChild;
@@ -1269,7 +1275,7 @@ function openGameFiles(opener, target = null) {
 
     function addSummary(result) {
         const parts = [];
-        const list = names => names.length > 4 ? names.slice(0, 4).join('、') + ' 等 ' + names.length + ' 项' : names.join('、');
+        const list = formatNameList;
         if (result.copied.length) parts.push(tr('已复制：', 'Copied: ') + list(result.copied));
         if (result.replaced?.length) parts.push(tr('已替换：', 'Replaced: ') + list(result.replaced));
         if (result.skipped.length) parts.push(tr('已跳过（同名已存在）：', 'Skipped (same name exists): ') + list(result.skipped));

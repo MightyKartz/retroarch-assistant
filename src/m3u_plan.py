@@ -2,7 +2,7 @@
 import copy
 import json
 import lpl_codec
-from pathlib import Path, PurePosixPath, PureWindowsPath
+from pathlib import PureWindowsPath
 import posixpath
 import re
 import uuid

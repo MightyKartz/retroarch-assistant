@@ -4,7 +4,7 @@ from urllib.parse import parse_qs, urlparse
 
 sys.path.append(os.path.join(os.getcwd(), "src"))
 
-from server import annotate_download_summary_paths, split_plcn_apply_result
+from job_results import annotate_download_summary_paths, split_plcn_apply_result
 
 
 def test_annotate_download_summary_rewrites_temp_paths_to_adb_preview_urls():

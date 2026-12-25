@@ -1,12 +1,10 @@
 """Locked playlist writeback, readback verification and artwork tasks."""
-from pathlib import Path
 import os
 import time
 from playlist_manager import PlaylistManager
 from thumbnail_downloader import ThumbnailDownloader
 from rom_paths import remove_disc_companions
 from safe_io import file_lock, file_digest
-import app_paths
 from playlist_proposals import (
     normalize_value,
     proposal_matches_item,

@@ -1,7 +1,6 @@
 """Track app-downloaded image bytes separately from explicit user choices."""
 import hashlib
 import json
-from pathlib import Path
 
 import app_paths
 from artwork_identity import title_key

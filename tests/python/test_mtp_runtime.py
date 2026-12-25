@@ -204,7 +204,7 @@ def test_discovery_detects_mtp_without_adb_and_retains_local_history(monkeypatch
     monkeypatch.setattr(library_sources, 'adb_available', lambda: True)
     root = mtp.uri('device', 65537)
     monkeypatch.setattr(mtp, 'devices', lambda: [{'path':root, 'serial':'device', 'label':'内部存储', 'transport':'mtp'}])
-    monkeypatch.setattr(mtp, 'scan', lambda path: {'playlists':[{}], 'root_path':mtp.join(root, 'RetroArch')})
+    monkeypatch.setattr(mtp, 'scan', lambda path, **_kw: {'playlists':[{}], 'root_path':mtp.join(root, 'RetroArch')})
     monkeypatch.setattr(library_sources.scanner, 'list_adb_devices', lambda **k: [])
     monkeypatch.setattr(library_sources, 'usb_android_devices', lambda: pytest.fail('ready MTP treated as USB-only'))
     monkeypatch.setattr(library_sources, 'read_history', lambda *a: [{'path':'/Users/test/Desktop/lpl'}])
@@ -741,9 +741,9 @@ def test_switch_batch_checks_inventory_once_and_keeps_write_preconditions(tmp_pa
     playlist_transport.apply_playlist(str(tmp_path / '0SH.lpl'), rows, root, options={'write_names': False},
                                       progress=lambda *args: None, cancel_check=lambda: False)
     new = mtp.join(folder, '游戏1.png')
-    assert len(reads) == 3
+    assert len(reads) == 2
     assert inventories == [mtp.join(root, '0SH')]
-    assert reads == [*files, new]
+    assert reads == [*files]
     assert writes == [(new, png, None)]
 
 
@@ -875,11 +875,71 @@ def test_obj_id_cache_avoids_resolve_and_recovers_on_stale_id(monkeypatch):
     try:
         mtp.child_listings(thumb_dir, ('Named_Boxarts',))
         assert len(resolves) == 1
-        # First read hits _obj_id_cache with id 77 and performs zero resolve calls.
-        assert mtp.read(cover_uri) == b'png'
+        # First cached read hits _obj_id_cache with id 77 and performs zero resolve calls.
+        assert mtp.read(cover_uri, cached=True) == b'png'
         assert len(resolves) == 1 and downloads == [77]
-        # Second read simulates stale id 77 failing and automatically falls back to resolve -> id 99.
-        assert mtp.read(cover_uri) == b'png'
-        assert len(resolves) == 2 and downloads == [77, 77, 99]
+        # Uncached read (default, used for write verification) always calls resolve -> id 99.
+        assert mtp.read(cover_uri, cached=False) == b'png'
+        assert len(resolves) == 2 and downloads == [77, 99]
+        # Re-populate cache then simulate stale id 77 failing on cached read.
+        mtp.child_listings(thumb_dir, ('Named_Boxarts',))
+        assert len(resolves) == 3
+        downloads.clear()
+        assert mtp.read(cover_uri, cached=True) == b'png'
+        assert mtp.read(cover_uri, cached=True) == b'png'
+        assert len(resolves) == 4 and downloads == [77, 77, 99]
     finally:
         mtp._invalidate_obj_cache()
+
+
+def test_upload_file_verifies_sha256_when_expected_supplied(tmp_path, device_files, monkeypatch):
+    import chd_io
+    root, files, _upload, lib = device_files
+    source = tmp_path / 'disc.chd'
+    source.write_bytes(b'z' * 32)
+    expected_sha = chd_io.digest(str(source))
+    monkeypatch.setattr(mtp, '_FAST_UPLOAD_VERIFY_THRESHOLD', 16)
+    target = mtp.join(root, 'disc.chd')
+    stage = target + '.plcn-stage'
+    digests = []
+    monkeypatch.setattr(chd_io, 'digest', lambda *a, **k: digests.append(a[0]) or mtp.digest(files[a[0]]))
+    next_id = [200]
+    sent_files = {}
+
+    def send_file(handle, local_path, metadata, *_args):
+        next_id[0] += 1
+        ident = next_id[0]
+        metadata.contents.id = ident
+        data = Path(local_path.decode()).read_bytes()
+        name = ctypes.cast(metadata.contents.name, ctypes.c_char_p).value.decode()
+        path = mtp.join(root, name)
+        files[path] = data
+        sent_files[ident] = path
+        return 0
+
+    real_resolve = mtp.resolve
+    def resolve(handle, storage, parts, create=False):
+        if parts == ['RetroArch']:
+            return {'id': 0, 'folder': True}
+        path = mtp.uri('device', storage, '/'.join(parts))
+        if path in files:
+            ident = next((i for i, p in sent_files.items() if p == path), 1)
+            return {'id': ident, 'folder': False, 'size': len(files[path])}
+        return real_resolve(handle, storage, parts, create)
+
+    def rename(handle, metadata, name):
+        ident = metadata.contents.id
+        old = sent_files[ident]
+        new = mtp.join(root, name.decode())
+        files[new] = files.pop(old)
+        sent_files[ident] = new
+        return 0
+
+    lib.LIBMTP_Send_File_From_File = send_file
+    lib.LIBMTP_Set_File_Name = rename
+    monkeypatch.setattr(mtp, 'resolve', resolve)
+    monkeypatch.setattr(mtp, '_libc', SimpleNamespace(strdup=lambda b: ctypes.cast(ctypes.create_string_buffer(b), ctypes.c_void_p).value))
+
+    mtp.upload_file(target, str(source), expected_sha, stage)
+    assert files[target] == source.read_bytes()
+    assert stage in digests and target in digests
